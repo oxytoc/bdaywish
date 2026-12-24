@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--
+  Базовый layout (M1.2): head с Tailwind/DaisyUI/HTMX через CDN + CSRF-мета,
+  navbar с выходом, скрипт CSRF-заголовка для HTMX (правило 3 AGENTS.md).
+  Fragment-подход без thymeleaf-layout-dialect: страницы подключают фрагменты
+  через th:replace.
+-->
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${title}">Birthday App</title>
+
+    <!-- Tailwind Play CDN + DaisyUI + HTMX (PLAN §2) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+
+    <!-- CSRF-мета: в meta[name="_csrf"] — МАСКИРОВАННОЕ значение (XorCsrfTokenRequestAttributeHandler,
+         BREACH-защита); cookie XSRF-TOKEN при этом хранит RAW-токен. Скрипт ниже берёт из meta
+         именно маскированное значение для заголовка X-XSRF-TOKEN (правило 3 AGENTS.md). -->
+    <meta name="_csrf" th:content="${_csrf?.token}">
+    <meta name="_csrf_header" th:content="${_csrf?.headerName}">
+</head>
+
+<body>
+<th:block th:fragment="navbar">
+    <div class="navbar bg-base-100 shadow-sm">
+        <div class="flex-1 px-4">
+            <a class="btn btn-ghost text-lg" th:href="@{/dashboard}">Birthday App</a>
+        </div>
+        <div class="flex-none px-4">
+            <!-- Выход показываем только на аутентифицированных страницах
+                 (атрибут isAuthenticated ставит DashboardController; на публичных
+                 страницах атрибута нет → блок скрыт) -->
+            <form th:if="${isAuthenticated}" th:action="@{/logout}" method="post" class="inline">
+                <button type="submit" class="btn btn-ghost">Выйти</button>
+            </form>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="scripts">
+    <script>
+        // CSRF для HTMX: заголовок X-XSRF-TOKEN = МАСКИРОВАННОЕ значение из meta[name="_csrf"]
+        // (правило 3 AGENTS.md). В Spring Security 6.x cookie XSRF-TOKEN хранит RAW-токен,
+        // но сервер требует XOR-маскированное значение (дефолт XorCsrfTokenRequestAttributeHandler,
+        // BREACH-защита) — raw из cookie в заголовке даёт 403, поэтому читаем meta, а не cookie.
+        // Обычные формы <form th:action> закрываются скрытым _csrf от Spring Security.
+        document.body.addEventListener('htmx:configRequest', function (event) {
+            var meta = document.querySelector('meta[name="_csrf"]');
+            if (meta && meta.content) event.detail.headers['X-XSRF-TOKEN'] = meta.content;
+        });
+    </script>
+</th:block>
+</body>
+</html>

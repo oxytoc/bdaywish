@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Вход — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Вход</h1>
+
+            <!-- Флеш-сообщения через query-параметры редиректа -->
+            <div th:if="${param.registered}" class="alert alert-success">
+                <span>Регистрация прошла успешно. Проверьте почту и подтвердите email, затем войдите.</span>
+            </div>
+            <div th:if="${param.reset}" class="alert alert-success">
+                <span>Пароль изменён. Войдите с новым паролем.</span>
+            </div>
+            <div th:if="${param.error}" class="alert alert-error">
+                <span>Неверный email или пароль.</span>
+            </div>
+            <div th:if="${param.logout}" class="alert alert-info">
+                <span>Вы вышли из системы.</span>
+            </div>
+
+            <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action) -->
+            <form th:action="@{/login}" method="post" class="space-y-4">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Email</span>
+                    <input type="email" name="username" class="input input-bordered w-full"
+                           autocomplete="username" required>
+                </label>
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Пароль</span>
+                    <input type="password" name="password" class="input input-bordered w-full"
+                           autocomplete="current-password" required>
+                </label>
+                <button type="submit" class="btn btn-primary w-full">Войти</button>
+            </form>
+
+            <div class="mt-4 flex flex-col gap-2 text-sm">
+                <a class="link link-primary" th:href="@{/register}">Зарегистрироваться</a>
+                <a class="link" th:href="@{/forgot-password}">Забыли пароль?</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

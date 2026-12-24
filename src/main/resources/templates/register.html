@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Регистрация — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Регистрация</h1>
+
+            <form th:action="@{/register}" th:object="${form}" method="post" class="space-y-4">
+                <!-- Общие ошибки (серверная валидация, PLAN §7). alert внутри <form th:object>,
+                     т.к. #fields.hasErrors требует контекст выбранного объекта (th:object). -->
+                <div th:if="${#fields.hasErrors('email') or #fields.hasErrors('password') or #fields.hasErrors('passwordConfirm') or #fields.hasErrors('consent')}"
+                     class="alert alert-error">
+                    <span>Исправьте ошибки в форме:</span>
+                </div>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Email</span>
+                    <input type="email" th:field="*{email}" class="input input-bordered w-full"
+                           autocomplete="username" required>
+                    <span th:if="${#fields.hasErrors('email')}" th:errors="*{email}"
+                          class="text-error text-sm mt-1"></span>
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Имя (опционально)</span>
+                    <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
+                           autocomplete="name">
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Пароль</span>
+                    <input type="password" th:field="*{password}" class="input input-bordered w-full"
+                           autocomplete="new-password" required>
+                    <span th:if="${#fields.hasErrors('password')}" th:errors="*{password}"
+                          class="text-error text-sm mt-1"></span>
+                    <span class="label-text-alt">Минимум 8 символов</span>
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Повторите пароль</span>
+                    <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
+                           autocomplete="new-password" required>
+                    <span th:if="${#fields.hasErrors('passwordConfirm')}" th:errors="*{passwordConfirm}"
+                          class="text-error text-sm mt-1"></span>
+                </label>
+
+                <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное поле -->
+                <label class="label cursor-pointer justify-start gap-3">
+                    <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
+                    <span class="label-text">
+                        Я даю согласие на обработку персональных данных в соответствии
+                        с Федеральным законом №152-ФЗ «О персональных данных»
+                    </span>
+                </label>
+                <span th:if="${#fields.hasErrors('consent')}" th:errors="*{consent}"
+                      class="text-error text-sm"></span>
+
+                <button type="submit" class="btn btn-primary w-full">Зарегистрироваться</button>
+            </form>
+
+            <a class="link link-primary mt-4 text-sm" th:href="@{/login}">Уже есть аккаунт? Войти</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

@@ -76,8 +76,11 @@ com.birthday.app
 2. **Anti-spoiler (оба пути).** (a) Именинник по `magic_token` изолирован от своего события;
    (b) **залогиненный именинник не видит своё активное событие** в дашборде/списках/статусах взносов.
    Проверять на уровне сервисов и шаблонов, а не только в UI.
-3. **Auth — сессии + CSRF.** Без JWT. Дефолтный `CookieCsrfTokenRepository`: cookie `XSRF-TOKEN`,
-   заголовок **`X-XSRF-TOKEN`** (настроить HTMX/мета-тег). Не `X-CSRF-TOKEN` — иначе 403.
+3. **Auth — сессии + CSRF.** Без JWT. Дефолтный `CookieCsrfTokenRepository`: cookie `XSRF-TOKEN` хранит
+   **RAW**-токен, но в заголовке **`X-XSRF-TOKEN`** нужно **маскированное** значение из
+   `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`,
+   BREACH-защита; raw из cookie в заголовке → 403). HTMX-скрипт читает meta (layout/base.html).
+   Не `X-CSRF-TOKEN` — иначе 403.
 4. **magic_token** — криптостойкий случайный (≥128 бит), уникальный, только для вишлист-формы;
    **обязательный TTL** (`magic_token_expires_at`) + rate-limit на `/wish/{token}`.
 5. **Идемпотентность уведомлений.** Ключ `notification_logs`: `(event_id, member_id, type, remind_no)`

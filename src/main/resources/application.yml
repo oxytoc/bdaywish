@@ -56,6 +56,10 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+  health:
+    mail:
+      # MAIL_HOST обретает смысл в M4; до тех пор MailHealthIndicator даёт DOWN → health 503.
+      enabled: false
 
 # Интеграция VK (задаётся через окружение)
 vk:

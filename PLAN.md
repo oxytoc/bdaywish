@@ -267,7 +267,8 @@ com.birthday.app
 
 ### M1 — Авторизация + Workspace + изоляция данных
 - [ ] `config/SecurityConfig`: серверные сессии, CSRF, логин/выход, `/login`; пароли — **BCrypt**.
-- [ ] **CSRF для HTMX:** `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN`, заголовок **`X-XSRF-TOKEN`**. Не `X-CSRF-TOKEN`.
+- [ ] **CSRF для HTMX:** `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN` хранит RAW-токен, но заголовок **`X-XSRF-TOKEN`** должен нести **маскированное** значение из `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита; raw из cookie в заголовке → 403). Не `X-CSRF-TOKEN`.
+- [ ] При появлении deep links (M1.3): переключить `defaultSuccessUrl("/dashboard", true)` → `false` (после M1.2 логин всегда ведёт на дашборд; rate-limit публичных форм — см. пункт выше, не дублировать).
 - [ ] `user/`: регистрация (email + пароль + галочка согласия 152-ФЗ), `email_verified`, подтверждение email (токен из `auth_tokens`).
 - [ ] **Password reset** — токен из `auth_tokens`, форма сброса.
 - [ ] `tenant/`: `Workspace` (+`timezone`, по умолч. Europe/Moscow), `Membership`, создание команды, `invite_code`, роли ADMIN/MEMBER.
@@ -300,6 +301,9 @@ com.birthday.app
 - [ ] `config/SchedulerConfig` + `@EnableScheduling`: **ежечасный** запуск (`0 0 * * * *`); обрабатывает только те команды, у которых сейчас наступило утро (напр. 10:00) по их локальному `timezone` (см. §10).
 - [ ] **Оконная логика** переходов статусов (см. §10): UPCOMING→WISH_REQUESTED, →FUNDRAISING (с MONEY при отсутствии ответа).
 - [ ] VK: `messages.send` в единое сообщество, проверка `vk_messages_allowed`, fallback на Email (§8).
+- [ ] Верификация email: resend-flow (повторная отправка) и/или подтверждение по **POST** вместо GET-потребления токена — префетчеры писем могут «съесть» токен, открыв GET-ссылку.
+- [ ] Полный e2e register→verify с реальным sender'ом.
+- [ ] Замена `LoggingEmailSender` (и `NoOpEmailSender`) реальным SMTP-sender'ом (§9).
 - [ ] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи.
 
 ### M5 — Сборы (contributions)
@@ -316,6 +320,8 @@ com.birthday.app
 - [ ] После `event_date` → COMPLETED; новый event (UPCOMING) на следующий год.
 - [ ] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
 - [ ] `spring-session-jdbc` (или осознанный отказ от persistence сессий).
+- [ ] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
+- [ ] **SRI (subresource integrity)** для CDN-ресурсов (Tailwind/DaisyUI/HTMX в layout/base.html).
 - [ ] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
 - [ ] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления.
 - [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
@@ -349,7 +355,7 @@ com.birthday.app
 
 ## 7. Безопасность (чеклист)
 
-- **Сессии + CSRF:** серверные сессии; для HTMX — cookie `XSRF-TOKEN` + заголовок **`X-XSRF-TOKEN`** (дефолт `CookieCsrfTokenRepository`).
+- **Сессии + CSRF:** серверные сессии; `CookieCsrfTokenRepository`: cookie `XSRF-TOKEN` хранит **RAW**-токен, но заголовок **`X-XSRF-TOKEN`** должен нести **маскированное** значение из `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита; raw из cookie в заголовке → 403). HTMX-скрипт читает meta (layout/base.html).
 - **Изоляция workspace (решение §13.8 — без RLS):** обязательная передача `workspaceId` во все запросы к
   репозиториям; проверка на уровне сервисов. RLS **не используем** (конфликт с Hibernate и фоновыми
   `@Scheduled` без веб-сессии). Изоляцию покрывают **интеграционные тесты** (доступ к чужим данным → 403/пусто).
