@@ -272,6 +272,7 @@ com.birthday.app
 - [ ] **Password reset** — токен из `auth_tokens`, форма сброса.
 - [ ] `tenant/`: `Workspace` (+`timezone`, по умолч. Europe/Moscow), `Membership`, создание команды, `invite_code`, роли ADMIN/MEMBER.
 - [ ] **Активный workspace:** `activeWorkspaceId` в `HttpSession` + дубль в `users.last_active_workspace_id`; выпадающий список переключения в Navbar для нескольких команд.
+- [ ] Обработка dangling `last_active_workspace_id`: сброс/валидация при удалении workspace или переключении (FK намеренно нет — см. примечание ревьюера к миграциям).
 - [ ] **Изоляция — на уровне репозиториев** (обязательная передача `workspaceId` во все запросы); **RLS НЕ используем** (плохо дружит с Hibernate и фоновыми `@Scheduled` без веб-сессии). Проверка — интеграционными тестами.
 - [ ] **Rate limiting** (Bucket4j/фильтр) на регистрацию, логин, публичные формы (`/wish/{token}`, `/pay/{token}`, `/invite/{token}`).
 - [ ] Переключить `ddl-auto: none → validate` после первых миграций.
