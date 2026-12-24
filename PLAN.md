@@ -99,6 +99,7 @@ com.birthday.app
 - `V5__birthday_events.sql`
 - `V6__contributions.sql`
 - `V7__notification_logs.sql`
+- `V8__workspace_members_email_unique.sql` — частичный UNIQUE-индекс `(workspace_id, email) WHERE email IS NOT NULL` (защита от TOCTOU-дублей, см. §4.3)
 
 > **Разрыв циклического FK.** `workspaces.default_treasurer_member_id → workspace_members`, а
 > `workspace_members.workspace_id → workspaces`. В `V2` колонка `default_treasurer_member_id`
@@ -159,7 +160,10 @@ com.birthday.app
 | notify_channels | text[] default '{}' | выбор каналов (EMAIL/VK), валидировать по наличию контактов |
 | created_at | timestamptz default now() | |
 
-Индексы: `(workspace_id)`, частичный `(workspace_id, user_id) where user_id not null`, `unique(invite_token)`.
+Индексы: `(workspace_id)`, частичный `(workspace_id, user_id) where user_id not null`, `unique(invite_token)`,
+частичный UNIQUE `(workspace_id, email) WHERE email IS NOT NULL` (V8) — **защита от TOCTOU-дублей**:
+application-проверка `existsByWorkspaceIdAndEmail` не закрывает гонку двух админов между проверкой
+и INSERT, финальный guard — индекс БД (дубль → `MemberEmailDuplicateException` / ошибка строки импорта).
 
 > **Claim-flow + 152-ФЗ (решение §13.1).** Админ заводит member с минимальным набором (имя, ДР, рабочий
 > email) и **подтверждает галочкой, что коллега не против** (аттестация админа при добавлении).
@@ -280,12 +284,12 @@ com.birthday.app
 - [x] Тесты: регистрация, вход, password reset, создание workspace, переключение workspace, доступ к чужому workspace → 403 (+ dangling last_active_workspace_id, rate-limit, defaultSuccessUrl(false)).
 
 ### M2 — Коллеги + claim-flow
-- [ ] `colleague/`: CRUD коллеги — **минимальный набор** (имя, ДР, рабочий email); аттестация админа «коллега не против» при добавлении.
-- [ ] **Claim-flow:** генерация `invite_token` при добавлении → отправка `/invite/{token}` на email; по ссылке коллега ставит пароль, опционально «Подключить VK», **сам даёт согласие на ПДн** → связывается `user_id`, пишется `users.consent_given_at`.
-- [ ] **«Подключить VK»:** кнопка в профиле — коллега разрешает сообщения от единого сообщества сервиса → `vk_user_id`, `vk_messages_allowed=true` (см. §8).
-- [ ] Импорт из CSV — формат, валидация, лимиты.
-- [ ] Валидация ДР (в т.ч. 29 февраля), нормализация контактов.
-- [ ] Тесты: CRUD, claim-flow (инвайт → пароль → согласие → привязка), «Подключить VK», изоляция.
+- [x] `colleague/`: CRUD коллеги — **минимальный набор** (имя, ДР, рабочий email); аттестация админа «коллега не против» при добавлении.
+- [x] **Claim-flow:** генерация `invite_token` при добавлении → отправка `/invite/{token}` на email; по ссылке коллега ставит пароль, опционально «Подключить VK», **сам даёт согласие на ПДн** → связывается `user_id`, пишется `users.consent_given_at`.
+- [x] **«Подключить VK»:** кнопка в профиле — коллега разрешает сообщения от единого сообщества сервиса → `vk_user_id`, `vk_messages_allowed=true` (см. §8). *(VK-стаб: ручной ввод VK ID до M4, реальный VK ID OAuth — M4.)*
+- [x] Импорт из CSV — формат, валидация, лимиты. *(Частичный импорт: валидные строки создаются, битые — отчёт с номерами строк; лимиты `app.members.csv-max-rows`/`csv-max-bytes`.)*
+- [x] Валидация ДР (в т.ч. 29 февраля), нормализация контактов.
+- [x] Тесты: CRUD, claim-flow (инвайт → пароль → согласие → привязка), «Подключить VK», изоляция.
 
 ### M3 — Birthday events + вишлист-формы
 - [ ] `birthday/`: событие на текущий год со статусом **UPCOMING**; расчёт `event_date`.
@@ -304,6 +308,8 @@ com.birthday.app
 - [ ] Верификация email: resend-flow (повторная отправка) и/или подтверждение по **POST** вместо GET-потребления токена — префетчеры писем могут «съесть» токен, открыв GET-ссылку.
 - [ ] Полный e2e register→verify с реальным sender'ом.
 - [ ] Замена `LoggingEmailSender` (и `NoOpEmailSender`) реальным SMTP-sender'ом (§9).
+      **Под prod-профилем не логировать полные токены инвайтов/верификации/сброса**
+      (паттерн `LoggingEmailSender` — только для `!prod`).
 - [ ] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи.
 
 ### M5 — Сборы (contributions)
@@ -478,6 +484,10 @@ com.birthday.app
 11. **Audit взносов:** без отдельной таблицы — поля `status`, `sent_at`, `confirmed_at`, `confirmed_by_member_id`.
 12. **Удаление/бэкапы (152-ФЗ):** workspace → cascade данных команды; `users` остаются (мультикомандность);
     кнопка «Удалить аккаунт»; **шифрованные бэкапы с авто-удалением через 14–30 дней**.
+13. **Долг по `invite_token` (запись ревью M2 — НЕ чинить сейчас):** `invite_token` хранится открыто
+     и без TTL (схема §4.3 закоммичена): в следующей миграции добавить `invite_token_expires_at`
+     (~7 дней, resend обновляет) и/или хранение хэша по образцу `auth_tokens` (§4.7) — решение
+     зафиксировать **до M5**.
 
 Дополнительно зафиксировано ранее: каналы MVP — Email + VK (вебхук отложен); CSRF — `X-XSRF-TOKEN`;
 anti-spoiler для обоих путей; `magic_token` — обязательный TTL + rate-limit; крон — оконная логика;

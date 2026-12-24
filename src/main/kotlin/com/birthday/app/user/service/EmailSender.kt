@@ -12,4 +12,10 @@ interface EmailSender {
     fun sendVerification(email: String, link: String)
 
     fun sendPasswordReset(email: String, link: String)
+
+    /**
+     * Инвайт коллеги на `/invite/{token}` (claim-flow, PLAN.md §5 M2, §6 сценарий 1).
+     * Отправляется при добавлении colleague'а админом и при повторной отправке инвайта.
+     */
+    fun sendMemberInvite(email: String, link: String)
 }

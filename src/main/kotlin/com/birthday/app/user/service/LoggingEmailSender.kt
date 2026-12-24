@@ -28,6 +28,10 @@ class LoggingEmailSender : EmailSender {
         log.info("EMAIL (заглушка, до M4): сброс пароля {} → {}", maskEmail(email), link)
     }
 
+    override fun sendMemberInvite(email: String, link: String) {
+        log.info("EMAIL (заглушка, до M4): инвайт коллеги {} → {}", maskEmail(email), link)
+    }
+
     /** Оставляет первую букву и домен: `ivan@example.com` → `i***@example.com`. */
     private fun maskEmail(email: String): String {
         val at = email.indexOf('@')

@@ -61,10 +61,14 @@ private val BASE_TIME: Instant = Instant.parse("2026-01-01T00:00:00Z")
 
 /**
  * Интеграционные тесты rate limiting публичных форм (PLAN.md §5 M1, §7):
- * in-memory sliding-window (60s) по ключу IP+path, лимиты из [RateLimitProperties]
- * (тут занижены: register 2/мин, login 1/мин, forgot 1/мин), превышение → 429 +
+ * in-memory sliding-window (60s), лимиты из [RateLimitProperties] (тут занижены:
+ * register 2/мин, login 1/мин, forgot 1/мин, invite 2/мин), превышение → 429 +
  * простая страница; окно sliding — не fixed (hit'ы «выпадают» по одному); разные IP —
- * разные бакеты; GET-страницы не лимитируются; очистка старых ключей не ломает счётчики.
+ * разные бакеты; очистка старых ключей не ломает счётчики.
+ *
+ * Ключ счётчика (RateLimitFilter.rateLimitKey): POST-формы — IP+path; GET И POST
+ * /invite/{token} — только IP («$ip|invite»): перебор РАЗНЫХ invite-токенов идёт через
+ * GET, и разные токены делят один бакет (INVITE-path лимитируется, остальные GET-страницы — нет).
  *
  * Свой контекст (@TestPropertySource + свой Clock-бин) — состояние фильтра и часы
  * не пересекаются с другими тестовыми классами; каждый тест работает со своим IP.
@@ -77,6 +81,7 @@ private val BASE_TIME: Instant = Instant.parse("2026-01-01T00:00:00Z")
         "app.rate-limit.register-per-minute=2",
         "app.rate-limit.login-per-minute=1",
         "app.rate-limit.forgot-password-per-minute=1",
+        "app.rate-limit.invite-per-minute=2",
     ],
 )
 class RateLimitTest {
@@ -191,7 +196,7 @@ class RateLimitTest {
     }
 
     @Test
-    fun `GET-страницы не лимитируются (счётчик только для POST)`() {
+    fun `GET-страницы (кроме invite) не лимитируются (счётчик только для POST)`() {
         val ip = "10.50.0.6"
         repeat(12) {
             mockMvc.perform(get("/login").with(ipPostProcessor(ip)))
@@ -209,6 +214,25 @@ class RateLimitTest {
         )
             .andExpect(status().is3xxRedirection())
             .andExpect(redirectedUrl("/login?error"))
+    }
+
+    @Test
+    fun `invite - GET burst сверх лимита даёт 429, ключ по IP (разные токены делят один бакет)`() {
+        val ip = "10.50.0.7"
+        // Лимит invite 2/мин: первые два GET /invite/{token} — успех (страница «инвайт не найден»)
+        repeat(2) {
+            mockMvc.perform(get("/invite/tok-${UUID.randomUUID()}").with(ipPostProcessor(ip)))
+                .andExpect(status().isOk())
+        }
+
+        // Третий GET — даже с ДРУГИМ токеном — 429: ключ только по IP (защита от перебора токенов)
+        mockMvc.perform(get("/invite/tok-${UUID.randomUUID()}").with(ipPostProcessor(ip)))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(content().string(containsString("Слишком много запросов")))
+
+        // Соседний IP не затронут
+        mockMvc.perform(get("/invite/tok-${UUID.randomUUID()}").with(ipPostProcessor("10.50.0.8")))
+            .andExpect(status().isOk())
     }
 
     /** MockHttpServletRequestBuilder не умеет remoteAddr — задаём через RequestPostProcessor. */

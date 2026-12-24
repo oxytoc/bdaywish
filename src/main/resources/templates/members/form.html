@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head(${isCreate} ? 'Добавление коллеги' : 'Правка коллеги')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl" th:text="${isCreate} ? 'Добавить коллегу' : 'Правка коллеги'">Форма</h1>
+
+            <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action).
+                 Ошибки — серверная валидация (alert + per-field, как в register). -->
+            <form th:action="${isCreate}
+                    ? @{/workspaces/{id}/members/new(id=${workspaceId})}
+                    : @{/workspaces/{id}/members/{mid}/edit(id=${workspaceId}, mid=${memberId})}"
+                  th:object="${form}" method="post" class="space-y-4">
+
+                <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
+                    <span>Исправьте ошибки в форме:</span>
+                </div>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Имя коллеги</span>
+                    <input type="text" th:field="*{displayName}" class="input input-bordered w-full"
+                           maxlength="100" required>
+                    <span th:if="${#fields.hasErrors('displayName')}" th:errors="*{displayName}"
+                          class="text-error text-sm mt-1"></span>
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">День рождения</span>
+                    <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
+                    <span th:if="${#fields.hasErrors('birthDate')}" th:errors="*{birthDate}"
+                          class="text-error text-sm mt-1"></span>
+                    <span class="label-text-alt">Дата не в будущем и не старше 120 лет.</span>
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Рабочий email</span>
+                    <input type="email" th:field="*{email}" class="input input-bordered w-full" required>
+                    <span th:if="${#fields.hasErrors('email')}" th:errors="*{email}"
+                          class="text-error text-sm mt-1"></span>
+                    <span class="label-text-alt">
+                        Основной канал инвайта: на email уйдёт ссылка активации <span class="font-mono">/invite/…</span>.
+                    </span>
+                </label>
+
+                <div class="form-control">
+                    <span class="label-text mb-1">Каналы уведомлений (опционально)</span>
+                    <label class="label cursor-pointer justify-start gap-3">
+                        <input type="checkbox" th:field="*{notifyChannels}" value="EMAIL" class="checkbox checkbox-sm">
+                        <span class="label-text">Email</span>
+                    </label>
+                    <label class="label cursor-pointer justify-start gap-3">
+                        <input type="checkbox" th:field="*{notifyChannels}" value="VK" class="checkbox checkbox-sm">
+                        <span class="label-text">VK</span>
+                    </label>
+                </div>
+
+                <!-- Аттестация админа «коллега не против быть добавленным» (152-ФЗ / §13.1).
+                     Только при СОЗДАНИИ: поле БД отсутствует, это аттестация уровня UI/сервиса.
+                     Само согласие коллега даёт при активации по /invite/{token}. -->
+                <div th:if="${isCreate}">
+                    <label class="label cursor-pointer justify-start gap-3">
+                        <input type="checkbox" th:field="*{attested}" class="checkbox checkbox-primary">
+                        <span class="label-text">
+                            Я подтверждаю, что коллега не против быть добавленным
+                            (основание обработки ПДн, 152-ФЗ)
+                        </span>
+                    </label>
+                    <span th:if="${#fields.hasErrors('attested')}" th:errors="*{attested}"
+                          class="text-error text-sm"></span>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-full"
+                        th:text="${isCreate} ? 'Добавить и отправить инвайт' : 'Сохранить'">Сохранить</button>
+            </form>
+
+            <!-- «Отправить инвайт заново» (только правка): новый invite_token, старый гасится
+                 (поиск идёт по текущему токену). Отдельная форма — не часть сохранения полей. -->
+            <div th:if="${isCreate == false}" class="mt-4 border-t border-base-300 pt-4 space-y-2">
+                <form th:action="@{/workspaces/{id}/members/{mid}/resend-invite(id=${workspaceId}, mid=${memberId})}"
+                      method="post">
+                    <button type="submit" class="btn btn-outline btn-sm w-full">Отправить инвайт заново</button>
+                </form>
+                <p class="text-xs opacity-70">
+                    Сгенерируется новая ссылка активации; старый инвайт станет недействительным.
+                </p>
+            </div>
+
+            <a class="link link-primary mt-4 text-sm"
+               th:href="@{/workspaces/{id}/members(id=${workspaceId})}">← К списку участников</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

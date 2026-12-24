@@ -58,6 +58,7 @@ class SecurityConfig {
                         "/forgot-password",
                         "/reset-password",
                         "/verify-email",
+                        "/invite/**", // claim-flow: публичный /invite/{token} (PLAN §5 M2); rate-limit в RateLimitFilter
                         "/error",
                         "/css/**",
                         "/js/**",

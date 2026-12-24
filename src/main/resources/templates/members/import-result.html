@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Результат импорта — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-xl p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Результат импорта</h1>
+
+            <div class="alert" th:classappend="${result.errors.isEmpty()} ? 'alert-success' : 'alert-warning'">
+                <span>
+                    Импортировано: <strong th:text="${result.importedCount}">0</strong>,
+                    ошибок: <strong th:text="${result.errors.size()}">0</strong>
+                </span>
+            </div>
+
+            <div th:if="${!result.errors.isEmpty()}" class="mt-4">
+                <p class="font-semibold mb-2">Ошибки по строкам (валидные строки импортированы, невалидные пропущены):</p>
+                <ul class="space-y-1">
+                    <li th:each="e : ${result.errors}" class="text-sm">
+                        <span class="badge badge-error badge-sm mr-2" th:text="'строка ' + ${e.rowNum}">строка</span>
+                        <span th:text="${e.message}">причина</span>
+                    </li>
+                </ul>
+            </div>
+
+            <a class="link link-primary mt-4 text-sm"
+               th:href="@{/workspaces/{id}/members(id=${workspaceId})}">← К списку участников</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

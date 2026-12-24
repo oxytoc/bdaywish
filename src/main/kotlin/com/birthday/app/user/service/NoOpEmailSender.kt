@@ -26,4 +26,8 @@ class NoOpEmailSender : EmailSender {
     override fun sendPasswordReset(email: String, link: String) {
         log.warn("EMAIL (prod, заглушка до M4): письмо сброса пароля НЕ отправлено — настройте SMTP (PLAN §9)")
     }
+
+    override fun sendMemberInvite(email: String, link: String) {
+        log.warn("EMAIL (prod, заглушка до M4): инвайт коллеги НЕ отправлен — настройте SMTP (PLAN §9)")
+    }
 }

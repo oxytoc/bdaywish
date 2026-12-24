@@ -43,9 +43,9 @@
             </p>
             <p>Участников: <span th:text="${memberCount}">1</span></p>
             <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspace.timezone}"></span></p>
-            <div class="alert alert-info mt-2">
-                <span>Управление участниками и инвайты — следующий этап плана (M2).</span>
-            </div>
+            <!-- M2: управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
+            <a th:href="@{/workspaces/{id}/members(id=${activeWorkspace.id})}"
+               class="btn btn-primary btn-sm mt-2">Управление участниками</a>
             <!-- Переключение между командами — dropdown «Команды» в navbar -->
             <p th:if="${!workspaces.isEmpty()}" class="text-sm opacity-70 mt-2">
                 Команд в работе: <span th:text="${workspaces.size()}"></span> — переключатель в меню «Команды» сверху.

@@ -61,7 +61,7 @@ class RateLimitFilter(
         }
 
         val now = clock.millis()
-        val key = "${request.remoteAddr ?: "unknown"}|${request.requestURI}"
+        val key = rateLimitKey(request)
         val allowed = tryAcquire(key, now, limit)
         cleanupIfNeeded(now)
         enforceKeyCap(now)
@@ -73,14 +73,31 @@ class RateLimitFilter(
         filterChain.doFilter(request, response)
     }
 
-    /** Лимит для POST-пути из [RateLimitProperties]; null — путь не лимитируется. */
-    private fun limitFor(request: HttpServletRequest): Int? = when {
-        !HttpMethod.POST.matches(request.method) -> null
-        request.requestURI == REGISTER_PATH -> properties.registerPerMinute
-        request.requestURI == LOGIN_PATH -> properties.loginPerMinute
-        request.requestURI == FORGOT_PASSWORD_PATH -> properties.forgotPasswordPerMinute
-        else -> null
+    /** Лимит для пути из [RateLimitProperties]; null — путь не лимитируется. */
+    private fun limitFor(request: HttpServletRequest): Int? {
+        val uri = request.requestURI
+        // /invite/{token} — лимитируем GET И POST (перебор токенов идёт через GET; §5 M2, §7).
+        if (isInvitePath(uri)) return properties.invitePerMinute
+        if (!HttpMethod.POST.matches(request.method)) return null
+        return when (uri) {
+            REGISTER_PATH -> properties.registerPerMinute
+            LOGIN_PATH -> properties.loginPerMinute
+            FORGOT_PASSWORD_PATH -> properties.forgotPasswordPerMinute
+            else -> null
+        }
     }
+
+    /**
+     * Ключ счётчика. Для /invite — только IP (не IP+path): перебор РАЗНЫХ invite-токенов с одного
+     * IP дал бы разные path-ключи и обходил бы лимит, поэтому все /invite-запросы одного IP делят
+     * один бакет. Для остальных путей — как прежде (IP+path).
+     */
+    private fun rateLimitKey(request: HttpServletRequest): String {
+        val ip = request.remoteAddr ?: "unknown"
+        return if (isInvitePath(request.requestURI)) "$ip|invite" else "$ip|${request.requestURI}"
+    }
+
+    private fun isInvitePath(uri: String): Boolean = uri == INVITE_PATH || uri.startsWith("$INVITE_PATH/")
 
     /**
      * Sliding window: выбрасываем метки старше окна; если остаток < limit — засчитываем
@@ -162,6 +179,9 @@ class RateLimitFilter(
         const val REGISTER_PATH = "/register"
         const val LOGIN_PATH = "/login"
         const val FORGOT_PASSWORD_PATH = "/forgot-password"
+
+        /** Префикс claim-flow `/invite/{token}` (PLAN §5 M2). */
+        const val INVITE_PATH = "/invite"
 
         /** Окно sliding rate limit — 60 секунд (лимиты «в минуту»). */
         const val WINDOW_MILLIS = 60_000L

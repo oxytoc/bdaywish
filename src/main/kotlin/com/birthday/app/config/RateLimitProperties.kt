@@ -25,6 +25,13 @@ data class RateLimitProperties(
     var forgotPasswordPerMinute: Int = 5,
 
     /**
+     * /invite/{token} — запросов в минуту на IP (claim-flow, PLAN §5 M2, §7). Лимитируются
+     * И GET (перебор токенов — основной вектор), и POST (сабмит активации). Ключ — только IP
+     * (не IP+path), иначе перебор РАЗНЫХ токенов обходил бы пер-токенный бакет.
+     */
+    var invitePerMinute: Int = 10,
+
+    /**
      * Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса
      * (ревью M1.3, MINOR-3). При превышении [RateLimitFilter] принудительно чистит
      * stale-ключи, а если и после этого размер больше cap'а — evict'ит самые старые

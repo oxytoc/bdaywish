@@ -21,6 +21,16 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: true
 
+  # Multipart-лимиты (MINOR-5 ревью M2): транспортный guard для CSV-импорта — ДОЛЖНЫ быть
+  # ≥ app.members.csv-max-bytes (1 МБ), иначе Spring обрывает файл РАНЬШЕ контроллера и
+  # friendly-сообщение («Файл больше N») не показывается (MaxUploadSizeExceededException
+  # → @ExceptionHandler в MemberController). Если поднимаете app.members.csv-max-bytes —
+  # поднимайте и эти значения.
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
+
   thymeleaf:
     cache: false
 
@@ -69,9 +79,15 @@ app:
     register-per-minute: 5
     login-per-minute: 10
     forgot-password-per-minute: 5
+    # /invite/{token} (claim-flow, M2): GET и POST в минуту на IP (перебор токенов — через GET).
+    invite-per-minute: 10
     # Жёсткий bound на число ключей счётчиков в памяти (MINOR-3): при превышении —
     # принудительная очистка stale-ключей, затем evict самых старых по last-hit.
     max-keys: 10000
+  # Коллеги (M2): лимиты CSV-импорта.
+  members:
+    csv-max-rows: 500      # максимум строк данных (без заголовка); превышение → отказ импорта
+    csv-max-bytes: 1048576 # максимум размера файла (1 МБ)
 
 # Интеграция VK (задаётся через окружение)
 vk:

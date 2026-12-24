@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Профиль — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-2xl p-4 space-y-4">
+
+    <!-- Аккаунт -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Профиль</h1>
+            <p class="mt-2">
+                Email: <span class="font-mono" th:text="${email}"></span>
+            </p>
+            <p class="mt-2">
+                <span th:if="${emailVerified}" class="badge badge-success">Email подтверждён</span>
+                <span th:unless="${emailVerified}" class="badge badge-warning">Подтвердите email</span>
+            </p>
+        </div>
+    </div>
+
+    <!-- Членства -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Мои команды</h2>
+            <ul class="space-y-1 mt-2">
+                <li th:each="m : ${memberships}" class="flex items-center justify-between">
+                    <span th:text="${m.workspaceName}">Команда</span>
+                    <span th:if="${m.role == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
+                          class="badge badge-primary badge-sm">ADMIN</span>
+                    <span th:unless="${m.role == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
+                          class="badge badge-ghost badge-sm">MEMBER</span>
+                </li>
+                <li th:if="${memberships.isEmpty()}" class="opacity-70">Вы пока не состоите в командах.</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Подключить VK (активный workspace) -->
+    <div class="card bg-base-100 shadow-xl" th:if="${activeMember != null}">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Подключить VK</h2>
+            <p class="text-sm opacity-70">
+                Команда: <span th:text="${activeWorkspace?.name}">—</span>.
+                VK-стаб до M4: укажите свой VK ID вручную и разрешите сообщения от единого
+                сообщества сервиса (в проде будет VK ID OAuth — PLAN §8/§13.3).
+            </p>
+
+            <div th:if="${vkSuccess}" class="alert alert-success mt-2">
+                <span th:text="${vkSuccess}">Сохранено</span>
+            </div>
+            <div th:if="${vkError}" class="alert alert-error mt-2">
+                <span th:text="${vkError}">Ошибка</span>
+            </div>
+
+            <form th:action="@{/profile/vk}" th:object="${vkForm}" method="post" class="space-y-3 mt-2">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">VK ID</span>
+                    <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
+                           min="1" placeholder="Например, 123456789">
+                    <span th:if="${#fields.hasErrors('vkUserId')}" th:errors="*{vkUserId}"
+                          class="text-error text-sm mt-1"></span>
+                </label>
+                <label class="label cursor-pointer justify-start gap-3">
+                    <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
+                    <span class="label-text">Разрешаю сообщения от сообщества сервиса</span>
+                </label>
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+            </form>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

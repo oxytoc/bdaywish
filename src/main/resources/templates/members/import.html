@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Импорт коллег — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-xl p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Импорт коллег из CSV</h1>
+
+            <div th:if="${importError}" class="alert alert-error">
+                <span th:text="${importError}">Ошибка</span>
+            </div>
+
+            <!-- Multipart-форма: скрытый _csrf добавляет Spring Security (th:action). -->
+            <form th:action="@{/workspaces/{id}/members/import(id=${workspaceId})}"
+                  method="post" enctype="multipart/form-data" class="space-y-4">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">CSV-файл (UTF-8)</span>
+                    <input type="file" name="file" accept=".csv,text/csv" class="file-input file-input-bordered w-full" required>
+                </label>
+
+                <div class="text-sm space-y-2">
+                    <p class="font-semibold">Формат файла:</p>
+                    <p>Заголовок: <span class="font-mono">display_name,birth_date,email[,vk_user_id]</span></p>
+                    <ul class="list-disc list-inside opacity-80">
+                        <li>Кодировка — UTF-8, дата — ISO <span class="font-mono">yyyy-MM-dd</span>.</li>
+                        <li>Колонка <span class="font-mono">vk_user_id</span> — опциональная (число).</li>
+                        <li>Лимиты: файл ≤ 1 МБ, строк данных ≤ 500.</li>
+                        <li>Частичный импорт: валидные строки создаются, невалидные — пропускаются с отчётом.</li>
+                        <li>Для каждой созданной коллеги генерируется инвайт и уходит письмо
+                            <span class="font-mono">/invite/…</span>.</li>
+                    </ul>
+                    <p class="font-semibold mt-2">Пример строки:</p>
+                    <pre class="bg-base-200 p-2 rounded text-xs overflow-x-auto">Иван Петров,1990-05-15,ivan@example.com
+Анна,1985-01-01,anna@example.com,123456789</pre>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-full">Импортировать</button>
+            </form>
+
+            <a class="link link-primary mt-4 text-sm"
+               th:href="@{/workspaces/{id}/members(id=${workspaceId})}">← К списку участников</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

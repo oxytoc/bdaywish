@@ -9,6 +9,10 @@
 <head th:fragment="head(title)">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Referrer-Policy (MINOR-7): страницы с токеном в URL (/invite/{token}, позже /wish,
+         /pay, /reset-password) загружают сторонние CDN (Tailwind/DaisyUI/HTMX) — same-origin
+         не даёт утечь полному URL вместе с токеном в Referer на внешние ресурсы. -->
+    <meta name="referrer" content="same-origin">
     <title th:text="${title}">Birthday App</title>
 
     <!-- Tailwind Play CDN + DaisyUI + HTMX (PLAN §2) -->

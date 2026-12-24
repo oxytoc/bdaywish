@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Участники — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-5xl p-4 space-y-4">
+    <!-- Гард «последний ADMIN» (MINOR-8): flash-ошибка после отказа удалить единственного админа -->
+    <div th:if="${deleteError}" class="alert alert-error" role="alert">
+        <span th:text="${deleteError}">Ошибка</span>
+    </div>
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <div class="flex items-center justify-between">
+                <h1 class="card-title text-xl">Участники команды</h1>
+                <div th:if="${isAdmin}" class="flex gap-2">
+                    <a th:href="@{/workspaces/{id}/members/new(id=${workspaceId})}"
+                       class="btn btn-primary btn-sm">+ Добавить коллегу</a>
+                    <a th:href="@{/workspaces/{id}/members/import(id=${workspaceId})}"
+                       class="btn btn-outline btn-sm">Импорт CSV</a>
+                </div>
+            </div>
+            <p class="text-sm opacity-70">
+                Доступ к списку — всем членам команды; добавление/правка/удаление — только администратору.
+            </p>
+
+            <div class="overflow-x-auto mt-4">
+                <table class="table table-zebra">
+                    <thead>
+                    <tr>
+                        <th>Имя</th>
+                        <th>День рождения</th>
+                        <th>Email</th>
+                        <th>Роль</th>
+                        <th>VK</th>
+                        <th>Активация</th>
+                        <th>Инвайт отправлен</th>
+                        <th th:if="${isAdmin}">Действия</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="m : ${members}">
+                        <td th:text="${m.displayName}">Имя</td>
+                        <td th:text="${m.birthDate}">1990-05-15</td>
+                        <td class="font-mono text-sm" th:text="${m.email} ?: '—'">email</td>
+                        <td>
+                            <span th:if="${m.role == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
+                                  class="badge badge-primary badge-sm">ADMIN</span>
+                            <span th:unless="${m.role == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
+                                  class="badge badge-ghost badge-sm">MEMBER</span>
+                        </td>
+                        <td>
+                            <span th:if="${m.vkUserId != null}" class="badge badge-success badge-sm">подключён</span>
+                            <span th:unless="${m.vkUserId != null}" class="badge badge-ghost badge-sm">ожидает</span>
+                        </td>
+                        <td>
+                            <span th:if="${m.userId != null}" class="badge badge-success badge-sm">активирован</span>
+                            <span th:unless="${m.userId != null}" class="badge badge-warning badge-sm">не активировал</span>
+                        </td>
+                        <td class="text-sm" th:text="${m.inviteSentAt} ?: '—'">—</td>
+                        <td th:if="${isAdmin}" class="flex gap-2">
+                            <a th:href="@{/workspaces/{id}/members/{mid}/edit(id=${workspaceId}, mid=${m.id})}"
+                               class="btn btn-ghost btn-xs">Правка</a>
+                            <form th:action="@{/workspaces/{id}/members/{mid}/resend-invite(id=${workspaceId}, mid=${m.id})}"
+                                  method="post" class="inline">
+                                <button type="submit" class="btn btn-ghost btn-xs">Инвайт заново</button>
+                            </form>
+                            <form th:action="@{/workspaces/{id}/members/{mid}/delete(id=${workspaceId}, mid=${m.id})}"
+                                  method="post" class="inline"
+                                  onsubmit="return confirm('Удалить коллегу? Действие необратимо.');">
+                                <button type="submit" class="btn btn-error btn-outline btn-xs">Удалить</button>
+                            </form>
+                        </td>
+                    </tr>
+                    <tr th:if="${members.isEmpty()}">
+                        <td th:colspan="${isAdmin} ? 8 : 7" class="text-center opacity-70">
+                            Коллег пока нет — добавьте первого или импортируйте CSV.
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

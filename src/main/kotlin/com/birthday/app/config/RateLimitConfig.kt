@@ -34,6 +34,7 @@ class RateLimitConfig {
             RateLimitFilter.REGISTER_PATH,
             RateLimitFilter.LOGIN_PATH,
             RateLimitFilter.FORGOT_PASSWORD_PATH,
+            "${RateLimitFilter.INVITE_PATH}/*", // /invite/{token} — GET и POST (claim-flow, M2)
         )
         // До цепочки Spring Security (Boot регистрирует её с DEFAULT_FILTER_ORDER = -100):
         // лимит должен срабатывать раньше аутентификации/CSRF/БД.

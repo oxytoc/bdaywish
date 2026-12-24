@@ -17,12 +17,12 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Интеграционный тест Flyway-миграций V1–V7 (PLAN.md §4).
+ * Интеграционный тест Flyway-миграций V1–V8 (PLAN.md §4).
  *
  * На свежем Testcontainers postgres:17-alpine Spring Boot сам прогоняет Flyway
  * (@ServiceConnection + spring.flyway.enabled=true из application.yml), после чего
  * проверка идёт напрямую через information_schema / pg_catalog:
- * - история миграций: 7 записей, все success;
+ * - история миграций: 8 записей, все success;
  * - все 7 таблиц и нативные enum-типы (с ожидаемыми labels);
  * - ключевые unique-констрейнты;
  * - FK workspaces.default_treasurer_member_id → workspace_members(id) (ALTER из V3);
@@ -31,7 +31,8 @@ import javax.sql.DataSource
  * - поведенческие тесты удалений: workspace сносит всю цепочку каскадно (страж CRITICAL-1),
  *   удаление treasurer-коллеги и аккаунта не блокируется (SET NULL);
  * - NOT NULL ключевых колонок и значения DEFAULT при явном пропуске колонок;
- * - индексы, включая частичный idx_workspace_members_workspace_user;
+ * - индексы, включая частичный idx_workspace_members_workspace_user и частичный UNIQUE
+ *   ux_workspace_members_ws_email (V8 — защита от TOCTOU-дублей email, MINOR-4);
  * - notify_channels — text[], custom_payment_details — jsonb,
  *   magic_token_expires_at — NOT NULL, enum-колонки — нативные типы.
  */
@@ -54,13 +55,13 @@ class FlywaySchemaTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `flyway history содержит все 7 миграций и все применены успешно`() {
+    fun `flyway history содержит все 8 миграций и все применены успешно`() {
         val rows = jdbc.queryForList(
             "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank"
         )
-        assertThat(rows).hasSize(7)
+        assertThat(rows).hasSize(8)
         assertThat(rows.map { it["version"] })
-            .containsExactly("1", "2", "3", "4", "5", "6", "7")
+            .containsExactly("1", "2", "3", "4", "5", "6", "7", "8")
         assertThat(rows).allSatisfy { row ->
             assertThat(row["success"] as Boolean).isTrue()
             assertThat(row["description"] as String).isNotBlank()
@@ -344,7 +345,7 @@ class FlywaySchemaTest {
     }
 
     @Test
-    fun `созданы все индексы включая частичный workspace_user`() {
+    fun `созданы все индексы включая частичный workspace_user и частичный UNIQUE ws_email`() {
         val indexes = jdbc.queryForList(
             """
             SELECT indexname, indexdef
@@ -356,6 +357,7 @@ class FlywaySchemaTest {
         assertThat(indexes).containsKeys(
             "idx_workspace_members_workspace_id",
             "idx_workspace_members_workspace_user",
+            "ux_workspace_members_ws_email",
             "idx_birthday_events_workspace_id",
             "idx_birthday_events_event_date",
             "idx_birthday_events_status",
@@ -366,6 +368,13 @@ class FlywaySchemaTest {
         // частичный индекс: только привязанные к аккаунту участники
         assertThat(indexes.getValue("idx_workspace_members_workspace_user"))
             .contains("WHERE (user_id IS NOT NULL)")
+
+        // частичный UNIQUE-индекс (V8, MINOR-4): email уникален в пределах workspace —
+        // финальный guard от TOCTOU-дублей (гонка двух админов между exists-проверкой и INSERT)
+        val wsEmailIndex = indexes.getValue("ux_workspace_members_ws_email")
+        assertThat(wsEmailIndex).contains("UNIQUE")
+        assertThat(wsEmailIndex).contains("(workspace_id, email)")
+        assertThat(wsEmailIndex).contains("WHERE (email IS NOT NULL)")
 
         // составные индексы по нужным колонкам
         assertThat(indexes.getValue("idx_auth_tokens_user_type")).contains("(user_id, type)")

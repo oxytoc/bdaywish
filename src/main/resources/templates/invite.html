@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Активация — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+
+            <!-- Успех: коллега стал членом команды -->
+            <div th:if="${success}" class="space-y-3 text-center">
+                <h1 class="card-title text-xl justify-center">Вы стали членом команды</h1>
+                <p class="opacity-80">Аккаунт создан, invite-токен погашен. Войдите, чтобы попасть в команду.</p>
+                <a class="btn btn-primary" th:href="@{/login}">Войти</a>
+            </div>
+
+            <!-- Уже член команды (токен погашен / member активирован) -->
+            <div th:if="${alreadyMember}" class="space-y-3 text-center">
+                <h1 class="card-title text-xl justify-center">Вы уже член команды</h1>
+                <p class="opacity-80">Этот инвайт уже использован.</p>
+                <a class="btn btn-primary" th:href="@{/dashboard}">Перейти на дашборд</a>
+            </div>
+
+            <!-- Ошибка: инвайт не найден / устарел / не для этого аккаунта -->
+            <div th:if="${error != null}" class="space-y-3">
+                <div class="alert alert-error">
+                    <span th:text="${error}">Инвайт не найден или устарел.</span>
+                </div>
+                <div class="text-center">
+                    <a class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
+                </div>
+            </div>
+
+            <!-- Форма активации (публично) или согласия (вошёл, но согласия ещё нет) -->
+            <div th:if="${form != null and success == null and error == null and alreadyMember == null}">
+                <h1 class="card-title text-xl" th:text="${consentMode == true} ? 'Подтвердите согласие' : 'Активация по инвайту'">Форма</h1>
+                <p th:if="${consentMode != true}" class="text-sm opacity-70 mb-2">
+                    Установите пароль и дайте согласие на обработку ПДн — вас привяжут к команде.
+                </p>
+
+                <form th:action="@{/invite/{token}(token=${token})}" th:object="${form}" method="post" class="space-y-4">
+                    <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
+                        <span>Исправьте ошибки в форме:</span>
+                    </div>
+
+                    <!-- Поля пароля — только в публичном режиме активации -->
+                    <th:block th:if="${consentMode != true}">
+                        <label class="form-control w-full">
+                            <span class="label-text mb-1">Пароль</span>
+                            <input type="password" th:field="*{password}" class="input input-bordered w-full"
+                                   autocomplete="new-password" required>
+                            <span th:if="${#fields.hasErrors('password')}" th:errors="*{password}"
+                                  class="text-error text-sm mt-1"></span>
+                            <span class="label-text-alt">Минимум 8 символов</span>
+                        </label>
+
+                        <label class="form-control w-full">
+                            <span class="label-text mb-1">Повторите пароль</span>
+                            <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
+                                   autocomplete="new-password" required>
+                            <span th:if="${#fields.hasErrors('passwordConfirm')}" th:errors="*{passwordConfirm}"
+                                  class="text-error text-sm mt-1"></span>
+                        </label>
+
+                        <label class="form-control w-full">
+                            <span class="label-text mb-1">Имя (опционально)</span>
+                            <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
+                                   autocomplete="name">
+                        </label>
+                    </th:block>
+
+                    <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное -->
+                    <label class="label cursor-pointer justify-start gap-3">
+                        <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
+                        <span class="label-text">
+                            Я даю согласие на обработку персональных данных в соответствии
+                            с Федеральным законом №152-ФЗ «О персональных данных»
+                        </span>
+                    </label>
+                    <span th:if="${#fields.hasErrors('consent')}" th:errors="*{consent}"
+                          class="text-error text-sm"></span>
+
+                    <!-- VK-стаб (до M4: реальный VK ID OAuth + разрешение боту — PLAN §8) -->
+                    <div class="border-t border-base-300 pt-3 space-y-2">
+                        <p class="text-sm font-semibold">Подключить VK (опционально)</p>
+                        <label class="form-control w-full">
+                            <span class="label-text mb-1">VK ID</span>
+                            <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
+                                   min="1" placeholder="Например, 123456789">
+                            <span th:if="${#fields.hasErrors('vkUserId')}" th:errors="*{vkUserId}"
+                                  class="text-error text-sm mt-1"></span>
+                        </label>
+                        <label class="label cursor-pointer justify-start gap-3">
+                            <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
+                            <span class="label-text">Разрешаю сообщения от сообщества сервиса</span>
+                        </label>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-full"
+                            th:text="${consentMode == true} ? 'Подтвердить и присоединиться' : 'Активировать'">Активировать</button>
+                </form>
+            </div>
+
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>
