@@ -81,6 +81,8 @@ app:
     forgot-password-per-minute: 5
     # /invite/{token} (claim-flow, M2): GET и POST в минуту на IP (перебор токенов — через GET).
     invite-per-minute: 10
+    # /wish/{token} (вишлист-форма, M3): GET и POST в минуту на IP (перебор magic-токенов — через GET).
+    wish-per-minute: 10
     # Жёсткий bound на число ключей счётчиков в памяти (MINOR-3): при превышении —
     # принудительная очистка stale-ключей, затем evict самых старых по last-hit.
     max-keys: 10000

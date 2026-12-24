@@ -57,7 +57,9 @@
                             <span th:if="${m.userId != null}" class="badge badge-success badge-sm">активирован</span>
                             <span th:unless="${m.userId != null}" class="badge badge-warning badge-sm">не активировал</span>
                         </td>
-                        <td class="text-sm" th:text="${m.inviteSentAt} ?: '—'">—</td>
+                        <!-- Косметика (ревью M2): invite_sent_at больше НЕ сырой Instant —
+                             контроллер пред-форматирует в dd.MM.yyyy HH:mm (карта inviteSentAtFormatted). -->
+                        <td class="text-sm" th:text="${inviteSentAtFormatted[m.id]} ?: '—'">—</td>
                         <td th:if="${isAdmin}" class="flex gap-2">
                             <a th:href="@{/workspaces/{id}/members/{mid}/edit(id=${workspaceId}, mid=${m.id})}"
                                class="btn btn-ghost btn-xs">Правка</a>

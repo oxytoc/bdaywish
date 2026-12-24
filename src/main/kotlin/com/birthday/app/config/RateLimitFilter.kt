@@ -14,8 +14,9 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * In-memory sliding-window rate limiting публичных форм (PLAN.md §5 M1, §7).
  *
- * Ключ счётчика — IP + path; окно — 60 секунд (все лимиты «в минуту», [RateLimitProperties]).
- * Превышение → 429 + простая HTML-страница (без обращения к БД/сессии).
+ * Ключ счётчика — IP + path; для /invite/{token} и /wish/{token} — только IP (перебор токенов
+ * с одного IP делит один бакет; см. [rateLimitKey]). Окно — 60 секунд (все лимиты «в минуту»,
+ * [RateLimitProperties]). Превышение → 429 + простая HTML-страница (без обращения к БД/сессии).
  *
  * IP берётся из `request.remoteAddr`: при `forward-headers-strategy: native` (application.yml)
  * Tomcat (RemoteIpValve) сам применяет `X-Forwarded-For` от Caddy, поэтому remoteAddr —
@@ -78,6 +79,8 @@ class RateLimitFilter(
         val uri = request.requestURI
         // /invite/{token} — лимитируем GET И POST (перебор токенов идёт через GET; §5 M2, §7).
         if (isInvitePath(uri)) return properties.invitePerMinute
+        // /wish/{token} — так же: GET И POST (перебор magic-токенов через GET; §5 M3, §7).
+        if (isWishPath(uri)) return properties.wishPerMinute
         if (!HttpMethod.POST.matches(request.method)) return null
         return when (uri) {
             REGISTER_PATH -> properties.registerPerMinute
@@ -88,16 +91,23 @@ class RateLimitFilter(
     }
 
     /**
-     * Ключ счётчика. Для /invite — только IP (не IP+path): перебор РАЗНЫХ invite-токенов с одного
-     * IP дал бы разные path-ключи и обходил бы лимит, поэтому все /invite-запросы одного IP делят
-     * один бакет. Для остальных путей — как прежде (IP+path).
+     * Ключ счётчика. Для /invite и /wish — только IP (не IP+path): перебор РАЗНЫХ токенов с одного
+     * IP дал бы разные path-ключи и обходил бы лимит, поэтому все запросы одного IP к этим путям
+     * делят один бакет. Для остальных путей — как прежде (IP+path).
      */
     private fun rateLimitKey(request: HttpServletRequest): String {
         val ip = request.remoteAddr ?: "unknown"
-        return if (isInvitePath(request.requestURI)) "$ip|invite" else "$ip|${request.requestURI}"
+        val uri = request.requestURI
+        return when {
+            isInvitePath(uri) -> "$ip|invite"
+            isWishPath(uri) -> "$ip|wish"
+            else -> "$ip|$uri"
+        }
     }
 
     private fun isInvitePath(uri: String): Boolean = uri == INVITE_PATH || uri.startsWith("$INVITE_PATH/")
+
+    private fun isWishPath(uri: String): Boolean = uri == WISH_PATH || uri.startsWith("$WISH_PATH/")
 
     /**
      * Sliding window: выбрасываем метки старше окна; если остаток < limit — засчитываем
@@ -182,6 +192,9 @@ class RateLimitFilter(
 
         /** Префикс claim-flow `/invite/{token}` (PLAN §5 M2). */
         const val INVITE_PATH = "/invite"
+
+        /** Префикс вишлист-формы `/wish/{token}` (PLAN §5 M3). */
+        const val WISH_PATH = "/wish"
 
         /** Окно sliding rate limit — 60 секунд (лимиты «в минуту»). */
         const val WINDOW_MILLIS = 60_000L

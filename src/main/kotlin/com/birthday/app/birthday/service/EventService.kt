@@ -1,0 +1,278 @@
+package com.birthday.app.birthday.service
+
+import com.birthday.app.birthday.dto.WishPageData
+import com.birthday.app.birthday.model.BirthdayEvent
+import com.birthday.app.birthday.model.BirthdayEventStatus
+import com.birthday.app.birthday.model.WishType
+import com.birthday.app.birthday.repository.BirthdayEventRepository
+import com.birthday.app.tenant.model.WorkspaceMember
+import com.birthday.app.tenant.model.WorkspaceMemberRole
+import com.birthday.app.tenant.repository.WorkspaceMemberRepository
+import com.birthday.app.tenant.service.WorkspaceService
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Year
+import java.time.ZoneOffset
+import java.util.Base64
+
+/**
+ * События дня рождения и вишлист-формы (PLAN.md §5 M3, §6 сценарий 2, §4.4, §7).
+ *
+ * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем): все операции идут
+ * через проверку членства/роли текущего пользователя в [WorkspaceService]; чужой workspace →
+ * [AccessDeniedException] → 403 (паттерн [com.birthday.app.colleague.service.MemberService]).
+ * Управление (создание события, запрос вишлиста) — только **ADMIN**; список — всем членам.
+ *
+ * **Anti-spoiler путь (b)** (§7, правило 2 AGENTS.md): [listEventsForUser] скрывает от
+ * залогиненного именинника его СОБСТВЕННЫЕ активные события (статус ≠ COMPLETED) — фильтрация
+ * на уровне сервисного слоя, не только в UI. COMPLETED-событие имениннику видно (событие
+ * больше не «активно» — решение M3, задокументировано). Путь (a) — публичный `/wish/{token}`:
+ * [getWishPageData] возвращает [WishPageData] только с именем + датой + состоянием формы.
+ *
+ * **29 февраля** (конвенция M3, примечание PLAN §4.4): `event_date` для невисокосного года =
+ * **28 февраля** (последний день февраля; альтернатива 1 марта не выбрана) — [computeEventDate].
+ *
+ * **TTL magic_token** (решение M3, §7): `magicTokenExpiresAt` = `event_date` + 3 дня
+ * (UTC-полночь + 3 дня). Бизнес-гейт вишлист-формы — статус события; TTL — defense-in-depth.
+ *
+ * **Статусы в M3:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
+ * admin-override до крона M4 — нужен для e2e-тестируемости UI-потока); сохранение вишлиста →
+ * WISH_RECEIVED ([saveWish]). FUNDRAISING/COMPLETED — логика M4/M6 (крон), здесь не реализована.
+ *
+ * **wish_type на форме:** только GIFT и MONEY (решение M3); NONE = «нет ответа» проставляется
+ * логикой крона в M4 (§13.2), [saveWish] его не принимает.
+ */
+@Service
+class EventService(
+    private val birthdayEventRepository: BirthdayEventRepository,
+    private val workspaceMemberRepository: WorkspaceMemberRepository,
+    private val workspaceService: WorkspaceService,
+) {
+
+    /**
+     * Создаёт событие дня рождения на `[year]` (только ADMIN): `event_date` из `birth_date`
+     * коллеги (29 фев → 28 фев в невисокосный), статус UPCOMING, magic_token (≥128 бит, retry
+     * + UNIQUE-констрейнт БД) и обязательный TTL [MAGIC_TOKEN_TTL_DAYS] дней (§7).
+     *
+     * Дубль `(member, event_date)` — уникат V5: prelim-проверка [existsByBirthdayMemberIdAndEventDate],
+     * финальный guard — констрейнт БД (TOCTOU двух админов → [BirthdayEventDuplicateException],
+     * паттерн MemberService.createMember / V8).
+     *
+     * @throws AccessDeniedException если acting не ADMIN или member не найден в workspace
+     *         (изоляция: «чужой» member → ошибка, правило 1 AGENTS.md).
+     * @throws BirthdayEventDuplicateException событие на этот год уже существует.
+     */
+    @Transactional
+    fun createEvent(workspaceId: Long, birthdayMemberId: Long, year: Int, actingUserId: Long): BirthdayEvent {
+        requireAdmin(workspaceId, actingUserId)
+        val member = requireMemberInWorkspace(workspaceId, birthdayMemberId)
+        val eventDate = computeEventDate(member.birthDate, year)
+        if (birthdayEventRepository.existsByBirthdayMemberIdAndEventDate(birthdayMemberId, eventDate)) {
+            throw BirthdayEventDuplicateException()
+        }
+        return try {
+            birthdayEventRepository.save(
+                BirthdayEvent().apply {
+                    this.workspaceId = workspaceId
+                    this.birthdayMemberId = birthdayMemberId
+                    // treasurer_member_id в M3 не проставляется (назначение — M5, §4.4).
+                    status = BirthdayEventStatus.UPCOMING
+                    this.eventDate = eventDate
+                    magicToken = generateUniqueMagicToken()
+                    magicTokenExpiresAt = eventDate.atStartOfDay(ZoneOffset.UTC)
+                        .plusDays(MAGIC_TOKEN_TTL_DAYS)
+                        .toInstant()
+                }
+            )
+        } catch (e: DataIntegrityViolationException) {
+            // TOCTOU: между exists-проверкой и INSERT другой админ мог создать то же
+            // (member, event_date) — unique-констрейнт uq_birthday_events_member_date (V5)
+            // отклоняет INSERT → friendly-ошибка (паттерн MemberService.createMember).
+            throw BirthdayEventDuplicateException()
+        }
+    }
+
+    /**
+     * Ручной переход UPCOMING → WISH_REQUESTED (только ADMIN; «Запросить вишлист» в UI).
+     * В M3 — admin-override и способ e2e-тестируемости UI-потока до крона M4 (крон отправит
+     * опрос автоматически и разослает ссылку на `/wish/{token}` через notification-каналы).
+     * Уведомления НЕ отправляет (wiring — M4).
+     *
+     * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
+     *         (изоляция: чужое событие → 403).
+     * @throws InvalidEventTransitionException статус ≠ UPCOMING (повторный/недопустимый переход).
+     */
+    @Transactional
+    fun markWishRequested(eventId: Long, workspaceId: Long, actingUserId: Long): BirthdayEvent {
+        requireAdmin(workspaceId, actingUserId)
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        if (event.status != BirthdayEventStatus.UPCOMING) {
+            throw InvalidEventTransitionException(
+                "Запрос вишлиста возможен только для события в статусе UPCOMING"
+            )
+        }
+        event.status = BirthdayEventStatus.WISH_REQUESTED
+        return event
+    }
+
+    /**
+     * Публичное сохранение вишлиста по magic-токену (POST `/wish/{token}`, без логина).
+     *
+     * Поиск — с pessimistic-локом строки ([findByMagicTokenForUpdate], паттерн claim-flow):
+     * параллельные сабмиты одного токена сериализуются; допустим last-write-wins (второй сабмит
+     * редактирует уже сохранённый вишлист при WISH_RECEIVED), токен НЕ гасится — повторное
+     * сохранение/редактирование разрешено, пока статус ∈ {WISH_REQUESTED, WISH_RECEIVED}
+     * (решение M3: после FUNDRAISING форма закрыта).
+     *
+     * Проверки: TTL токена (истёк → [InvalidWishTokenException], defense-in-depth поверх
+     * статус-гейта) → статус формы ([WishFormClosedException]) → текст при GIFT
+     * ([WishTextRequiredException]). NONE не принимается (§13.2 — значение крона M4).
+     *
+     * @throws InvalidWishTokenException токен не найден или истёк.
+     * @throws WishFormClosedException приём вишлиста закрыт (UPCOMING/FUNDRAISING/COMPLETED).
+     * @throws WishTextRequiredException GIFT без текста пожелания.
+     */
+    @Transactional
+    fun saveWish(rawToken: String, wishType: WishType, wishText: String?): BirthdayEvent {
+        val event = birthdayEventRepository.findByMagicTokenForUpdate(rawToken)
+            ?: throw InvalidWishTokenException()
+        if (event.magicTokenExpiresAt.isBefore(Instant.now())) {
+            throw InvalidWishTokenException()
+        }
+        if (event.status != BirthdayEventStatus.WISH_REQUESTED &&
+            event.status != BirthdayEventStatus.WISH_RECEIVED
+        ) {
+            throw WishFormClosedException()
+        }
+        // NONE = «нет ответа» — проставляется кроном M4 (§13.2), через публичную форму не принимается.
+        require(wishType != WishType.NONE) { "wish_type NONE не устанавливается через публичную форму" }
+        val trimmedText = wishText?.trim()?.takeIf { it.isNotEmpty() }
+        if (wishType == WishType.GIFT && trimmedText == null) {
+            throw WishTextRequiredException()
+        }
+        event.wishType = wishType
+        event.wishText = trimmedText
+        event.status = BirthdayEventStatus.WISH_RECEIVED
+        return event
+    }
+
+    /**
+     * Данные публичной вишлист-страницы (GET `/wish/{token}`). **Anti-spoiler путь (a)**:
+     * возвращает [WishPageData] только с именем именинника + датой + состоянием формы —
+     * treasurer/взносы/настройки workspace структурно не попадут в модель.
+     *
+     * Поиск по токену БЕЗ лока (публичный GET — паттерн claim-flow: лок вне транзакции падает).
+     *
+     * @throws InvalidWishTokenException токен не найден или истёк TTL.
+     */
+    fun getWishPageData(rawToken: String): WishPageData {
+        val event = birthdayEventRepository.findByMagicToken(rawToken)
+            ?: throw InvalidWishTokenException()
+        if (event.magicTokenExpiresAt.isBefore(Instant.now())) {
+            throw InvalidWishTokenException()
+        }
+        // Имя именинника: FK ON DELETE CASCADE (V5) гарантирует существование member'а,
+        // но defensive-fallback не ломает рендер.
+        val memberName = event.workspaceId?.let { wsId ->
+            event.birthdayMemberId?.let { mId ->
+                workspaceMemberRepository.findByWorkspaceIdAndId(wsId, mId)?.displayName
+            }
+        } ?: FALLBACK_MEMBER_NAME
+        return WishPageData(
+            birthdayMemberName = memberName,
+            eventDate = event.eventDate,
+            wishType = event.wishType,
+            wishText = event.wishText,
+            formOpen = event.status == BirthdayEventStatus.WISH_REQUESTED ||
+                event.status == BirthdayEventStatus.WISH_RECEIVED,
+        )
+    }
+
+    /**
+     * Список событий workspace для UI (доступен ЛЮБОМУ члену; чужой → 403).
+     *
+     * **Anti-spoiler путь (b)** (§7): события, где текущий пользователь — именинник
+     * (`birthday_member_id` = его member'а) и статус ≠ COMPLETED, СКРЫТЫ (фильтрация здесь,
+     * на уровне сервиса, а не только в шаблоне). COMPLETED-событие видно (не «активное»).
+     * Сортировка: по дате события, затем id (детерминированный порядок).
+     */
+    fun listEventsForUser(workspaceId: Long, userId: Long): List<BirthdayEvent> {
+        requireMember(workspaceId, userId)
+        val myMemberId = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)?.id
+        return birthdayEventRepository.findByWorkspaceId(workspaceId)
+            .filterNot { event ->
+                myMemberId != null && event.birthdayMemberId == myMemberId &&
+                    event.status != BirthdayEventStatus.COMPLETED
+            }
+            .sortedWith(compareBy({ it.eventDate }, { it.id }))
+    }
+
+    // ------------------------------------------------------------------
+    // Внутреннее
+    // ------------------------------------------------------------------
+
+    /**
+     * `event_date` дня рождения коллеги в `[year]` из его `birth_date`.
+     *
+     * **29 февраля (конвенция M3):** в невисокосный год → **28 февраля** (последний день
+     * февраля; альтернатива 1 марта не выбрана — решение задокументировано, примечание PLAN §4.4).
+     * В високосный год — 29 февраля. Остальные даты — та же день/месяц в `[year]`.
+     */
+    private fun computeEventDate(birthDate: LocalDate, year: Int): LocalDate {
+        val isLeap = Year.of(year).isLeap
+        return if (birthDate.monthValue == 2 && birthDate.dayOfMonth == 29 && !isLeap) {
+            LocalDate.of(year, 2, 28)
+        } else {
+            LocalDate.of(year, birthDate.monthValue, birthDate.dayOfMonth)
+        }
+    }
+
+    private fun requireMember(workspaceId: Long, actorUserId: Long): WorkspaceMemberRole {
+        val role = workspaceService.roleInWorkspace(workspaceId, actorUserId)
+            ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        return role
+    }
+
+    private fun requireAdmin(workspaceId: Long, actorUserId: Long) {
+        val role = requireMember(workspaceId, actorUserId)
+        if (role != WorkspaceMemberRole.ADMIN) {
+            throw AccessDeniedException("Доступно только администратору команды")
+        }
+    }
+
+    private fun requireMemberInWorkspace(workspaceId: Long, memberId: Long): WorkspaceMember =
+        workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, memberId)
+            ?: throw AccessDeniedException("Коллега не найден в этом workspace")
+
+    /**
+     * Уникальный magic_token: 16 криптостойких байт → Base64-url без padding (≥128 бит,
+     * правило 4 AGENTS.md). Коллизию отсекаем prelim-проверкой [existsByMagicToken] с retry;
+     * финальный guard — UNIQUE-констрейнт БД (V5). Паттерн invite_token (MemberService).
+     */
+    private fun generateUniqueMagicToken(): String {
+        repeat(MAX_TOKEN_ATTEMPTS) {
+            val bytes = ByteArray(MAGIC_TOKEN_BYTES)
+            secureRandom.nextBytes(bytes)
+            val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            if (!birthdayEventRepository.existsByMagicToken(token)) return token
+        }
+        throw IllegalStateException("Не удалось сгенерировать уникальный magic_token")
+    }
+
+    companion object {
+        private const val MAGIC_TOKEN_BYTES = 16 // 128 бит (правило 4 AGENTS.md)
+        private const val MAX_TOKEN_ATTEMPTS = 10
+
+        /** TTL magic_token = event_date + 3 дня (решение M3, §7; UTC-полночь + 3 дня). */
+        private const val MAGIC_TOKEN_TTL_DAYS = 3L
+
+        private const val FALLBACK_MEMBER_NAME = "Коллега"
+        private val secureRandom = SecureRandom()
+    }
+}

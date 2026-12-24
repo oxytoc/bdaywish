@@ -47,6 +47,20 @@ class SecurityConfig {
                 .build()
         }
 
+    /**
+     * Цепочка фильтров безопасности.
+     *
+     * **Ширина permitAll для вишлиста (MINOR-4 ревью M3):** матчер `/wish/` с wildcards сейчас
+     * покрывает ТОЛЬКО публичную вишлист-форму `/wish/{token}` (GET/POST) — защищённых админ-путей
+     * под `/wish/` нет, поэтому permitAll безопасен. **При добавлении любых защищённых эндпоинтов
+     * под `/wish/`** (например админ-страницы управления событиями) — сузить матчер (напр.
+     * `/wish/{token:[A-Za-z0-9_-]+}` или явные пути), иначе новые эндпоинты молча станут публичными.
+     * Аналогично проверять при расширении `/invite/` (там уже есть claim-flow + публичный токен).
+     *
+     * Примечание: в этом KDoc пути с wildcards намеренно записаны без двойной звёздочки после
+     * слэша — комбинация «слэш + звёздочки» внутри блочного комментария открывает вложенный
+     * комментарий (Kotlin nesting) и ломает компиляцию.
+     */
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
@@ -59,6 +73,7 @@ class SecurityConfig {
                         "/reset-password",
                         "/verify-email",
                         "/invite/**", // claim-flow: публичный /invite/{token} (PLAN §5 M2); rate-limit в RateLimitFilter
+                        "/wish/**", // вишлист-форма: публичный /wish/{token} (PLAN §5 M3); rate-limit в RateLimitFilter
                         "/error",
                         "/css/**",
                         "/js/**",

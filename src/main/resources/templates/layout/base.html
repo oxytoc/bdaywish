@@ -22,9 +22,10 @@
 
     <!-- CSRF-мета: в meta[name="_csrf"] — МАСКИРОВАННОЕ значение (XorCsrfTokenRequestAttributeHandler,
          BREACH-защита); cookie XSRF-TOKEN при этом хранит RAW-токен. Скрипт ниже берёт из meta
-         именно маскированное значение для заголовка X-XSRF-TOKEN (правило 3 AGENTS.md). -->
+         именно маскированное значение для заголовка X-XSRF-TOKEN (правило 3 AGENTS.md).
+         Отдельный meta `_csrf_header` НЕ рендерится (MINOR-1 ревью M3): скрипт не читает его —
+         имя заголовка X-XSRF-TOKEN захардкожено, meta был источником путаницы. -->
     <meta name="_csrf" th:content="${_csrf?.token}">
-    <meta name="_csrf_header" th:content="${_csrf?.headerName}">
 </head>
 
 <body>

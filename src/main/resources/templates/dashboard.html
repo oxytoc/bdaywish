@@ -44,8 +44,13 @@
             <p>Участников: <span th:text="${memberCount}">1</span></p>
             <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspace.timezone}"></span></p>
             <!-- M2: управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
-            <a th:href="@{/workspaces/{id}/members(id=${activeWorkspace.id})}"
-               class="btn btn-primary btn-sm mt-2">Управление участниками</a>
+            <!-- M3: события (дни рождения) + вишлист-формы /wish/{token} -->
+            <div class="flex flex-wrap gap-2 mt-2">
+                <a th:href="@{/workspaces/{id}/members(id=${activeWorkspace.id})}"
+                   class="btn btn-primary btn-sm">Управление участниками</a>
+                <a th:href="@{/workspaces/{id}/events(id=${activeWorkspace.id})}"
+                   class="btn btn-primary btn-sm">События</a>
+            </div>
             <!-- Переключение между командами — dropdown «Команды» в navbar -->
             <p th:if="${!workspaces.isEmpty()}" class="text-sm opacity-70 mt-2">
                 Команд в работе: <span th:text="${workspaces.size()}"></span> — переключатель в меню «Команды» сверху.

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/base :: head('Новое событие — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layout/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Новое событие (день рождения)</h1>
+
+            <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action).
+                 Ошибки — серверная валидация (alert + per-field, паттерн members/form). -->
+            <form th:action="@{/workspaces/{id}/events/new(id=${workspaceId})}"
+                  th:object="${form}" method="post" class="space-y-4">
+
+                <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
+                    <span>Исправьте ошибки в форме:</span>
+                </div>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Именинник</span>
+                    <select th:field="*{birthdayMemberId}" class="select select-bordered w-full" required>
+                        <option value="">— выберите коллегу —</option>
+                        <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Имя</option>
+                    </select>
+                    <span th:if="${#fields.hasErrors('birthdayMemberId')}" th:errors="*{birthdayMemberId}"
+                          class="text-error text-sm mt-1"></span>
+                </label>
+
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Год</span>
+                    <input type="number" th:field="*{year}" class="input input-bordered w-full"
+                           min="2000" max="2100" required>
+                    <span th:if="${#fields.hasErrors('year')}" th:errors="*{year}"
+                          class="text-error text-sm mt-1"></span>
+                    <span class="label-text-alt">
+                        Дата ДР считается из дня рождения коллеги; 29 февраля → 28 февраля
+                        в невисокосный год. Событие создаётся в статусе «Предстоит» (UPCOMING).
+                    </span>
+                </label>
+
+                <button type="submit" class="btn btn-primary w-full">Создать событие</button>
+            </form>
+
+            <a class="link link-primary mt-4 text-sm"
+               th:href="@{/workspaces/{id}/events(id=${workspaceId})}">← К списку событий</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layout/base :: scripts}"></th:block>
+</body>
+</html>

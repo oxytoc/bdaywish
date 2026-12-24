@@ -62,13 +62,14 @@ private val BASE_TIME: Instant = Instant.parse("2026-01-01T00:00:00Z")
 /**
  * Интеграционные тесты rate limiting публичных форм (PLAN.md §5 M1, §7):
  * in-memory sliding-window (60s), лимиты из [RateLimitProperties] (тут занижены:
- * register 2/мин, login 1/мин, forgot 1/мин, invite 2/мин), превышение → 429 +
+ * register 2/мин, login 1/мин, forgot 1/мин, invite 2/мин, wish 2/мин), превышение → 429 +
  * простая страница; окно sliding — не fixed (hit'ы «выпадают» по одному); разные IP —
  * разные бакеты; очистка старых ключей не ломает счётчики.
  *
  * Ключ счётчика (RateLimitFilter.rateLimitKey): POST-формы — IP+path; GET И POST
- * /invite/{token} — только IP («$ip|invite»): перебор РАЗНЫХ invite-токенов идёт через
- * GET, и разные токены делят один бакет (INVITE-path лимитируется, остальные GET-страницы — нет).
+ * /invite/{token} («$ip|invite») и /wish/{token} («$ip|wish») — только IP: перебор РАЗНЫХ
+ * токенов идёт через GET, и разные токены делят один бакет (invite/wish-path лимитируются,
+ * остальные GET-страницы — нет).
  *
  * Свой контекст (@TestPropertySource + свой Clock-бин) — состояние фильтра и часы
  * не пересекаются с другими тестовыми классами; каждый тест работает со своим IP.
@@ -82,6 +83,7 @@ private val BASE_TIME: Instant = Instant.parse("2026-01-01T00:00:00Z")
         "app.rate-limit.login-per-minute=1",
         "app.rate-limit.forgot-password-per-minute=1",
         "app.rate-limit.invite-per-minute=2",
+        "app.rate-limit.wish-per-minute=2",
     ],
 )
 class RateLimitTest {
@@ -232,6 +234,26 @@ class RateLimitTest {
 
         // Соседний IP не затронут
         mockMvc.perform(get("/invite/tok-${UUID.randomUUID()}").with(ipPostProcessor("10.50.0.8")))
+            .andExpect(status().isOk())
+    }
+
+    @Test
+    fun `wish - GET burst сверх лимита даёт 429, ключ по IP (разные токены делят один бакет)`() {
+        val ip = "10.50.0.9"
+        // Лимит wish 2/мин: первые два GET /wish/{token} — успех (страница «ссылка недействительна»)
+        repeat(2) {
+            mockMvc.perform(get("/wish/tok-${UUID.randomUUID()}").with(ipPostProcessor(ip)))
+                .andExpect(status().isOk())
+        }
+
+        // Третий GET — даже с ДРУГИМ токеном — 429: ключ только по IP (защита от перебора
+        // magic-токенов вишлист-формы, PLAN §5 M3, §7)
+        mockMvc.perform(get("/wish/tok-${UUID.randomUUID()}").with(ipPostProcessor(ip)))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(content().string(containsString("Слишком много запросов")))
+
+        // Соседний IP не затронут
+        mockMvc.perform(get("/wish/tok-${UUID.randomUUID()}").with(ipPostProcessor("10.50.0.10")))
             .andExpect(status().isOk())
     }
 

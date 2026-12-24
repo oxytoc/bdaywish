@@ -32,6 +32,13 @@ data class RateLimitProperties(
     var invitePerMinute: Int = 10,
 
     /**
+     * /wish/{token} — запросов в минуту на IP (вишлист-форма, PLAN §5 M3, §7). Лимитируются
+     * И GET (перебор magic-токенов — основной вектор), и POST (сабмит вишлиста). Ключ — только
+     * IP (не IP+path), как у /invite: перебор РАЗНЫХ wish-токенов с одного IP делит один бакет.
+     */
+    var wishPerMinute: Int = 10,
+
+    /**
      * Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса
      * (ревью M1.3, MINOR-3). При превышении [RateLimitFilter] принудительно чистит
      * stale-ключи, а если и после этого размер больше cap'а — evict'ит самые старые

@@ -1,0 +1,52 @@
+package com.birthday.app.birthday.repository
+
+import com.birthday.app.birthday.model.BirthdayEvent
+import com.birthday.app.birthday.model.BirthdayEventStatus
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import java.time.LocalDate
+
+/**
+ * Репозиторий событий дня рождения (PLAN.md §4.4, §5 M3).
+ * Все finders, кроме поиска по magic_token, обязательным образом фильтруют по workspaceId —
+ * изоляция мультитенантности на уровне репозиториев (AGENTS.md, правило 1; RLS не используем).
+ *
+ * Поиск по `magicToken` — единственный легальный «глобальный» доступ: публичный `/wish/{token}`
+ * не знает workspace (паттерн `WorkspaceMemberRepository.findByInviteToken`).
+ */
+interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
+
+    /** Все события workspace (список с anti-spoiler-фильтром делает сервисный слой). */
+    fun findByWorkspaceId(workspaceId: Long): List<BirthdayEvent>
+
+    /** Событие по id В ТОМУ workspace (изоляция: чужое событие → не найдено → 403). */
+    fun findByWorkspaceIdAndId(workspaceId: Long, id: Long): BirthdayEvent?
+
+    /** События workspace в заданном статусе (оконная логика крона — M4). */
+    fun findByWorkspaceIdAndStatus(workspaceId: Long, status: BirthdayEventStatus): List<BirthdayEvent>
+
+    /** Публичный поиск по токену вишлист-формы (GET-просмотр; без лока — лок вне транзакции падает). */
+    fun findByMagicToken(magicToken: String): BirthdayEvent?
+
+    /**
+     * Тот же поиск по [findByMagicToken], но с pessimistic-локом строки (`SELECT ... FOR UPDATE`).
+     * Использовать ТОЛЬКО внутри активной транзакции (@Transactional сервиса): сериализует
+     * параллельные сабмиты вишлиста одного токена — второй ждёт коммита первого и видит уже
+     * обновлённую строку (last-write-wins; токен НЕ гасится — повторное редактирование при
+     * WISH_RECEIVED разрешено, решение M3). Паттерн `findByInviteTokenForUpdate` (claim-flow).
+     */
+    @Query("SELECT e FROM BirthdayEvent e WHERE e.magicToken = :magicToken")
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findByMagicTokenForUpdate(magicToken: String): BirthdayEvent?
+
+    /** Prelim-проверка коллизии magic_token при генерации (финальный guard — UNIQUE в БД, V5). */
+    fun existsByMagicToken(magicToken: String): Boolean
+
+    /** Уникат `(birthday_member_id, event_date)` — Prelim-проверка дубля события на год (V5). */
+    fun existsByBirthdayMemberIdAndEventDate(birthdayMemberId: Long, eventDate: LocalDate): Boolean
+
+    /** Событие member'а на конкретную дату (уникат-пара `(member, event_date)`, V5). */
+    fun findByBirthdayMemberIdAndEventDate(birthdayMemberId: Long, eventDate: LocalDate): BirthdayEvent?
+}

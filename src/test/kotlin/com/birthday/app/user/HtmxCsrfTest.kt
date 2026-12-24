@@ -1,6 +1,15 @@
 package com.birthday.app.user
 
+import com.birthday.app.birthday.model.BirthdayEvent
+import com.birthday.app.birthday.model.BirthdayEventStatus
+import com.birthday.app.birthday.repository.BirthdayEventRepository
+import com.birthday.app.tenant.model.PaymentMethodType
+import com.birthday.app.tenant.model.Workspace
+import com.birthday.app.tenant.model.WorkspaceMember
+import com.birthday.app.tenant.repository.WorkspaceMemberRepository
+import com.birthday.app.tenant.repository.WorkspaceRepository
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -10,11 +19,14 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -40,6 +52,15 @@ class HtmxCsrfTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var workspaceRepository: WorkspaceRepository
+
+    @Autowired
+    private lateinit var workspaceMemberRepository: WorkspaceMemberRepository
+
+    @Autowired
+    private lateinit var birthdayEventRepository: BirthdayEventRepository
 
     @Test
     fun `csrf - HTMX scheme, masked value из meta в заголовке X-XSRF-TOKEN принимается (не 403)`() {
@@ -94,6 +115,72 @@ class HtmxCsrfTest {
         )
             .andExpect(status().isForbidden())
     }
+
+    @Test
+    fun `csrf - HTMX scheme для публичной вишлист-формы wish принимается (не 403)`() {
+        // Публичная HTMX-форма /wish/{token} (PLAN §5 M3): GET рендерит meta[name="_csrf"]
+        // (МАСКИРОВАННОЕ) + cookie XSRF-TOKEN (RAW); скрипт layout/base.html шлёт masked
+        // значение в X-XSRF-TOKEN — ровно как здесь вручную.
+        val workspace = newWorkspaceRaw()
+        val member = newMemberRaw(workspace.id!!)
+        val event = newWishOpenEventRaw(workspace.id!!, member.id!!)
+
+        val page = mockMvc.perform(get("/wish/${event.magicToken}"))
+            .andExpect(status().isOk())
+            .andReturn()
+
+        val masked = Regex("name=\"_csrf\"\\s+content=\"([^\"]+)\"")
+            .find(page.response.contentAsString)
+            ?.groupValues?.get(1)
+        assertThat(masked).isNotBlank()
+        val csrfCookie = page.response.getCookie("XSRF-TOKEN")
+        assertThat(csrfCookie).isNotNull()
+
+        // POST с маскированным значением в заголовке + raw в cookie (схема HTMX из base.html).
+        // Валидный вишлист → 200 + success-фрагмент (НЕ 403: CSRF прошёл).
+        mockMvc.perform(
+            post("/wish/${event.magicToken}")
+                .cookie(csrfCookie!!)
+                .header("X-XSRF-TOKEN", masked!!)
+                .param("wishType", "GIFT")
+                .param("wishText", "Книга")
+        )
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("Спасибо! Пожелание сохранено")))
+
+        val saved = birthdayEventRepository.findById(event.id!!).orElseThrow()
+        assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
+    }
+
+    private fun newWorkspaceRaw(): Workspace =
+        workspaceRepository.saveAndFlush(
+            Workspace().apply {
+                name = "CSRF Team ${UUID.randomUUID()}"
+                inviteCode = "ws-${UUID.randomUUID()}"
+                paymentMethodType = PaymentMethodType.PHONE_SBP
+            }
+        )
+
+    private fun newMemberRaw(workspaceId: Long): WorkspaceMember =
+        workspaceMemberRepository.saveAndFlush(
+            WorkspaceMember().apply {
+                this.workspaceId = workspaceId
+                displayName = "Именинник"
+                birthDate = LocalDate.of(1990, 5, 15)
+            }
+        )
+
+    private fun newWishOpenEventRaw(workspaceId: Long, birthdayMemberId: Long): BirthdayEvent =
+        birthdayEventRepository.saveAndFlush(
+            BirthdayEvent().apply {
+                this.workspaceId = workspaceId
+                this.birthdayMemberId = birthdayMemberId
+                status = BirthdayEventStatus.WISH_REQUESTED
+                eventDate = LocalDate.of(2026, 5, 15)
+                magicToken = "wish-${UUID.randomUUID()}"
+                magicTokenExpiresAt = Instant.now().plusSeconds(86_400)
+            }
+        )
 
     companion object {
 

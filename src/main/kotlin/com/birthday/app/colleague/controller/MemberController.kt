@@ -7,11 +7,13 @@ import com.birthday.app.colleague.service.LastAdminDeletionException
 import com.birthday.app.colleague.service.MemberEmailDuplicateException
 import com.birthday.app.colleague.service.MemberService
 import com.birthday.app.tenant.model.WorkspaceMemberRole
+import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
+import org.slf4j.LoggerFactory
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
@@ -27,7 +29,10 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
+import java.time.DateTimeException
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Управление коллегами команды (PLAN.md §5 M2, §6 сценарий 1).
@@ -44,16 +49,32 @@ import java.time.LocalDate
 class MemberController(
     private val memberService: MemberService,
     private val workspaceService: WorkspaceService,
+    private val workspaceRepository: WorkspaceRepository,
     private val userRepository: UserRepository,
     private val memberProperties: MemberProperties,
 ) {
 
-    /** Список коллег — всем членам workspace (чужой → 403 в сервисе). */
+    private val log = LoggerFactory.getLogger(MemberController::class.java)
+
+    /**
+     * Список коллег — всем членам workspace (чужой → 403 в сервисе).
+     *
+     * Косметика (ревью M2): `invite_sent_at` в шаблон шёл сырым Instant (ISO-8601 UTC,
+     * «2026-12-24T18:02:35.370384Z») — пред-форматируем в `dd.MM.yyyy HH:mm` здесь, в контроллере
+     * (карта member id → строка). [#temporals не используется: thymeleaf-extras-java8time не
+     * подключён.] Зона — TZ workspace (§13.5, workspace.timezone; MINOR-2 ревью M3 — раньше была
+     * системная TZ сервера, в Docker — UTC, что давало неверное время не по поясу команды).
+     */
     @GetMapping
     fun list(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
         val userId = currentUserId(authentication)
         addNavbarModel(authentication, session, model)
-        model.addAttribute("members", memberService.listMembers(workspaceId, userId))
+        val members = memberService.listMembers(workspaceId, userId)
+        val zone = workspaceZone(workspaceId)
+        model.addAttribute("members", members)
+        model.addAttribute("inviteSentAtFormatted", members.associate { m ->
+            m.id!! to (m.inviteSentAt?.let { INVITE_SENT_FORMATTER.format(it.atZone(zone)) } ?: DASH)
+        })
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
         model.addAttribute("workspaceId", workspaceId)
         return "members/list"
@@ -259,6 +280,26 @@ class MemberController(
     private fun workspaceIdFromUri(uri: String): Long? =
         IMPORT_PATH_REGEX.find(uri)?.groupValues?.get(1)?.toLongOrNull()
 
+    /**
+     * TZ workspace для отображения дат/инстантов (§13.5, MINOR-2 ревью M3). Fallback на системную
+     * TZ с warn-логом — defensive: workspace гарантированно существует и пользователь в нём member
+     * (проверено [MemberService.listMembers] до вызова); null/невалидная TZ невозможна при норме
+     * (колонка NOT NULL, дефолт Europe/Moscow), но не роняем список коллег ради косметики.
+     */
+    private fun workspaceZone(workspaceId: Long): ZoneId {
+        val timezone = workspaceRepository.findById(workspaceId).orElse(null)?.timezone
+        if (timezone == null) {
+            log.warn("Workspace $workspaceId не найден — invite_sent_at форматируется в системной TZ")
+            return ZoneId.systemDefault()
+        }
+        return try {
+            ZoneId.of(timezone)
+        } catch (e: DateTimeException) {
+            log.warn("Невалидная TZ '$timezone' workspace $workspaceId — invite_sent_at форматируется в системной TZ")
+            ZoneId.systemDefault()
+        }
+    }
+
     private fun requireAdmin(workspaceId: Long, userId: Long) {
         if (workspaceService.roleInWorkspace(workspaceId, userId) != WorkspaceMemberRole.ADMIN) {
             throw AccessDeniedException("Доступно только администратору команды")
@@ -286,6 +327,10 @@ class MemberController(
     companion object {
         const val MAX_AGE_YEARS = 120L
         const val DUPLICATE_EMAIL_MESSAGE = "Этот email уже в команде"
+
+        /** Косметика (ревью M2): формат invite_sent_at в списке коллег (dd.MM.yyyy HH:mm). */
+        private val INVITE_SENT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        private const val DASH = "—"
 
         /** Извлечение workspaceId из URI импорта — для @ExceptionHandler (MINOR-5). */
         private val IMPORT_PATH_REGEX = Regex("/workspaces/(\\d+)/members/import")
