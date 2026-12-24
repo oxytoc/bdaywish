@@ -9,10 +9,8 @@ spring:
 
   jpa:
     # Схема управляется Flyway-миграциями; Hibernate только валидирует.
-    # До появления первых миграций оставлено "none", чтобы приложение стартовало.
-    # После V1-миграции переключить на "validate".
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
     open-in-view: false
     properties:
       hibernate:

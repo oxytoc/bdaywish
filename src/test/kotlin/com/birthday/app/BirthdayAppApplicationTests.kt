@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
  * M0 smoke-тест: проверяет, что контекст Spring Boot стартует
- * (вместе с Flyway на пустой БД и JPA при ddl-auto: none).
+ * (вместе с Flyway на пустой БД и JPA при ddl-auto: validate).
  *
  * БД — реальный PostgreSQL из Testcontainers (та же image, что в docker-compose.yml);
  * @ServiceConnection публикует connection details контейнера, которые имеют приоритет
