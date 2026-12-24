@@ -5,6 +5,9 @@ build/
 
 # CodeGraph (локальный индекс тулинга)
 .codegraph/
+
+# Playwright MCP (артефакты проверок)
+.playwright-mcp/
 .kotlin/
 
 # IDE
