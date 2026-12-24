@@ -4,9 +4,10 @@
 > сборка, конфиги, Docker, структура пакетов и минимальная точка входа.
 > Вся бизнес-логика пишется вручную по этапам M1–M6 ниже.
 >
-> **Версия плана: 2** — учтено критичное ревью архитектуры (циклический FK, идемпотентность
-> уведомлений, anti-spoiler для залогиненного именинника, CSRF-заголовок, SSRF/вебхук, 152-ФЗ,
-> password reset, rate limiting, outbox уведомлений). Вебхук из MVP убран — остаются Email + VK.
+> **Версия плана: 3** — учтено критичное ревью архитектуры **и зафиксированы все решения из §13**
+> (claim-flow, статусная модель, payment_token, bcrypt, отказ от RLS, per-workspace TZ, общее
+> сообщество VK, провайдеры email, audit взносов, логика удаления и бэкапов, активный workspace).
+> Каналы уведомлений MVP: **Email + VK** (вебхук отложен). Все открытые вопросы закрыты — можно стартовать.
 
 ---
 
@@ -30,15 +31,20 @@
 
 Мультитенантный сервис учёта дней рождения коллег:
 
-- Админ создаёт **workspace** (команду) и список **members** (колег с ДР, контактами и каналами связи).
-- За `ask_wish_days_before` (по умолч. 21) имениннику отправляется вопрос «что хочешь» (**VK или Email**) со ссылкой на вишлист-форму по `magic_token` (без логина).
-- За `start_fundraising_days_before` (по умолч. 7) запускается сбор: создаются `contributions` для всех, кроме именинника; всем уходит памятка с реквизитами ответственного.
-- Коллеги жмут «Я перевёл» (HTMX), ответственный за сбор подтверждает → статус `CONFIRMED`.
-- После ДР событие завершается (`COMPLETED`) и в следующем году создаётся заново.
+- Админ создаёт **workspace** (команду) и заводит **members** (колег) с минимальным набором данных: имя, ДР, рабочий email.
+- Коллеге уходит инвайт `/invite/{token}`: он ставит пароль, опционально подключает VK и **сам даёт согласие на обработку ПДн** (claim-flow, 152-ФЗ).
+- За `ask_wish_days_before` (по умолч. 21) именинника спрашивают «что хочешь» (**VK или Email**) ссылкой на вишлист-форму по `magic_token` (без логина).
+- За `start_fundraising_days_before` (по умолч. 7) запускается сбор: создаются `contributions` для всех, кроме именинника; всем уходит памятка с реквизитами ответственного и персональной ссылкой `/pay/{payment_token}`.
+- Коллеги жмут «Я перевёл» (по `/pay/{token}` — **без регистрации**), ответственный за сбор подтверждает → `CONFIRMED`.
+- После ДР событие завершается (`COMPLETED`), в следующем году создаётся заново.
 
-Ключевые свойства: полная изоляция данных по `workspace_id`, **anti-spoiler** (именинник не видит сбор на себя — в том числе если он залогинен), сбор средств через ручного ответственного (treasurer) с реквизитами, соответствие 152-ФЗ.
+Ключевые свойства: изоляция данных по `workspace_id` (на уровне репозиториев), **anti-spoiler**
+(именинник не видит сбор на себя, в т.ч. если залогинен), сбор через ответственного (treasurer) с
+реквизитами, минимизация ПДн, соответствие 152-ФЗ.
 
-> **Каналы уведомлений в MVP: Email + VK.** Вебхук отложен (см. §13) — не реализовывать в M1–M6.
+**Статусная модель события:** `UPCOMING → WISH_REQUESTED → WISH_RECEIVED (опц.) → FUNDRAISING → COMPLETED`.
+
+> **Каналы уведомлений в MVP: Email + VK.** Вебхук отложен — не реализовывать в M1–M6.
 
 ---
 
@@ -49,15 +55,16 @@
 | Язык / рантайм | Kotlin 2.2.0, Java 21 (LTS) |
 | Фреймворк | Spring Boot 3.5.z (Web, Data JPA, Security, Mail, Validation, Thymeleaf, Actuator) |
 | БД | PostgreSQL 17 + Flyway (SQL-миграции) |
-| Авторизация | Серверные сессии + встроенный CSRF Spring Security (без JWT/CORS) |
-| Сессии | in-memory (M1) → `spring-session-jdbc` при переходе к нескольким инстансам (M6) |
+| Авторизация | Серверные сессии + CSRF Spring Security (без JWT/CORS); пароли — **BCrypt** |
+| Сессии | in-memory (M1) → `spring-session-jdbc` при нескольких инстансах (M6) |
 | Фронтенд | Thymeleaf + HTMX + Tailwind CSS + DaisyUI |
-| Планировщик | `@Scheduled` (+ ShedLock/advisory lock при нескольких инстансах) |
-| Интеграции | Email (SMTP), VK (Community API) |
+| Планировщик | `@Scheduled` **ежечасно** + per-workspace TZ (+ ShedLock при нескольких инстансах) |
+| Интеграции | Email (SMTP: Unisender Go / DashaMail / Mailopost / Яндекс 360), VK (единое сообщество сервиса) |
+| Изоляция данных | На уровне репозиториев (обязательный `workspaceId`), **без RLS**; проверка интеграционными тестами |
 | Инфраструктура | Docker Compose: Caddy + app + PostgreSQL |
 
-> **Версии:** зафиксировать актуальный патч линейки Spring Boot 3.5.z на старте и планировать
-> миграцию на 4.0.x; добавить CI (compile+test) и dependabot/renovate — см. §5 M6 и §11.
+> **Версии:** зафиксировать актуальный патч Spring Boot 3.5.z на старте и спланировать миграцию на
+> 4.0.x; добавить CI (compile+test) и dependabot/renovate — см. §5 M6 и §11.
 
 ---
 
@@ -68,12 +75,12 @@ com.birthday.app
 ├── BirthdayAppApplication.kt   # точка входа (готово)
 ├── config/        # SecurityConfig, WebConfig, ThymeleafConfig, SchedulerConfig, свойства (@ConfigurationProperties)
 ├── common/        # исключения, утилиты, базовые DTO, генератор токенов, enum'ы
-├── user/          # User (учётка), регистрация, вход, подтверждение email, password reset, согласия (152-ФЗ)
-├── tenant/        # Workspace, Membership, invite_code, роли, изоляция по workspace_id
-├── colleague/     # WorkspaceMember (коллеги): CRUD, контакты, каналы, привязка user_id (claim-flow)
-├── birthday/      # BirthdayEvent, циклы, magic_token (+ expiry), вишлист-формы, статусы
-├── payment/       # Contribution, статусы взносов, «Я перевёл», подтверждение ответственным, audit
-└── notification/  # Диспетчер + каналы EmailChannel, VkChannel (общий интерфейс NotificationChannel), NotificationLog (outbox)
+├── user/          # User, регистрация, вход, подтверждение email, password reset, согласия, активный workspace
+├── tenant/        # Workspace, Membership, invite_code, роли, timezone, активный workspace, изоляция
+├── colleague/     # WorkspaceMember: CRUD, invite_token (claim-flow /invite/{token}), контакты, каналы, «Подключить VK»
+├── birthday/      # BirthdayEvent, статусная модель, magic_token (+expiry), вишлист-форма /wish/{token}
+├── payment/       # Contribution (+payment_token, audit-поля), /pay/{token}, «Я перевёл», подтверждение treasurer'ом, права на сумму
+└── notification/  # Диспетчер + каналы EmailChannel, VkChannel (интерфейс NotificationChannel), NotificationLog (outbox)
 ```
 
 В каждом пакете (по мере реализации): `controller/`, `service/`, `repository/`, `model/` (entity), `dto/`.
@@ -83,76 +90,82 @@ com.birthday.app
 
 ## 4. База данных (Flyway-миграции)
 
-Каталог: `src/main/resources/db/migration/`. Разбивка миграций (с учётом исправлений ревью):
+Каталог: `src/main/resources/db/migration/`. Разбивка миграций:
 
 - `V1__users.sql`
-- `V2__workspaces.sql` — **без FK на `workspace_members`** (см. примечание о цикле ниже)
+- `V2__workspaces.sql` — **без FK на `workspace_members`** (см. примечание о цикле)
 - `V3__workspace_members.sql` — создаёт таблицу и **в конце** добавляет FK `workspaces.default_treasurer_member_id`
-- `V4__auth_tokens.sql` — токены подтверждения email и сброса пароля
+- `V4__auth_tokens.sql` — токены email-верификации и сброса пароля
 - `V5__birthday_events.sql`
 - `V6__contributions.sql`
 - `V7__notification_logs.sql`
 
 > **Разрыв циклического FK.** `workspaces.default_treasurer_member_id → workspace_members`, а
-> `workspace_members.workspace_id → workspaces`. Поэтому в `V2` колонка `default_treasurer_member_id`
-> создаётся как `bigint null` **без** FK, а сам FK добавляется через `ALTER TABLE` **в конце `V3`**
-> (когда `workspace_members` уже существует). Дополнительно на уровне приложения проверять, что
-> treasurer принадлежит тому же workspace.
+> `workspace_members.workspace_id → workspaces`. В `V2` колонка `default_treasurer_member_id`
+> создаётся как `bigint null` **без** FK; сам FK добавляется `ALTER TABLE` **в конце `V3`**. На уровне
+> приложения проверять, что treasurer принадлежит тому же workspace.
 
-> После `V1` переключить `spring.jpa.hibernate.ddl-auto` с `none` на `validate` — **это отдельная
-> задача в M1** (легко забыть; добавить в чек-лист).
+> После `V1` переключить `spring.jpa.hibernate.ddl-auto` с `none` на `validate` — **отдельная задача в M1**.
 
 ### 4.1. `users` — учётные записи
 | поле | тип | примечания |
 |---|---|---|
 | id | bigserial PK | |
 | email | varchar unique not null | логин |
-| password_hash | varchar not null | argon2id* / bcrypt |
+| password_hash | varchar not null | **BCrypt** (`BCryptPasswordEncoder`, встроен в Spring Security) |
 | full_name | varchar | |
 | email_verified | boolean default false | подтверждение email |
-| consent_given_at | timestamptz | согласие на обработку ПДн (152-ФЗ) |
+| consent_given_at | timestamptz | согласие на обработку ПДн (152-ФЗ) — ставит сам пользователь |
+| last_active_workspace_id | bigint null | выбранный активный workspace (дублирует сессию) |
 | created_at | timestamptz default now() | |
 
-> \* argon2id в Spring Security требует **Bouncy Castle** (`org.bouncycastle:bcprov-jdk18on`) в
-> зависимостях; bcrypt работает «из коробки». Выбрать осознанно (см. §13).
+> Пароль — **BCrypt** (решение §13): надёжен, не требует сторонних крипто-библиотек (Bouncy Castle не нужен).
 
 ### 4.2. `workspaces` — команды
 | поле | тип | примечания |
 |---|---|---|
 | id | bigserial PK | |
 | name | varchar not null | |
-| invite_code | varchar unique not null | код/ссылка приглашения |
+| invite_code | varchar unique not null | код/ссылка приглашения в команду |
 | default_amount | integer default 500 | сумма сбора, ₽ |
 | ask_wish_days_before | integer default 21 | за сколько дней спрашивать wish |
 | start_fundraising_days_before | integer default 7 | за сколько дней запускать сбор |
+| **timezone** | varchar default 'Europe/Moscow' | **пер-workspace TZ** для расчёта «за N дней» и запуска крона |
 | default_treasurer_member_id | bigint null | FK добавляется в конце V3 (разрыв цикла) |
 | payment_method_type | enum (PHONE_SBP, CARD) | |
-| payment_account | varchar | телефон СБП **или маска карты** (см. примечание о PAN) |
+| payment_account | varchar | телефон СБП **или маска карты** (без полного PAN) |
 | payment_bank_name | varchar | банк + получатель |
 | created_at | timestamptz default now() | |
 
-> **Реквизиты = чувствительные ПДн.** Не хранить полный номер карты (PAN) — это втягивает проект в
-> область **PCI DSS**. Для `CARD` хранить только последние 4 цифры + банк; для `PHONE_SBP` — номер
-> телефона. `payment_account`/`payment_bank_name`/`custom_payment_details` — **шифровать at-rest**
-> (см. §7). Вебхук-поле (`webhook_url`) в MVP убрано.
+> **Реквизиты = чувствительные ПДн.** Не хранить полный номер карты (PAN) — это втягивает в **PCI DSS**.
+> Для `CARD` — только последние 4 цифры + банк; для `PHONE_SBP` — телефон. `payment_account` /
+> `payment_bank_name` / `custom_payment_details` — **шифровать at-rest** (§7). Реквизиты задаются только
+> в настройках команды или конкретного сбора для ответственного. Вебхук-поле в MVP убрано.
 
 ### 4.3. `workspace_members` — коллеги
 | поле | тип | примечания |
 |---|---|---|
 | id | bigserial PK | |
 | workspace_id | bigint FK→workspaces not null **ON DELETE CASCADE** | изоляция |
-| user_id | bigint FK→users null | null, если завели до регистрации |
-| display_name | varchar not null | |
+| user_id | bigint FK→users null | null до активации (claim-flow) |
+| display_name | varchar not null | имя (минимальный набор ПДн) |
 | role | enum (ADMIN, MEMBER) default MEMBER | |
 | birth_date | date not null | |
-| email | varchar null | канал Email |
-| vk_user_id | bigint null | канал VK |
+| email | varchar null | рабочий email (канал Email + инвайт) |
+| **invite_token** | varchar unique null | токен для `/invite/{token}` (активация/claim); генерится при добавлении |
+| **invite_sent_at** | timestamptz null | когда отправлен инвайт |
+| vk_user_id | bigint null | канал VK (заполняется при «Подключить VK») |
 | vk_messages_allowed | boolean default false | разрешил ли сообщения от сообщества |
-| notify_channels | text[] default '{}' | явный выбор каналов (EMAIL/VK); валидировать по наличию контактов |
+| notify_channels | text[] default '{}' | выбор каналов (EMAIL/VK), валидировать по наличию контактов |
 | created_at | timestamptz default now() | |
 
-Индексы: `(workspace_id)`, частичный `(workspace_id, user_id) where user_id not null`.
-`notify_channels` — тип `text[]` (решение принято; альтернатива jsonb не используется).
+Индексы: `(workspace_id)`, частичный `(workspace_id, user_id) where user_id not null`, `unique(invite_token)`.
+
+> **Claim-flow + 152-ФЗ (решение §13.1).** Админ заводит member с минимальным набором (имя, ДР, рабочий
+> email) и **подтверждает галочкой, что коллега не против** (аттестация админа при добавлении).
+> Коллеге уходит `/invite/{token}`: он ставит пароль, опционально жмёт «Подключить VK» и **сам ставит
+> галочку согласия** с Политикой ПДн (→ `users.consent_given_at`). Лишних данных (адреса, паспорта и т.п.)
+> не храним. Точка дачи согласия коллегой — активация по инвайту.
 
 ### 4.4. `birthday_events` — конкретный ДР в году
 | поле | тип | примечания |
@@ -160,22 +173,25 @@ com.birthday.app
 | id | bigserial PK | |
 | workspace_id | bigint FK→workspaces not null **ON DELETE CASCADE** | |
 | birthday_member_id | bigint FK→workspace_members not null **ON DELETE CASCADE** | именинник |
-| treasurer_member_id | bigint FK→workspace_members null | ответственный за сбор; см. примечание о null |
-| custom_payment_details | jsonb null | реквизиты для этого сбора (переопределение, шифровать) |
+| treasurer_member_id | bigint FK→workspace_members null | ответственный за сбор |
+| custom_payment_details | jsonb null | реквизиты этого сбора (переопределение, шифровать) |
 | event_date | date not null | дата ДР этого года |
-| status | enum (WISH_REQUESTED, WISH_RECEIVED, FUNDRAISING, COMPLETED) | |
-| wish_type | enum (GIFT, MONEY, NONE) null | |
+| status | enum (**UPCOMING**, WISH_REQUESTED, WISH_RECEIVED, FUNDRAISING, COMPLETED) | |
+| wish_type | enum (GIFT, MONEY, NONE) null | NONE = именинник не ответил → при старте сбора трактуется как MONEY |
 | wish_text | text null | описание подарка/ссылка |
 | magic_token | varchar unique not null | секретный токен вишлист-формы |
-| magic_token_expires_at | timestamptz not null | **обязательный TTL** (см. §7) |
+| magic_token_expires_at | timestamptz not null | **обязательный TTL** |
 | created_at / updated_at | timestamptz | |
 
-Уникальность: `(birthday_member_id, event_date)` — один event на ДР в год.
-Индексы: `(workspace_id)`, `(event_date)`, `(status)`.
+Уникальность: `(birthday_member_id, event_date)`. Индексы: `(workspace_id)`, `(event_date)`, `(status)`.
 
-> **treasurer_member_id может быть null** (не назначен / ушёл). Поведение сбора в этом случае
-> должно быть определено: запретить запуск FUNDRAISING без treasurer'а с понятной ошибкой админу
-> (не «тихо» блокировать сбор). Зафиксировать в M5.
+> **Статусная модель (решение §13.2):** `UPCOMING` (event создан на год) → `WISH_REQUESTED` (отправлен
+> опрос) → `WISH_RECEIVED` (отвил — **опционально**, может не наступить) → `FUNDRAISING` → `COMPLETED`.
+> Если к старту сбора статус ещё `WISH_REQUESTED` (нет ответа) — система переводит в `FUNDRAISING` и
+> ставит `wish_type = MONEY` («Пожелание не указано — собираем деньгами»).
+
+> **treasurer_member_id может быть null.** Поведение: запретить запуск `FUNDRAISING` без treasurer'а с
+> понятной ошибкой админу (не «тихо» блокировать сбор). Зафиксировать в M5.
 
 ### 4.5. `contributions` — взносы
 | поле | тип | примечания |
@@ -184,12 +200,21 @@ com.birthday.app
 | event_id | bigint FK→birthday_events not null **ON DELETE CASCADE** | |
 | payer_member_id | bigint FK→workspace_members not null **ON DELETE CASCADE** | кто сдаёт |
 | amount | integer not null | |
+| **payment_token** | varchar unique not null | персональная одноразовая ссылка `/pay/{payment_token}` (без регистрации) |
 | status | enum (PENDING, SENT, CONFIRMED) default PENDING | |
+| **sent_at** | timestamptz null | время клика «Я перевёл» |
+| **confirmed_at** | timestamptz null | время проверки ответственным |
+| **confirmed_by_member_id** | bigint FK→workspace_members null | кто подтвердил платёж |
 | updated_at | timestamptz | |
 
-Уникальность: `(event_id, payer_member_id)`. Индекс `(event_id)`.
-**Audit:** для «денежной» сущности добавить историю статусов (кто/когда подтвердил) — отдельная
-таблица `contribution_audit` или поля `confirmed_by`/`confirmed_at` (см. §13).
+Уникальность: `(event_id, payer_member_id)`, `unique(payment_token)`. Индекс `(event_id)`.
+
+> **Audit без отдельной таблицы (решение §13.11):** достаточно полей `status`, `sent_at`,
+> `confirmed_at`, `confirmed_by_member_id` прямо в `contributions`. Отдельная таблица истории не нужна.
+
+> **Flow без регистрации (решение §13.10):** у каждого взноса свой `payment_token`; ссылка
+> `/pay/{payment_token}` приходит в Email/VK — коллега видит реквизиты treasurer'а и жмёт «Я перевёл»
+> без аккаунта. Токен одноразовый (после `SENT`/`CONFIRMED` не даёт менять статус), + rate-limit.
 
 ### 4.6. `notification_logs` — outbox + защита от дублей
 | поле | тип | примечания |
@@ -200,215 +225,209 @@ com.birthday.app
 | channel | enum (EMAIL, VK) | вебхук отложен |
 | type | varchar | WISH_REQUEST / FUNDRAISING_START / PAYMENT_REMINDER |
 | remind_no | integer default 0 | 0 — первичная, 1..N — повторы-напоминания |
-| status | enum (PENDING, SENT, ERROR) | outbox: сначала PENDING в той же транзакции, потом отправка |
+| status | enum (PENDING, SENT, ERROR) | outbox: PENDING в той же транзакции → отправка |
 | attempts | integer default 0 | счётчик попыток |
-| next_retry_at | timestamptz null | когда следующая попытка (backoff) |
+| next_retry_at | timestamptz null | следующая попытка (backoff) |
 | error_message | text null | |
 | created_at / sent_at | timestamptz | |
 
-**Ключ идемпотентности:** unique `(event_id, member_id, type, remind_no)`.
-Раньше был `(event_id, member_id, type)` — это **ломало повторные напоминания** (M5). Добавлен
-`remind_no`: первичное уведомление `remind_no=0`, каждое следующее напоминание — следующий номер,
-поэтому дубли одного и того же напоминания невозможны, а серия напоминаний работает.
+**Ключ идемпотентности:** unique `(event_id, member_id, type, remind_no)`. Первичное уведомление
+`remind_no=0`, каждое следующее напоминание — следующий номер; дубли одного напоминания невозможны,
+а серия напоминаний работает.
 
-> **Outbox-паттерн:** запись `status=PENDING` создаётся **в той же транзакции**, что и событие/взнос;
-> отдельный sender читает PENDING/ERROR с `next_retry_at <= now()` и отправляет с ретраями и backoff.
-> Это делает отправку атомарной с созданием сущности и даёт ретраи (обещаны в M4).
+> **Outbox:** запись `PENDING` — в той же транзакции, что и событие/взнос; отдельный sender читает
+> PENDING/ERROR с `next_retry_at <= now()` и отправляет с ретраями/backoff.
 
-### 4.7. `auth_tokens` — токены email-верификации и сброса пароля
+### 4.7. `auth_tokens` — email-верификация и сброс пароля
 | поле | тип | примечания |
 |---|---|---|
 | id | bigserial PK | |
 | user_id | bigint FK→users not null **ON DELETE CASCADE** | |
 | type | enum (EMAIL_VERIFY, PASSWORD_RESET) | |
-| token_hash | varchar not null | **хэш токена**, не открытый токен |
+| token_hash | varchar not null | **хэш токена**, не открытый |
 | expires_at | timestamptz not null | TTL |
 | used_at | timestamptz null | одноразовость |
 | created_at | timestamptz default now() | |
 
-Индекс: `(user_id, type)`. Открытый токен уходит только в письме; в БД — хэш.
+Индекс: `(user_id, type)`. Открытый токен — только в письме; в БД хэш.
 
 > **Каскады (сводно):** `workspaces → workspace_members → birthday_events → contributions` и
-> `users → auth_tokens` — `ON DELETE CASCADE`. Удаление workspace сносит все данные команды (это же
-> механизм 152-ФЗ «удалить по запросу»). Судьба глобальных `users` и бэкапов — см. §7 и §13.
+> `users → auth_tokens` — `ON DELETE CASCADE`. Удаление workspace сносит все данные команды.
+> **Судьба `users` (решение §13.12):** учётка остаётся (пользователь может быть в других командах);
+> для полного удаления — кнопка «Удалить аккаунт» в профиле. Бэкапы — шифрованные, авто-удаление
+> старых копий через 14–30 дней (срок фиксируется в Политике конфиденциальности).
 
 ---
 
 ## 5. Этапы разработки (M1–M6)
 
 ### M0 — дообязать каркас
-- [ ] Smoke-тест `contextLoads()` в `src/test` (подтверждение, что контекст стартует).
+- [ ] Smoke-тест `contextLoads()` в `src/test`.
 - [ ] (опц.) ktlint/detekt + `.editorconfig`.
 
 ### M1 — Авторизация + Workspace + изоляция данных
-- [ ] `config/SecurityConfig`: серверные сессии, CSRF, логин/выход, страницы `/login`.
-- [ ] **CSRF для HTMX:** дефолтный `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN`, заголовок
-      **`X-XSRF-TOKEN`** (настроить HTMX/мета-тег accordingly). Не `X-CSRF-TOKEN`.
-- [ ] `user/`: регистрация (email + пароль + галочка согласия 152-ФЗ), `email_verified`,
-      подтверждение email (токен из `auth_tokens`).
-- [ ] **Password reset** («забыл пароль») — токен из `auth_tokens`, форма сброса. (Отсутствовал в плане раньше.)
-- [ ] `tenant/`: `Workspace`, `Membership`, создание команды, генерация `invite_code`, роли ADMIN/MEMBER.
-- [ ] Изоляция: во всех запросах проверить принадлежность к `workspace_id` текущего пользователя.
-      PostgreSQL RLS — как второй слой (решение: сразу или позже — §13).
-- [ ] **Rate limiting** (Bucket4j или фильтр) на регистрацию, логин, `/wish/{token}` — с конкретной задачей здесь.
-- [ ] Хранение текущего workspace в сессии (или выбор workspace для пользователя с несколькими командами).
+- [ ] `config/SecurityConfig`: серверные сессии, CSRF, логин/выход, `/login`; пароли — **BCrypt**.
+- [ ] **CSRF для HTMX:** `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN`, заголовок **`X-XSRF-TOKEN`**. Не `X-CSRF-TOKEN`.
+- [ ] `user/`: регистрация (email + пароль + галочка согласия 152-ФЗ), `email_verified`, подтверждение email (токен из `auth_tokens`).
+- [ ] **Password reset** — токен из `auth_tokens`, форма сброса.
+- [ ] `tenant/`: `Workspace` (+`timezone`, по умолч. Europe/Moscow), `Membership`, создание команды, `invite_code`, роли ADMIN/MEMBER.
+- [ ] **Активный workspace:** `activeWorkspaceId` в `HttpSession` + дубль в `users.last_active_workspace_id`; выпадающий список переключения в Navbar для нескольких команд.
+- [ ] **Изоляция — на уровне репозиториев** (обязательная передача `workspaceId` во все запросы); **RLS НЕ используем** (плохо дружит с Hibernate и фоновыми `@Scheduled` без веб-сессии). Проверка — интеграционными тестами.
+- [ ] **Rate limiting** (Bucket4j/фильтр) на регистрацию, логин, публичные формы (`/wish/{token}`, `/pay/{token}`, `/invite/{token}`).
 - [ ] Переключить `ddl-auto: none → validate` после первых миграций.
-- [ ] Тесты: регистрация, вход, password reset, создание workspace, доступ к чужому workspace → 403.
+- [ ] Тесты: регистрация, вход, password reset, создание workspace, переключение workspace, доступ к чужому workspace → 403.
 
-### M2 — Коллеги (workspace_members)
-- [ ] `colleague/`: CRUD коллеги (имя, ДР, email, vk_user_id, каналы).
-- [ ] **Claim-flow + основание обработки ПДн коллеги:** заранее заведённый member (user_id=null)
-      регистрируется по `invite_code`/ссылке и «забирает» запись; **на этом шаге коллега даёт согласие
-      на обработку своих ПДн** (иначе админ вносит чужие ПДн без основания — см. §7, 152-ФЗ).
-- [ ] Импорт из CSV — формат, валидация, лимиты (не «опционально вообще», а с описанием).
+### M2 — Коллеги + claim-flow
+- [ ] `colleague/`: CRUD коллеги — **минимальный набор** (имя, ДР, рабочий email); аттестация админа «коллега не против» при добавлении.
+- [ ] **Claim-flow:** генерация `invite_token` при добавлении → отправка `/invite/{token}` на email; по ссылке коллега ставит пароль, опционально «Подключить VK», **сам даёт согласие на ПДн** → связывается `user_id`, пишется `users.consent_given_at`.
+- [ ] **«Подключить VK»:** кнопка в профиле — коллега разрешает сообщения от единого сообщества сервиса → `vk_user_id`, `vk_messages_allowed=true` (см. §8).
+- [ ] Импорт из CSV — формат, валидация, лимиты.
 - [ ] Валидация ДР (в т.ч. 29 февраля), нормализация контактов.
-- [ ] Тесты: CRUD, claim-flow, изоляция.
+- [ ] Тесты: CRUD, claim-flow (инвайт → пароль → согласие → привязка), «Подключить VK», изоляция.
 
 ### M3 — Birthday events + вишлист-формы
-- [ ] `birthday/`: создание `BirthdayEvent`, расчёт `event_date` на текущий год.
-- [ ] Генерация `magic_token` (криптостойкий, ≥128 бит, уникальный) + **`magic_token_expires_at` (обязательно)**.
-- [ ] Публичный контроллер `/wish/{token}` (БЕЗ логина): выбор `wish_type` (GIFT/MONEY/NONE) + `wish_text`, HTMX; **rate-limit** на эндпоинт.
-- [ ] Статусы: WISH_REQUESTED → WISH_RECEIVED. Проверка срока токена.
-- [ ] **Anti-spoiler (оба пути):** (a) по `magic_token` — только своя форма; (b) **залогиненный
-      именинник не видит своё активное событие** в дашборде/списках — исключать на уровне сервисного
-      слоя, не только UI. (Ревью: раньше покрыт только путь токена.)
+- [ ] `birthday/`: событие на текущий год со статусом **UPCOMING**; расчёт `event_date`.
+- [ ] Генерация `magic_token` (криптостойкий, ≥128 бит) + **`magic_token_expires_at` (обязательно)**.
+- [ ] Публичный `/wish/{token}` (БЕЗ логина): выбор `wish_type` (GIFT/MONEY) + `wish_text`, HTMX; проверка срока токена; **rate-limit**.
+- [ ] Переходы статусов: UPCOMING → WISH_REQUESTED (крон отправил опрос) → WISH_RECEIVED (отвил).
+- [ ] **Anti-spoiler (оба пути):** (a) по `magic_token` — только своя форма; (b) **залогиненный именинник не видит своё активное событие** в дашборде/списках — исключать на уровне сервисного слоя.
 - [ ] Тесты: доступ по токену, истечение токена, сохранение вишлиста, anti-spoiler (оба пути).
 
 ### M4 — Уведомления (Email + VK) + крон
-- [ ] `notification/`: диспетчер `NotificationDispatcher` + каналы `EmailChannel`, `VkChannel`
-      (общий интерфейс `NotificationChannel`). **Вебхук не реализуем (отложен).**
-- [ ] `notification_logs` как **outbox**: PENDING в той же транзакции → sender с ретраями/backoff
-      (`attempts`, `next_retry_at`). Идемпотентность по `(event_id, member_id, type, remind_no)`.
-- [ ] `config/SchedulerConfig` + `@EnableScheduling`: ежедневная задача.
-- [ ] Логика крона — **оконная, не равенство** (см. §10): `days_until <= N` и нет подходящего event.
-- [ ] VK: `messages.send`, проверка `vk_messages_allowed`, fallback на Email (см. §8).
-- [ ] Тесты: диспетчер, идемпотентность/окно крона, выбор канала, fallback, ретраи.
+- [ ] `notification/`: `NotificationDispatcher` + `EmailChannel`, `VkChannel` (интерфейс `NotificationChannel`). **Вебхук не реализуем.**
+- [ ] `notification_logs` как **outbox**: PENDING в той же транзакции → sender с ретраями/backoff. Идемпотентность по `(event_id, member_id, type, remind_no)`.
+- [ ] `config/SchedulerConfig` + `@EnableScheduling`: **ежечасный** запуск (`0 0 * * * *`); обрабатывает только те команды, у которых сейчас наступило утро (напр. 10:00) по их локальному `timezone` (см. §10).
+- [ ] **Оконная логика** переходов статусов (см. §10): UPCOMING→WISH_REQUESTED, →FUNDRAISING (с MONEY при отсутствии ответа).
+- [ ] VK: `messages.send` в единое сообщество, проверка `vk_messages_allowed`, fallback на Email (§8).
+- [ ] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи.
 
 ### M5 — Сборы (contributions)
-- [ ] `payment/`: создание взносов для всех членов команды, кроме именинника, на `default_amount` (или кастом события).
-- [ ] Поведение при `treasurer_member_id = null` — понятная ошибка админу, не тихая блокировка.
-- [ ] HTMX-кнопка «Я перевёл» → PENDING → SENT (мгновенное обновление таблицы).
-- [ ] Подтверждение treasurer'ом: SENT → CONFIRMED (+ audit: кто/когда).
+- [ ] `payment/`: создание взносов для всех членов команды, кроме именинника, на `default_amount` (или кастом события); генерация `payment_token` на взнос.
+- [ ] Поведение при `treasurer_member_id = null` — понятная ошибка админу.
+- [ ] Публичный `/pay/{payment_token}` (БЕЗ логина): реквизиты treasurer'а + кнопка «Я перевёл» → PENDING → SENT (+ `sent_at`); **rate-limit**.
+- [ ] Подтверждение treasurer'ом: SENT → CONFIRMED (+ `confirmed_at`, `confirmed_by_member_id`).
+- [ ] **Права на сумму (решение §13.7):** MEMBER сумму не меняет; редактировать сумму взноса на конкретный ДР могут только **ADMIN команды и treasurer этого сбора**.
 - [ ] Таблица сбора для treasurer, бейджи статусов (DaisyUI).
-- [ ] **Flow для незарегистрированных members** (не могут нажать «Я перевёл» без сессии) — решить:
-      отметка от treasurer'а или magic-ссылка на отметку взноса (§13).
 - [ ] Напоминания несдавшим — повторные `PAYMENT_REMINDER` с увеличением `remind_no`.
-- [ ] Тесты: создание взносов, переходы статусов, права (только treasurer подтверждает), audit.
+- [ ] Тесты: создание взносов, `/pay` без регистрации, переходы статусов, права на сумму, права на подтверждение, audit-поля.
 
-### M6 — Циклы, надёжность, полировка, деплой
-- [ ] После `event_date` → COMPLETED; новый event на следующий год.
-- [ ] **ShedLock / advisory lock** (или явная фиксация single-instance) — иначе при нескольких инстансах гонки при создании events/contributions.
+### M6 — Циклы, надёжность, удаление, деплой
+- [ ] После `event_date` → COMPLETED; новый event (UPCOMING) на следующий год.
+- [ ] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
 - [ ] `spring-session-jdbc` (или осознанный отказ от persistence сессий).
-- [ ] Удаление workspace и всех данных (152-ФЗ); судьба `users` + retention бэкапов (§7).
-- [ ] Бэкапы БД + тест восстановления из бэкапа; мониторинг (Actuator health + логи).
-- [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, спланировать 4.0.x.
+- [ ] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
+- [ ] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления.
+- [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
 - [ ] Политику конфиденциальности + условия использования; **РФ-хостинг** (локализация ПДн, §12).
-- [ ] Инфраструктура-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`, CSP-заголовок.
+- [ ] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`, CSP-заголовок.
 - [ ] Нагрузочное/интеграционное тестирование ключевых сценариев.
 
 ---
 
-## 6. Ключевые сценарии (data flows) — реализация
+## 6. Ключевые сценарии (data flows)
 
-### Сценарий 1: настройка команды админом
-- `WorkspaceService.create()` → создать workspace, сгенерировать `invite_code`.
-- Админ добавляет members, выбирает `default_treasurer_member_id`, заполняет реквизиты
-  (`payment_method_type`, `payment_account` — без полного PAN, `payment_bank_name`).
-- Если у самого treasurer скоро ДР — в карточке события переопределить `treasurer_member_id` и `custom_payment_details`.
+### Сценарий 1: настройка команды и заведение коллег
+- `WorkspaceService.create()` → workspace (+`timezone`), `invite_code`.
+- Админ заводит members (имя, ДР, рабочий email) с аттестацией «коллега не против» → генерится `invite_token`, уходит инвайт `/invite/{token}`.
+- Админ выбирает `default_treasurer_member_id`, заполняет реквизиты (`payment_method_type`, `payment_account` — без PAN, `payment_bank_name`).
+- Если у treasurer'а скоро ДР — в карточке события переопределить `treasurer_member_id` и `custom_payment_details`.
 
-### Сценарий 2: опрос именинника (за 2–3 недели)
-1. Cron находит именинников по **окну**: `days_until <= ask_wish_days_before` и нет активного/завершённого event за этот год.
-2. Создаёт `birthday_event` (status=WISH_REQUESTED), генерит `magic_token` + `magic_token_expires_at`.
-3. Отправляет сообщение (**VK если `vk_messages_allowed`, иначе Email**) со ссылкой `https://{domain}/wish/{magic_token}` (outbox PENDING → отправка).
-4. Именинник открывает ссылку без логина, выбирает GIFT (текст/ссылка) или MONEY, сохраняет → WISH_RECEIVED. Проверка срока токена.
+### Сценарий 2: активация колеги и опрос именинника
+1. **Claim-flow:** коллега открывает `/invite/{token}` → ставит пароль, опц. «Подключить VK», даёт согласие на ПДн → `user_id` связся, `consent_given_at`.
+2. Cron по **окну** (`days_until <= ask_wish_days_before` в локальном TZ команды) переводит event UPCOMING → WISH_REQUESTED, генерит `magic_token` + expiry.
+3. Отправляет (**VK если `vk_messages_allowed`, иначе Email**) ссылку `https://{domain}/wish/{magic_token}` (outbox).
+4. Именинник открывает `/wish/{token}` без логина, выбирает GIFT (текст/ссылка) или MONEY → WISH_RECEIVED. Проверка срока токена.
 
-### Сценарий 3: сбор средств (за неделю)
-1. Cron переводит event в FUNDRAISING, создаёт `contributions` для всех members кроме именинника.
-2. Уведомление всем (кроме именинника): «Через неделю ДР у X. Он выбрал: [подарок/деньгами]. Скидываемся по {amount} ₽. Реквизиты: {payment_details}. Отметить перевод: [ссылка]».
-3. Коллега жмёт HTMX «Я перевёл» → contribution.status=SENT.
-4. Treasurer видит таблицу, жмёт «Подтвердить» → CONFIRMED (зелёный бейдж, audit).
+### Сценарий 3: сбор средств
+1. Cron по окну (`days_until <= start_fundraising_days_before`) переводит в FUNDRAISING; если статус ещё WISH_REQUESTED (нет ответа) — ставит `wish_type = MONEY`. Создаёт `contributions` для всех кроме именинника (с `payment_token`).
+2. Уведомление всем (кроме именинника): «Через неделю ДР у X. [Пожелание: ... / Пожелание не указано — собираем деньгами]. Скидываемся по {amount} ₽. Реквизиты: {payment_details}. Отметить перевод: `/pay/{payment_token}`».
+3. Коллега (в т.ч. **без регистрации**) открывает `/pay/{payment_token}`, видит реквизиты и жмёт «Я перевёл» → status=SENT (+`sent_at`).
+4. Treasurer видит таблицу, жмёт «Подтвердить» → CONFIRMED (+`confirmed_at`, `confirmed_by_member_id`). Сумму взноса меняют только ADMIN/treasurer этого сбора.
 
 ---
 
 ## 7. Безопасность (чеклист)
 
-- **Сессии + CSRF:** серверные сессии; CSRF-токен в Thymeleaf-формах. Для HTMX — дефолтный
-  `CookieCsrfTokenRepository` использует cookie `XSRF-TOKEN` и заголовок **`X-XSRF-TOKEN`**
-  (настроить HTMX-конфиг/мета-тег). *(Раньше в плане был неверный `X-CSRF-TOKEN` → 403.)*
-- **Изоляция workspace:** каждый запрос к event/member/contribution проверяет `workspace_id`
-  текущего пользователя. Второй слой — PostgreSQL RLS (роль приложения не-superuser +
-  `SET app.workspace_id` + Hibernate-интерцептор); решить: сразу или позже (§13).
-- **Anti-spoiler (оба пути):** (a) доступ по `magic_token` — только своя вишлист-форма;
-  (b) **залогиненный именинник не видит своё активное событие** в дашборде/списках/статусах взносов.
-  Проверять на уровне сервисов и шаблонов, покрыть тестами.
-- **magic_token:** криптостойкий (≥128 бит), уникальный; **обязательный TTL** (`magic_token_expires_at`,
-  напр. до `event_date + N дней`); **rate-limit** на `/wish/{token}` (публичный эндпоинт, токен утекает
-  через ссылки/логи/историю браузера).
-- **Пароли:** argon2id (нужен Bouncy Castle) или bcrypt; никогда в открытом виде.
-- **Password reset:** обязательный поток для публичного сервиса (через `auth_tokens`, хэш токена, TTL, одноразовость).
-- **Реквизиты/платежи:** не хранить полный PAN карты (PCI DSS) — только маска/последние 4 + банк или телефон СБП;
+- **Сессии + CSRF:** серверные сессии; для HTMX — cookie `XSRF-TOKEN` + заголовок **`X-XSRF-TOKEN`** (дефолт `CookieCsrfTokenRepository`).
+- **Изоляция workspace (решение §13.8 — без RLS):** обязательная передача `workspaceId` во все запросы к
+  репозиториям; проверка на уровне сервисов. RLS **не используем** (конфликт с Hibernate и фоновыми
+  `@Scheduled` без веб-сессии). Изоляцию покрывают **интеграционные тесты** (доступ к чужим данным → 403/пусто).
+- **Anti-spoiler (оба пути):** (a) `/wish/{token}` — только своя форма; (b) **залогиненный именинник не
+  видит своё активное событие** в дашборде/списках/статусах взносов. На уровне сервисов и шаблонов + тесты.
+- **Токены (magic_token, payment_token, invite_token, auth_tokens):** криптостойкие (≥128 бит), уникальные;
+  **TTL обязателен**; в БД — хэши там, где это уместно (auth_tokens); публичные эндпоинты
+  `/wish`, `/pay`, `/invite` — под **rate-limit**; payment_token одноразовый.
+- **Пароли:** **BCrypt** (`BCryptPasswordEncoder`), никогда в открытом виде.
+- **Password reset:** через `auth_tokens` (хэш, TTL, одноразовость).
+- **Реквизиты/платежи:** не хранить полный PAN карты (PCI DSS) — маска/последние 4 + банк или телефон СБП;
   `payment_account`/`payment_bank_name`/`custom_payment_details` шифровать at-rest.
-- **152-ФЗ (ПДн):**
-  - согласие при регистрации админа (`consent_given_at`);
-  - **основание обработки ПДн коллег** — админ вносит чужие ПДн (email/телефон/vk_id); нужен механизм
-    подтверждения коллегой (claim-flow по ссылке с галочкой согласия), иначе обработка без основания;
-  - **локализация:** запись/систематизация ПДн граждан РФ — на серверах в РФ (ст. 18 152-ФЗ) → РФ-хостинг (§12);
-  - удаление по запросу: workspace → cascade всех данных; определить судьбу глобальных `users`
-    и **retention бэкапов** (удалённые данные живут в дампах);
-  - отзыв согласия + процесс уточнения/блокировки ПДн; маскирование ПДн в логах приложения.
-- **Rate limiting:** на регистрацию, логин, отправку уведомлений, публичные формы (`/wish/{token}`) — Bucket4j/фильтр, задача в M1.
-- **Валидация:** все входные данные на бэкенде (`jakarta.validation`), не доверять фронту.
-- **Секреты:** токены VK/SMTP только через env; при хранении в БД — шифровать.
-- **Webhook/SSRF:** вебхук из MVP убран, поэтому SSRF-вектор сейчас не актуален. Если вернёте вебхук —
-  обязательно: только https, блокировка приватных диапазонов и metadata `169.254.169.254`, HMAC-подпись payload.
+- **152-ФЗ (ПДн) — решения §13.1/13.12:**
+  - минимизация: храним только имя, ДР, рабочий email (+ vk_user_id при подключении); ничего лишнего;
+  - **основание обработки ПДн коллег:** аттестация админа при добавлении + **самостоятельное согласие
+    коллеги при активации по `/invite/{token}`** (`users.consent_given_at`);
+  - **локализация:** ПДн граждан РФ — на серверах в РФ (ст. 18 152-ФЗ) → РФ-хостинг (§12);
+  - удаление: workspace → cascade данных команды; `users` остаются (мультикомандность); кнопка
+    «Удалить аккаунт» для полного удаления; **шифрованные бэкапы с авто-удалением через 14–30 дней**;
+  - отзыв согласия, уточнение/блокировка ПДн, маскирование ПДн в логах.
+- **Rate limiting:** Bucket4j/фильтр на регистрацию, логин, `/wish`, `/pay`, `/invite` (задача в M1).
+- **Валидация:** все входные данные на бэкенде (`jakarta.validation`).
+- **Секреты:** токены VK/SMTP — только через env; при хранении в БД шифровать.
+- **Webhook/SSRF:** вебхук из MVP убран — вектор не актуален. Если вернёте: только https, блокировка
+  приватных диапазонов и metadata `169.254.169.254`, HMAC-подпись payload.
 
 ---
 
-## 8. Интеграция VK
+## 8. Интеграция VK (решение §13.3 — общее сообщество)
 
-- Создать сообщество (паблик) ВКонтакте, получить **token сообщества** с правами на сообщения (`community` + `messages`).
-- Отправка: `messages.send` с `user_id` получателя и текстом (ссылка на вишлист-форму).
-- **Ограничение VK:** сообщество не может писать пользователю, если тот не разрешил сообщения от сообщества:
-  - хранить флаг `vk_messages_allowed` у member;
-  - в онбординге коллег — шаг «разрешить сообщения от сообщества» (ссылка-приглашение + инструкция);
-  - если отправка не удалась (или флаг false) — **fallback на Email**.
+- **Одно общее официальное сообщество сервиса** для всех команд (своё сообщество на команду не заводим —
+  ради 17 человек это неоправданно). Токен сообщества с правами `community` + `messages` — в env.
+- Коллега в профиле жмёт **«Подключить VK»** и разрешает сообщения от единого бота сервиса →
+  сохраняем `vk_user_id`, `vk_messages_allowed=true`.
+- Отправка: `messages.send` с `user_id` и текстом (ссылка на форму).
+- **Ограничение VK:** сообщество не может писать пользователю без его разрешения → пока
+  `vk_messages_allowed=false` или отправка не удалась — **fallback на Email**.
 - API-версию хранить в конфиге (`vk.api-version`).
-- Мультитенантность: общее сообщество сервиса (маршрутизация по workspace) vs своё на команду.
-  Для старта — общее сообщество + fallback на Email проще (§13).
 
 ---
 
-## 9. Интеграция Email
+## 9. Интеграция Email (решение §13.4)
 
-- SMTP через провайдера с хорошей доставляемостью в РФ (или свой SMTP с SPF/DKIM/DMARC).
-- `spring.mail.*` через env (`MAIL_HOST/PORT/USERNAME/PASSWORD`); добавить явный `MAIL_FROM`.
-- Шаблоны писем (Thymeleaf email): вишлист-приглашение, памятка о сборе, напоминания, подтверждение email, сброс пароля.
-- Письмо содержит персональную ссылку `https://{domain}/wish/{magic_token}`.
+- **Провайдеры с хорошей доставляемостью в РФ:** Unisender Go, DashaMail, Mailopost или Яндекс 360 для
+  бизнеса (транзакционные SMTP/API).
+- Для домена обязательно **SPF, DKIM, DMARC** — иначе письма со ссылками уходят в спам на Mail.ru/Яндексе.
+- `spring.mail.*` через env (`MAIL_HOST/PORT/USERNAME/PASSWORD`) + явный `MAIL_FROM`.
+- Шаблоны писем (Thymeleaf email): инвайт/активация, подтверждение email, сброс пароля, вишлист-приглашение,
+  памятка о сборе, напоминания.
+- Письма содержат персональные ссылки: `/invite/{token}`, `/wish/{magic_token}`, `/pay/{payment_token}`.
 - Логировать отправку в `notification_logs` (channel=EMAIL, outbox).
 
 ---
 
-## 10. Планировщик (@Scheduled)
+## 10. Планировщик (@Scheduled) (решение §13.5 — per-workspace TZ)
 
-- `@EnableScheduling` + ежедневная задача. **Важно:** TZ контейнера = UTC, поэтому cron `0 0 9 * * *` — это 12:00 МСК. Явно задать TZ или учитывать смещение.
-- Для каждого workspace: вычислить `event_date` на текущий год для каждого member.
-- **Оконная логика вместо равенства** (иначе при падении/деплое в «тот самый день» event не создастся):
-  - если `days_until <= ask_wish_days_before` и нет активного/завершённого event за год → создать event + отправить вишлист;
-  - если `days_until <= start_fundraising_days_before` и статус не FUNDRAISING → перевести + создать contributions + разослать.
+- `@EnableScheduling`; запуск **ежечасно** (`0 0 * * * *`). Время в БД храним в **UTC**.
+- В каждом часовом запуске обрабатываем **только те команды, у которых сейчас наступило утро**
+  (напр. 10:00) по их локальному `workspaces.timezone` (по умолчанию `Europe/Moscow`) — так «за N дней»
+  считается корректно в TZ каждой команды, без рассинхрона UTC/МСК.
+- Для каждого обработанного workspace: вычислить `event_date` на текущий год для каждого member.
+- **Оконная логика вместо равенства** (иначе при падении/деплое в «тот день» переход не состоится):
+  - `days_until <= ask_wish_days_before` и статус UPCOMING → WISH_REQUESTED + отправить вишлист;
+  - `days_until <= start_fundraising_days_before` и статус WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING
+    (если ещё WISH_REQUESTED — поставить `wish_type = MONEY`) + создать contributions + разослать.
 - **Идемпотентность:** `notification_logs` по `(event_id, member_id, type, remind_no)`; event один на `(member, year)`.
-- **Несколько инстансов:** `@Scheduled` без блокировки → гонки. Использовать ShedLock / advisory lock
-  или явно зафиксировать single-instance (см. M6).
-- Часовой пояс: per-workspace TZ (влияет на «за N дней») — решение в §13.
+- **Несколько инстансов:** ShedLock / advisory lock или явный single-instance (см. M6).
 
 ---
 
 ## 11. Тестирование
 
-- **Unit**: сервисы (оконная логика крона, расчёт взносов, выбор канала, anti-spoiler оба пути, идемпотентность, outbox/ретраи).
-- **Интеграционные**: Testcontainers + PostgreSQL (реальная БД), репозитории, контроллеры (MockMvc), Flyway-миграции, RLS (если включён).
-- **E2E ключевых сценариев**: настройка команды → опрос именинника → сбор → подтверждение.
-- Безопасность: изоляция workspace (чужие данные → 403), anti-spoiler (залогиненный именинник), CSRF (X-XSRF-TOKEN), истечение magic_token.
-- **CI**: compile + test на PR; dependabot/renovate для зависимостей.
+- **Unit**: сервисы (оконная логика крона с учётом TZ, расчёт взносов, выбор канала/fallback, anti-spoiler
+  оба пути, идемпотентность, outbox/ретраи, права на сумму и подтверждение).
+- **Интеграционные**: Testcontainers + PostgreSQL, репозитории, контроллеры (MockMvc), Flyway-миграции,
+  **изоляция workspace (без RLS — подтверждается именно этими тестами)**: доступ к чужим данным → 403/пусто.
+- **E2E ключевых сценариев**: claim-flow → опрос именинника → сбор → «Я перевёл» по `/pay` → подтверждение.
+- Безопасность: anti-spoiler (залогиненный именинник), CSRF (X-XSRF-TOKEN), истечение токенов, rate-limit публичных форм.
+- **CI**: compile + test на PR; dependabot/renovate.
 - Smoke-тест `contextLoads()` — в M0.
 
 ---
@@ -417,46 +436,52 @@ com.birthday.app
 
 - Локально: `docker compose up` (Caddy + app + Postgres на localhost) или `./gradlew bootRun` с отдельным Postgres.
   > Для `bootRun` по **HTTP** Secure-куки не ставятся — задайте `SESSION_COOKIE_SECURE=false`
-  > (в Docker через Caddy/HTTPS остаётся `true`).
+  > (в Docker за Caddy/HTTPS остаётся `true`).
 - Прод: облако с управляемым PostgreSQL; **РФ-датацентр (локализация ПДн, ст. 18 152-ФЗ)**; домен;
   `$DOMAIN` + `$ACME_EMAIL` для Caddy/Let's Encrypt; секреты (DB, Mail, VK) через env/secret-manager.
 - `forward-headers-strategy: native` — приложение понимает HTTPS за Caddy и ставит Secure-куки.
-- Бэкапы: volume PostgreSQL + регулярные дампы + **retention-политика** (учитывая удаление ПДн).
+- **Бэкапы:** шифрованные, регулярные дампы, **авто-удаление старых копий через 14–30 дней** (срок в
+  Политике конфиденциальности); тест восстановления.
 - Мониторинг: `/actuator/health`, логи, опционально метрики.
 
 ---
 
-## 13. Открытые вопросы / решения
+## 13. Решения (ВСЕ зафиксированы — версия плана 3)
 
-**Зафиксировано в этой версии плана:**
-- ✅ Каналы MVP: **Email + VK**; вебхук отложен (не реализовывать в M1–M6).
-- ✅ CSRF-заголовок: **`X-XSRF-TOKEN`** (дефолт `CookieCsrfTokenRepository`).
-- ✅ Anti-spoiler покрывает **оба** пути (токен + залогиненный именинник).
-- ✅ `magic_token` — обязательный TTL + rate-limit.
-- ✅ Крон — оконная логика (`<= N`), не равенство.
-- ✅ `notification_logs` — outbox + ключ идемпотентности с `remind_no`.
-- ✅ Не хранить полный PAN карты; реквизиты шифровать.
-- ✅ `notify_channels` — `text[]`.
+> Все открытые вопросы закрыты. Ниже — принятые решения (источник для кода).
 
-**Ещё требует решения до/в ходе кода:**
-1. **Claim-flow + согласие коллег:** точный сценарий регистрации заранее заведённого member'а и точка дачи согласия на ПДн (в M2).
-2. **wish_type = NONE:** сбор не запускается? или «подарок-сюрприз»? (влияет на статусную модель — до M3).
-3. **VK:** общее сообщество vs своё на команду (рекомендация: общее + fallback на Email).
-4. **Email-провайдер:** с хорошей доставляемостью в РФ.
-5. **Часовой пояс:** per-workspace TZ vs UTC с документированием (влияет на «за N дней»).
-6. **Несколько workspace на пользователя:** выбор активного в сессии.
-7. **Сумма сбора:** может ли member менять сумму для конкретного event.
-8. **RLS:** включить сразу (рекомендуется) или позже.
-9. **argon2id vs bcrypt:** argon2id требует Bouncy Castle.
-10. **Незарегистрированные members в сборе:** как отмечают «Я перевёл» без сессии.
-11. **Audit взносов:** отдельная таблица или поля `confirmed_by/confirmed_at`.
-12. **Судьба `users` и бэкапов** при удалении workspace (152-ФЗ retention).
+1. **Claim-flow + согласие коллег (152-ФЗ):** админ заводит member (имя, ДР, рабочий email) с аттестацией
+   «не против»; коллеге `/invite/{token}` → ставит пароль, опц. подключает VK, **сам даёт согласие**;
+   лишних данных не храним; реквизиты — только в настройках команды/сбора для treasurer'а.
+2. **wish_type = NONE / статусная модель:** сбор идёт по расписанию; по умолчанию — **деньгами**
+   («Пожелание не указано — собираем деньгами»). Статусы: UPCOMING → WISH_REQUESTED → WISH_RECEIVED
+   (опц.) → FUNDRAISING → COMPLETED; WISH_REQUESTED на старте сбора → FUNDRAISING + MONEY.
+3. **VK:** **одно общее сообщество сервиса** + fallback на Email; «Подключить VK» в профиле коллегии.
+4. **Email-провайдер:** Unisender Go / DashaMail / Mailopost / Яндекс 360 для бизнеса; обязательны SPF/DKIM/DMARC.
+5. **Часовой пояс:** **per-workspace `timezone`** (по умолчанию Europe/Moscow); время в БД — UTC; крон
+   ежечасно, обрабатывает команды, у которых сейчас утро по их локальному TZ.
+6. **Несколько workspace:** активный — в `HttpSession` + дубль `users.last_active_workspace_id`;
+   переключение — выпадающий список в Navbar.
+7. **Сумма сбора:** MEMBER не меняет; редактируют только **ADMIN команды и treasurer этого сбора**.
+8. **RLS:** **не включаем** (конфликт с Hibernate/фоновыми задачами); изоляция — на уровне репозиториев
+   (`workspaceId` в каждом запросе) + интеграционные тесты.
+9. **Пароли:** **BCrypt** (`BCryptPasswordEncoder`) — встроен, без Bouncy Castle.
+10. **Незарегистрированные в сборе:** персональный одноразовый `payment_token` на взнос → ссылка
+    `/pay/{payment_token}` → «Я перевёл» без регистрации.
+11. **Audit взносов:** без отдельной таблицы — поля `status`, `sent_at`, `confirmed_at`, `confirmed_by_member_id`.
+12. **Удаление/бэкапы (152-ФЗ):** workspace → cascade данных команды; `users` остаются (мультикомандность);
+    кнопка «Удалить аккаунт»; **шифрованные бэкапы с авто-удалением через 14–30 дней**.
+
+Дополнительно зафиксировано ранее: каналы MVP — Email + VK (вебхук отложен); CSRF — `X-XSRF-TOKEN`;
+anti-spoiler для обоих путей; `magic_token` — обязательный TTL + rate-limit; крон — оконная логика;
+`notification_logs` — outbox + `remind_no`; не храним полный PAN; `notify_channels` — `text[]`.
 
 ---
 
 ### Порядок действий для старта кода
-1. M0: smoke-тест `contextLoads()`.
-2. Написать миграции `V1__users … V7__notification_logs` (+ `V4__auth_tokens`), с учётом разрыва циклического FK (FK treasurer'а — в конце V3).
-3. Зафиксировать спорные пункты §13 (хотя бы 1, 2, 10) — они меняют схему/статусную модель.
-4. Выполнить M1 (auth + workspace + изоляция + password reset + rate limiting) — фундамент безопасности.
-5. Дальше строго M2 → M6, не перескакивая этапы.
+1. **M0:** smoke-тест `contextLoads()`.
+2. Написать миграции `V1__users … V7__notification_logs` (с разрывом циклического FK: FK treasurer'а — в конце V3).
+3. **M1:** auth (BCrypt) + workspace (+timezone, активный workspace) + изоляция на уровне репозиториев + password reset + rate limiting.
+4. **M2 → M6** строго по порядку (claim-flow → events/вишлист → уведомления+крон → сборы+/pay → циклы/удаление/деплой).
+
+> Все решения зафиксированы — можно начинать кодить M1 без дополнительных согласований.
