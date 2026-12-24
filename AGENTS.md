@@ -33,11 +33,22 @@
 ```bash
 ./gradlew compileKotlin          # компиляция (БД не нужна)
 ./gradlew bootRun                # запуск (нужен PostgreSQL)
-./gradlew test                   # тесты
+./gradlew test                   # тесты (нужен Docker-демон; см. заметку ниже)
 docker compose up --build        # полный стек (Caddy + app + Postgres)
 docker compose up -d postgres    # только БД для локального bootRun
 ./scripts/generate-dev-certs.sh  # регенерация dev TLS-сертификатов для localhost
 ```
+
+> ⚠️ Голый `./gradlew` на JDK 26 (Homebrew) падает: Gradle 8.14 не парсит JavaVersion 26.
+> Gradle-демон должен использовать JDK 21 (проект авто-ставит Temurin 21 через foojay
+> в `~/.gradle/jdks/...`) — запускай с `JAVA_HOME=<путь к JDK21>`.
+>
+> Тесты (Testcontainers) на **Colima (macOS)** требуют два env-переменных:
+> ```bash
+> export DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
+> export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+> ```
+> Для Docker Desktop они не нужны.
 
 ## Структура (package-by-feature)
 

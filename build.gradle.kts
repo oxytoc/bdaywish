@@ -47,8 +47,16 @@ dependencies {
     // Тесты
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
-    testImplementation("org.testcontainers:postgresql")
-    testImplementation("org.testcontainers:junit-jupiter")
+    // Testcontainers 1.21.4+ совместим с Docker Engine 29 (мин. API 1.40);
+    // версия 1.21.2 из BOM Spring Boot шлёт API 1.32 и получает HTTP 400.
+    testImplementation("org.testcontainers:testcontainers:1.21.4")
+    testImplementation("org.testcontainers:postgresql:1.21.4")
+    testImplementation("org.testcontainers:junit-jupiter:1.21.4")
+    // Прямые объявления пинят транзитивные артефакты (jdbc/database-commons)
+    // на 1.21.4 — иначе BOM Spring Boot опустит их на 1.21.2.
+    testImplementation("org.testcontainers:jdbc:1.21.4")
+    testImplementation("org.testcontainers:database-commons:1.21.4")
+    testImplementation("org.springframework.boot:spring-boot-testcontainers") // @ServiceConnection
 }
 
 kotlin {

@@ -92,6 +92,24 @@ VK_COMMUNITY_TOKEN=
 curl http://localhost:8080/actuator/health
 ```
 
+## Тесты
+
+```bash
+./gradlew test
+```
+
+Тесты запускаются через Testcontainers (реальный PostgreSQL) — **нужен Docker-демон**:
+
+- **Docker Desktop** — дополнительные настройки не нужны.
+- **Colima (macOS)** — укажите сокет Docker через переменные окружения:
+  ```bash
+  export DOCKER_HOST=unix:///Users/<user>/.colima/default/docker.sock
+  export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+  ```
+
+> ⚠️ Голый `./gradlew` на JDK 26 (Homebrew) падает: Gradle 8.14 не парсит JavaVersion 26.
+> в `~/.gradle/jdks/...`) — запускайте с `JAVA_HOME=<путь к JDK21>`.
+
 ## Дальше
 
 Смотрите [PLAN.md](./PLAN.md) — там схема БД (§4), этапы M1–M6 (§5),

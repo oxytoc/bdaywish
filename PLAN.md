@@ -262,7 +262,7 @@ com.birthday.app
 ## 5. Этапы разработки (M1–M6)
 
 ### M0 — дообязать каркас
-- [ ] Smoke-тест `contextLoads()` в `src/test`.
+- [x] Smoke-тест `contextLoads()` в `src/test` (Testcontainers `postgres:17-alpine` + `@ServiceConnection`, зелёный).
 - [ ] (опц.) ktlint/detekt + `.editorconfig`.
 
 ### M1 — Авторизация + Workspace + изоляция данных
