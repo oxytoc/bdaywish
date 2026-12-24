@@ -46,7 +46,8 @@ server:
     session:
       cookie:
         http-only: true
-        secure: true
+        # Для локального bootRun по HTTP ставь SESSION_COOKIE_SECURE=false (в Docker за Caddy/HTTPS — true)
+        secure: ${SESSION_COOKIE_SECURE:true}
         same-site: lax
 
 management:

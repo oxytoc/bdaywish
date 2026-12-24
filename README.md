@@ -1,7 +1,7 @@
 # Birthday App
 
 Мультитенантный веб-сервис для учёта дней рождения коллег: опрос именинников «что хочешь»,
-сбор средств через ответственного (treasurer), уведомлениями VK / Email / Webhook.
+сбор средств через ответственного (treasurer), уведомлениями VK / Email.
 
 > Статус: **заглушка (M0)** — каркас проекта (сборка, Docker, конфиги, структура пакетов).
 > Подробный план написания кода — в **[PLAN.md](./PLAN.md)**.
@@ -54,7 +54,9 @@ docker compose up --build
 ```bash
 docker compose up -d postgres
 ```
-Переменные окружения — см. `.env` пример ниже.
+> По **HTTP** Secure-куки не устанавливаются — для локального `bootRun` задайте
+> `SESSION_COOKIE_SECURE=false` (в Docker за Caddy/HTTPS остаётся `true`).
+> Переменные окружения — см. `.env` пример ниже.
 
 ## Переменные окружения (.env)
 
@@ -68,6 +70,9 @@ POSTGRES_PASSWORD=change-me
 # Домен для Caddy/Let's Encrypt (локально можно не задавать → localhost)
 DOMAIN=localhost
 ACME_EMAIL=you@example.com
+
+# Сессии (false для локального bootRun по HTTP, true за Caddy/HTTPS)
+SESSION_COOKIE_SECURE=true
 
 # Email (SMTP)
 MAIL_HOST=
