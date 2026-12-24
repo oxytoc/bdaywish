@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
@@ -42,6 +43,10 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+// Rate limiting (config/RateLimitFilter) не должен мешать 11 POST /register этого класса
+// в пределах одного минутного окна: лимит для класса повышен. Сам лимитирующая
+// механика проверяется отдельно в RateLimitTest (свой маленький лимит + injectable Clock).
+@TestPropertySource(properties = ["app.rate-limit.register-per-minute=1000"])
 class RegistrationTest {
 
     @Autowired

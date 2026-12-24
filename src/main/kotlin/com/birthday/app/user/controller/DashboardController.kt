@@ -1,29 +1,59 @@
 package com.birthday.app.user.controller
 
+import com.birthday.app.tenant.service.WorkspaceService
+import com.birthday.app.user.repository.UserRepository
 import com.birthday.app.user.service.UserService
+import jakarta.servlet.http.HttpSession
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.web.bind.annotation.GetMapping
 
 /**
- * Заглушка дашборда (M1.2): email пользователя, бейдж статуса верификации email,
- * выход. UI команд — следующий подпункт M1.3 (workspace), здесь НЕ делается.
+ * Дашборд (PLAN.md §5 M1.2–M1.3): email пользователя, бейдж статуса верификации email,
+ * карточка активного workspace (название, число members; invite_code — только для роли
+ * ADMIN, ревью M1.3 MINOR-6) либо CTA создания команды, если команд нет. Переключение
+ * команд — dropdown в navbar (layout/base.html), списки кладёт [WorkspaceService]
+ * с фильтрацией по membership (изоляция, правило 1 AGENTS.md).
  *
  * Логин без email_verified НЕ блокируется (решение M1.2) — вместо блокировки
  * показываем бейдж «подтвердите email».
+ *
+ * M2-примечание (MINOR-6): когда invite_code станет join-секретом — оценить ротацию
+ * кода и строгий role-gating на всех экранах (см. KDoc WorkspaceService).
  */
 @Controller
 class DashboardController(
     private val userService: UserService,
+    private val workspaceService: WorkspaceService,
+    private val userRepository: UserRepository,
 ) {
 
     @GetMapping("/dashboard")
-    fun dashboard(authentication: Authentication, model: Model): String {
+    fun dashboard(authentication: Authentication, session: HttpSession, model: Model): String {
         val email = authentication.name
+        val userId = currentUserId(authentication)
+
         model.addAttribute("email", email)
         model.addAttribute("emailVerified", userService.isEmailVerified(email))
         model.addAttribute("isAuthenticated", true)
+
+        // ИЗОЛЯЦИЯ: только workspace'ы пользователя; активный — с fallback/dangling-логикой
+        // (getActiveWorkspace verifies membership перед возвратом — memberCount вызывается
+        // только для верифицированного workspace, MINOR-2).
+        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
+        val active = workspaceService.getActiveWorkspace(userId, session)
+        model.addAttribute("activeWorkspace", active)
+        if (active != null) {
+            model.addAttribute("memberCount", workspaceService.memberCount(active.id!!))
+            // Роль для role-gating invite_code в шаблоне (только ADMIN видит код, MINOR-6).
+            model.addAttribute("activeRole", workspaceService.roleInWorkspace(active.id!!, userId))
+        }
         return "dashboard"
     }
+
+    private fun currentUserId(authentication: Authentication): Long =
+        userRepository.findByEmail(authentication.name)?.id
+            ?: throw AccessDeniedException("Пользователь не найден: ${authentication.name}")
 }

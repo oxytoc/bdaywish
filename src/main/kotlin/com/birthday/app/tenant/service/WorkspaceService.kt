@@ -1,0 +1,231 @@
+package com.birthday.app.tenant.service
+
+import com.birthday.app.tenant.model.PaymentMethodType
+import com.birthday.app.tenant.model.Workspace
+import com.birthday.app.tenant.model.WorkspaceMember
+import com.birthday.app.tenant.model.WorkspaceMemberRole
+import com.birthday.app.tenant.repository.WorkspaceMemberRepository
+import com.birthday.app.tenant.repository.WorkspaceRepository
+import com.birthday.app.user.repository.UserRepository
+import jakarta.servlet.http.HttpSession
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.security.SecureRandom
+import java.time.LocalDate
+import java.util.Base64
+
+/**
+ * Управление командами (PLAN.md §5 M1.3, §6 сценарий 1, §13.6/§13.8).
+ *
+ * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем):
+ * все выборки идут только через membership текущего пользователя —
+ * [listWorkspacesForUser] фильтрует по `workspace_members.user_id`, [activateWorkspace]
+ * и [getActiveWorkspace] проверяют членство (иначе [AccessDeniedException] → 403).
+ *
+ * Активный workspace (решение §13.6): ключ сессии [SESSION_ATTR_ACTIVE_WORKSPACE]
+ * + дубль в `users.last_active_workspace_id`. При логине в сессию кладётся значение
+ * из `users.last_active_workspace_id` (лениво, при первом аутентифицированном
+ * запросе — [getActiveWorkspace]); dangling-значение (пользователь больше не member)
+ * игнорируется: ключ сессии подменяется fallback'ом на первый доступный workspace.
+ * GET-путь в БД НЕ пишет (ревью M1.3, MINOR-1): `users.last_active_workspace_id`
+ * синхронизируется только мутационными путями ([createWorkspace]/[activateWorkspace]).
+ */
+@Service
+class WorkspaceService(
+    private val workspaceRepository: WorkspaceRepository,
+    private val workspaceMemberRepository: WorkspaceMemberRepository,
+    private val userRepository: UserRepository,
+) {
+
+    /**
+     * Создаёт команду + member'ом-ADMIN'ом ставит создателя (его ДР обязателен —
+     * `workspace_members.birth_date` NOT NULL, §4.3) и активирует её как текущую.
+     * Всё в одной транзакции.
+     *
+     * @param creatorDisplayName отображаемое имя создателя; null → fullName пользователя,
+     *        затем дефолт [DEFAULT_CREATOR_DISPLAY_NAME].
+     * @throws AccessDeniedException если пользователь не найден (аутентифицирован, но в БД его нет).
+     */
+    @Transactional
+    fun createWorkspace(
+        name: String,
+        creatorUserId: Long,
+        creatorBirthDate: LocalDate,
+        creatorDisplayName: String?,
+        session: HttpSession,
+    ): Workspace {
+        val creator = userRepository.findById(creatorUserId)
+            .orElseThrow { AccessDeniedException("Пользователь не найден: $creatorUserId") }
+
+        val workspace = workspaceRepository.save(
+            Workspace().apply {
+                this.name = name.trim()
+                inviteCode = generateUniqueInviteCode()
+                // Реквизиты настраиваются после M2 (PLAN §5); MVP-дефолт — телефон СБП.
+                paymentMethodType = PaymentMethodType.PHONE_SBP
+                // Остальные defaults — из схемы (§4.2 / V2): 500 / 21 / 7 / Europe/Moscow.
+            }
+        )
+
+        workspaceMemberRepository.save(
+            WorkspaceMember().apply {
+                workspaceId = workspace.id
+                userId = creatorUserId
+                displayName = resolveDisplayName(creatorDisplayName, creator.fullName)
+                role = WorkspaceMemberRole.ADMIN
+                birthDate = creatorBirthDate
+                email = creator.email
+            }
+        )
+
+        // Активация в той же транзакции: users.last_active_workspace_id пишется здесь,
+        // ключ сессии ставится в afterCommit (ревью M1.3, MINOR-7 — см. activateWorkspace).
+        activateWorkspace(workspace.id!!, creatorUserId, session)
+        return workspace
+    }
+
+    /**
+     * Команды пользователя — только те, где он member (ИЗОЛЯЦИЯ: никаких глобальных
+     * выборок; фильтрация через `workspace_members.user_id` → id → findAllById).
+     * Сортировка по id — детерминированный порядок для navbar и fallback'а
+     * («первый доступный» = ранее созданная).
+     */
+    fun listWorkspacesForUser(userId: Long): List<Workspace> {
+        val workspaceIds = workspaceMemberRepository.findByUserId(userId)
+            .mapNotNull { it.workspaceId }
+            .distinct()
+        if (workspaceIds.isEmpty()) return emptyList()
+        return workspaceRepository.findAllById(workspaceIds).sortedBy { it.id }
+    }
+
+    /**
+     * Активирует workspace как текущий: проверяет членство (чужой → [AccessDeniedException]
+     * → 403), пишет дубль в `users.last_active_workspace_id` и ставит ключ сессии.
+     *
+     * Ключ сессии выставляется в `afterCommit` (ревью M1.3, MINOR-7): до commit'а
+     * транзакции сессия не должна узнать о workspace — при rollback ключ не ставится,
+     * и [getActiveWorkspace] отработает fallback'ом. Без активной транзакции
+     * (прямой вызов вне @Transactional-прокси) ключ ставится сразу.
+     */
+    @Transactional
+    fun activateWorkspace(workspaceId: Long, userId: Long, session: HttpSession) {
+        if (!workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)) {
+            throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        }
+        userRepository.findById(userId).ifPresent { it.lastActiveWorkspaceId = workspaceId }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun afterCommit() {
+                    session.setAttribute(SESSION_ATTR_ACTIVE_WORKSPACE, workspaceId)
+                }
+            })
+        } else {
+            session.setAttribute(SESSION_ATTR_ACTIVE_WORKSPACE, workspaceId)
+        }
+    }
+
+    /**
+     * Текущий активный workspace пользователя (для дашборда/navbar).
+     *
+     * GET-путь БЕЗ записей в БД (ревью M1.3, MINOR-1): только чтение и in-memory
+     * починка сессии; синхронизация `users.last_active_workspace_id` остаётся за
+     * мутационными путями ([createWorkspace]/[activateWorkspace]) — dangling-поле
+     * будет перезаписано при следующей мутации, а до этого ключ сессии даёт корректный
+     * fallback на каждом запросе.
+     *
+     * Порядок: (1) ключ сессии, если валиден (пользователь — member);
+     * (2) иначе `users.last_active_workspace_id` (восстановление после логина),
+     * если валиден → кладём в сессию;
+     * (3) иначе dangling — значение невалидно/отсутствует → подменяем ключ сессии
+     * fallback'ом на первый доступный workspace, либо null, если команд нет
+     * (дашборд покажет CTA создания).
+     */
+    @Transactional(readOnly = true)
+    fun getActiveWorkspace(userId: Long, session: HttpSession): Workspace? {
+        val fromSession = session.getAttribute(SESSION_ATTR_ACTIVE_WORKSPACE) as? Long
+        if (fromSession != null && isMember(fromSession, userId)) {
+            return workspaceRepository.findById(fromSession).orElse(null)
+        }
+        // Значение в сессии dangling (removed workspace / ручная правка БД) — убираем.
+        session.removeAttribute(SESSION_ATTR_ACTIVE_WORKSPACE)
+
+        val user = userRepository.findById(userId).orElse(null)
+        val candidate = user?.lastActiveWorkspaceId
+        if (candidate != null && isMember(candidate, userId)) {
+            session.setAttribute(SESSION_ATTR_ACTIVE_WORKSPACE, candidate)
+            return workspaceRepository.findById(candidate).orElse(null)
+        }
+        // Dangling last_active_workspace_id (или пользователя нет в БД) → fallback на
+        // первый доступный; поле в БД НЕ трогаем (MINOR-1 — GET без записи).
+        val first = listWorkspacesForUser(userId).firstOrNull() ?: return null
+        session.setAttribute(SESSION_ATTR_ACTIVE_WORKSPACE, first.id!!)
+        return first
+    }
+
+    /**
+     * Количество member'ов команды (для карточки дашборда).
+     *
+     * Вызывать только для верифицированного workspace: членство проверяется в
+     * [getActiveWorkspace]/[activateWorkspace] до вызова; внутри проверки нет
+     * (ревью M1.3, MINOR-2). Поэтому метод — internal (виден только модулю).
+     */
+    internal fun memberCount(workspaceId: Long): Int =
+        workspaceMemberRepository.findByWorkspaceId(workspaceId).size
+
+    /**
+     * Роль пользователя в workspace (null — не member). Для дашборда: invite_code
+     * рендерится только ADMIN'ам (ревью M1.3, MINOR-6).
+     *
+     * M2-примечание: когда invite_code станет join-секретом (claim-flow по /invite/{token}),
+     * оценить ротацию invite_code (перевыпуск) и строгий role-gating на всех экранах.
+     */
+    fun roleInWorkspace(workspaceId: Long, userId: Long): WorkspaceMemberRole? =
+        workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)?.role
+
+    private fun isMember(workspaceId: Long, userId: Long): Boolean =
+        workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)
+
+    private fun resolveDisplayName(creatorDisplayName: String?, userFullName: String?): String =
+        creatorDisplayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: userFullName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_CREATOR_DISPLAY_NAME
+
+    /**
+     * Уникальный invite_code: 16 криптостойких байт → Base64-url без padding (22 символа,
+     * ≥16 символов по заданию). Коллизию отсекаем prelim-проверкой [existsByInviteCode]
+     * с retry; финальный guard — UNIQUE-констрейнт БД (§4.2). 128 бит коллизию фактически
+     * исключают, поэтому retry-цикл ограничен [MAX_INVITE_CODE_ATTEMPTS].
+     *
+     * M2-примечание (ревью M1.3, MINOR-6): сейчас код показывается только ADMIN'ам
+     * (role-gating в dashboard.html); когда invite_code станет join-секретом — оценить
+     * ротацию (перевыпуск) и строгий gating на всех экранах.
+     */
+    private fun generateUniqueInviteCode(): String {
+        repeat(MAX_INVITE_CODE_ATTEMPTS) {
+            val bytes = ByteArray(INVITE_CODE_BYTES)
+            secureRandom.nextBytes(bytes)
+            val code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+            if (!workspaceRepository.existsByInviteCode(code)) return code
+        }
+        // Достижимо лишь при astronomically малой вероятности коллизий 128-бит токенов.
+        throw IllegalStateException("Не удалось сгенерировать уникальный invite_code")
+    }
+
+    companion object {
+        /** Ключ сессии активного workspace (решение §13.6). */
+        const val SESSION_ATTR_ACTIVE_WORKSPACE = "ACTIVE_WORKSPACE_ID"
+
+        /** Дефолтное отображаемое имя создателя, когда имя нигде не задано. */
+        const val DEFAULT_CREATOR_DISPLAY_NAME = "Создатель команды"
+
+        /** Байты invite_code: 16 байт = 128 бит (правило 4 AGENTS.md — ≥128 бит). */
+        private const val INVITE_CODE_BYTES = 16
+
+        private const val MAX_INVITE_CODE_ATTEMPTS = 10
+
+        private val secureRandom = SecureRandom()
+    }
+}

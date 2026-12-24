@@ -266,18 +266,18 @@ com.birthday.app
 - [ ] (опц.) ktlint/detekt + `.editorconfig`.
 
 ### M1 — Авторизация + Workspace + изоляция данных
-- [ ] `config/SecurityConfig`: серверные сессии, CSRF, логин/выход, `/login`; пароли — **BCrypt**.
-- [ ] **CSRF для HTMX:** `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN` хранит RAW-токен, но заголовок **`X-XSRF-TOKEN`** должен нести **маскированное** значение из `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита; raw из cookie в заголовке → 403). Не `X-CSRF-TOKEN`.
-- [ ] При появлении deep links (M1.3): переключить `defaultSuccessUrl("/dashboard", true)` → `false` (после M1.2 логин всегда ведёт на дашборд; rate-limit публичных форм — см. пункт выше, не дублировать).
-- [ ] `user/`: регистрация (email + пароль + галочка согласия 152-ФЗ), `email_verified`, подтверждение email (токен из `auth_tokens`).
-- [ ] **Password reset** — токен из `auth_tokens`, форма сброса.
-- [ ] `tenant/`: `Workspace` (+`timezone`, по умолч. Europe/Moscow), `Membership`, создание команды, `invite_code`, роли ADMIN/MEMBER.
-- [ ] **Активный workspace:** `activeWorkspaceId` в `HttpSession` + дубль в `users.last_active_workspace_id`; выпадающий список переключения в Navbar для нескольких команд.
-- [ ] Обработка dangling `last_active_workspace_id`: сброс/валидация при удалении workspace или переключении (FK намеренно нет — см. примечание ревьюера к миграциям).
-- [ ] **Изоляция — на уровне репозиториев** (обязательная передача `workspaceId` во все запросы); **RLS НЕ используем** (плохо дружит с Hibernate и фоновыми `@Scheduled` без веб-сессии). Проверка — интеграционными тестами.
-- [ ] **Rate limiting** (Bucket4j/фильтр) на регистрацию, логин, публичные формы (`/wish/{token}`, `/pay/{token}`, `/invite/{token}`).
-- [ ] Переключить `ddl-auto: none → validate` после первых миграций.
-- [ ] Тесты: регистрация, вход, password reset, создание workspace, переключение workspace, доступ к чужому workspace → 403.
+- [x] `config/SecurityConfig`: серверные сессии, CSRF, логин/выход, `/login`; пароли — **BCrypt**.
+- [x] **CSRF для HTMX:** `CookieCsrfTokenRepository` → cookie `XSRF-TOKEN` хранит RAW-токен, но заголовок **`X-XSRF-TOKEN`** должен нести **маскированное** значение из `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита; raw из cookie в заголовке → 403). Не `X-CSRF-TOKEN`.
+- [x] При появлении deep links (M1.3): переключить `defaultSuccessUrl("/dashboard", true)` → `false` (логин возвращает на сохранённый запрос; rate-limit публичных форм — см. пункт ниже, не дублировать).
+- [x] `user/`: регистрация (email + пароль + галочка согласия 152-ФЗ), `email_verified`, подтверждение email (токен из `auth_tokens`).
+- [x] **Password reset** — токен из `auth_tokens`, форма сброса.
+- [x] `tenant/`: `Workspace` (+`timezone`, по умолч. Europe/Moscow), `Membership`, создание команды, `invite_code`, роли ADMIN/MEMBER.
+- [x] **Активный workspace:** `activeWorkspaceId` в `HttpSession` (ключ `ACTIVE_WORKSPACE_ID`) + дубль в `users.last_active_workspace_id`; выпадающий список переключения в Navbar для нескольких команд.
+- [x] Обработка dangling `last_active_workspace_id`: сброс/валидация при удалении workspace или переключении (FK намеренно нет — см. примечание ревьюера к миграциям); fallback на первый доступный workspace или CTA создания.
+- [x] **Изоляция — на уровне репозиториев** (обязательная передача `workspaceId` во все запросы); **RLS НЕ используем** (плохо дружит с Hibernate и фоновыми `@Scheduled` без веб-сессии). Проверка — интеграционными тестами.
+- [x] **Rate limiting** (фильтр) на регистрацию, логин, публичные формы. M1 закрыт: `/register`, `/login`, `/forgot-password` — in-memory sliding-window (`config/RateLimitFilter`, свойства `app.rate-limit.*`; single-instance, при нескольких инстансах M6 — внешний стор). `/wish/{token}`, `/pay/{token}`, `/invite/{token}` — в своих этапах (M3/M5/M2).
+- [x] Переключить `ddl-auto: none → validate` после первых миграций.
+- [x] Тесты: регистрация, вход, password reset, создание workspace, переключение workspace, доступ к чужому workspace → 403 (+ dangling last_active_workspace_id, rate-limit, defaultSuccessUrl(false)).
 
 ### M2 — Коллеги + claim-flow
 - [ ] `colleague/`: CRUD коллеги — **минимальный набор** (имя, ДР, рабочий email); аттестация админа «коллега не против» при добавлении.

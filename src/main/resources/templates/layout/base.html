@@ -29,7 +29,38 @@
         <div class="flex-1 px-4">
             <a class="btn btn-ghost text-lg" th:href="@{/dashboard}">Birthday App</a>
         </div>
-        <div class="flex-none px-4">
+        <div class="flex-none px-4 flex items-center gap-2">
+            <!-- Переключатель команд (PLAN §13.6): dropdown со списком workspace'ов
+                 пользователя; активный выделен. Двойной th:if: внешний — как у выхода
+                 (на публичных страницах isAuthenticated нет → блок скрыт, внутренний
+                 не вычисляется); внутренний — workspaces ставит DashboardController/
+                 WorkspaceController. Переключение — обычные POST-формы: скрытый _csrf
+                 добавляет Spring Security через th:action (правило 3 AGENTS.md). -->
+            <div th:if="${isAuthenticated}">
+                <div th:if="${workspaces != null and !workspaces.isEmpty()}"
+                     class="dropdown dropdown-end">
+                    <label tabindex="0" class="btn btn-ghost gap-1">
+                        <span th:text="${activeWorkspace != null ? activeWorkspace.name : 'Команды'}">Команды</span>
+                        <span aria-hidden="true">▾</span>
+                    </label>
+                    <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow w-72 p-2 z-50">
+                        <li th:each="ws : ${workspaces}">
+                            <form th:action="@{/workspaces/{id}/activate(id=${ws.id})}" method="post" class="w-full">
+                                <button type="submit"
+                                        class="w-full justify-between"
+                                        th:classappend="${activeWorkspace != null and activeWorkspace.id == ws.id} ? 'font-bold' : ''">
+                                    <span th:text="${ws.name}">Команда</span>
+                                    <span th:if="${activeWorkspace != null and activeWorkspace.id == ws.id}">✓</span>
+                                </button>
+                            </form>
+                        </li>
+                        <li class="mt-1 border-t border-base-300 pt-1">
+                            <a th:href="@{/workspaces/new}" class="text-primary">+ Создать команду</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
             <!-- Выход показываем только на аутентифицированных страницах
                  (атрибут isAuthenticated ставит DashboardController; на публичных
                  страницах атрибута нет → блок скрыт) -->

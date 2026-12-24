@@ -61,6 +61,18 @@ management:
       # MAIL_HOST обретает смысл в M4; до тех пор MailHealthIndicator даёт DOWN → health 503.
       enabled: false
 
+# Rate limiting публичных форм (PLAN §5 M1, §7): POST-запросы в минуту на IP+path,
+# sliding window 60s, фильтр config/RateLimitFilter. Single-instance in-memory;
+# при нескольких инстансах (M6) — внешний стор (Redis). См. KDoc RateLimitProperties.
+app:
+  rate-limit:
+    register-per-minute: 5
+    login-per-minute: 10
+    forgot-password-per-minute: 5
+    # Жёсткий bound на число ключей счётчиков в памяти (MINOR-3): при превышении —
+    # принудительная очистка stale-ключей, затем evict самых старых по last-hit.
+    max-keys: 10000
+
 # Интеграция VK (задаётся через окружение)
 vk:
   community-token: ${VK_COMMUNITY_TOKEN:}

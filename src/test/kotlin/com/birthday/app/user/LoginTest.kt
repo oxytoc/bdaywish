@@ -13,6 +13,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -31,10 +32,23 @@ import java.util.UUID
  * успешный логин → 302 на /dashboard + серверная сессия; неверный пароль и
  * несуществующий email → /login?error (без раскрытия деталей); logout → /login?logout;
  * /dashboard без аутентификации → 302 на /login; /login публичен; POST без CSRF → 403.
+ *
+ * Rate limiting (config/RateLimitFilter): класс делит default-тестовый контекст (и одну
+ * карту счётчиков фильтра) с другими классами без @TestPropertySource — лимиты приподняты,
+ * чтобы login/register POST'ов класса в пределах минутного окна не давали 429
+ * (хрупкость границ: без надбавки login 8≤10, forgot 4≤5). Механика лимитов проверяется
+ * отдельно в RateLimitTest (свой контекст, свои лимиты, injectable Clock).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+@TestPropertySource(
+    properties = [
+        "app.rate-limit.register-per-minute=1000",
+        "app.rate-limit.login-per-minute=1000",
+        "app.rate-limit.forgot-password-per-minute=1000",
+    ],
+)
 class LoginTest {
 
     @Autowired

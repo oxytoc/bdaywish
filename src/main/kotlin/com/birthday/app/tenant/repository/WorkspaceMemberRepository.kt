@@ -17,4 +17,10 @@ interface WorkspaceMemberRepository : JpaRepository<WorkspaceMember, Long> {
     fun findByUserId(userId: Long): List<WorkspaceMember>
 
     fun existsByWorkspaceIdAndEmail(workspaceId: Long, email: String): Boolean
+
+    /** Проверка членства для активации workspace (изоляция: чужой workspace → 403). */
+    fun existsByWorkspaceIdAndUserId(workspaceId: Long, userId: Long): Boolean
+
+    /** Запись member'а для проверки роли (дашборд: invite_code только ADMIN, MINOR-6). */
+    fun findByWorkspaceIdAndUserId(workspaceId: Long, userId: Long): WorkspaceMember?
 }

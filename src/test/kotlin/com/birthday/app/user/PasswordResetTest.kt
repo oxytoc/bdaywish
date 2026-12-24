@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -39,10 +40,23 @@ import java.util.UUID
  *
  * EmailSender — реальная заглушка LoggingEmailSender (просто логирует), моки не нужны:
  * токены для сброса создаются вручную через AuthTokenCodec с известным raw-токеном.
+ *
+ * Rate limiting (config/RateLimitFilter): класс делит default-тестовый контекст (и одну
+ * карту счётчиков фильтра) с другими классами без @TestPropertySource — лимиты приподняты,
+ * чтобы forgot-password/login POST'ов класса в пределах минутного окна не давали 429
+ * (хрупкость границ: forgot 4≤5 — запас всего 1). Механика лимитов проверяется отдельно
+ * в RateLimitTest (свой контекст, свои лимиты, injectable Clock).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+@TestPropertySource(
+    properties = [
+        "app.rate-limit.register-per-minute=1000",
+        "app.rate-limit.login-per-minute=1000",
+        "app.rate-limit.forgot-password-per-minute=1000",
+    ],
+)
 class PasswordResetTest {
 
     @Autowired

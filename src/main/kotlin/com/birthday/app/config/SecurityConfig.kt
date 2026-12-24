@@ -70,7 +70,10 @@ class SecurityConfig {
             .formLogin { form ->
                 form
                     .loginPage("/login")
-                    .defaultSuccessUrl("/dashboard", true)
+                    // alwaysUse=false (PLAN §5 M1, deep links): если перед логином пользователь
+                    // запрашивал защищённую страницу (saved request), возвращаем НА НЕЁ,
+                    // а не всегда на /dashboard. /workspaces/** и прочие — под anyRequest().authenticated().
+                    .defaultSuccessUrl("/dashboard", false)
                     .failureUrl("/login?error")
                     .permitAll()
             }
