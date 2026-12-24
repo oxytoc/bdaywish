@@ -1,0 +1,74 @@
+# Модульный монолит: Caddy (HTTPS) + Spring Boot App (внутренний HTTP) + PostgreSQL (внутренняя сеть)
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-birthday}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-birthday}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+    # Порт на хост НЕ пробрасываем — БД доступна только приложению внутри Docker-сети
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-birthday}
+      DATABASE_USER: ${POSTGRES_USER:-postgres}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      VK_COMMUNITY_TOKEN: ${VK_COMMUNITY_TOKEN:-}
+      DOMAIN: ${DOMAIN:-localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    expose:
+      - "8080"
+    # Порт на хост НЕ пробрасываем — к приложению проксирует Caddy
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      # Пути к сертификатам внутри контейнера (использует Caddyfile.dev)
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-/certs/dev-cert.pem}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-/certs/dev-key.pem}
+    volumes:
+      # Какой Caddyfile монтировать — выбирается переменной CADDYFILE (см. .env):
+      #   ./docker/Caddyfile.dev — локальная разработка (явные сертификаты из certs/)
+      #   ./docker/Caddyfile     — прод/облако (автоматический Let's Encrypt)
+      - ${CADDYFILE:-./docker/Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

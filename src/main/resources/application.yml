@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: birthday-app
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/birthday}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+
+  jpa:
+    # Схема управляется Flyway-миграциями; Hibernate только валидирует.
+    # До появления первых миграций оставлено "none", чтобы приложение стартовало.
+    # После V1-миграции переключить на "validate".
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  thymeleaf:
+    cache: false
+
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+server:
+  port: 8080
+  # За Caddy: понимаем, что снаружи HTTPS, выставляем Secure/HttpOnly куки
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: lax
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when_authorized
+
+# Интеграция VK (задаётся через окружение)
+vk:
+  community-token: ${VK_COMMUNITY_TOKEN:}
+  api-version: "5.199"

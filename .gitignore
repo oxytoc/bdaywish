@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+!*.code-workspace
+
+# OS
+.DS_Store
+
+# Секреты / окружение (никогда не коммитить)
+.env
+*.env.local
+!.env.example
+
+# Локальные TLS-сертификаты и ключи (секреты) — не коммитить
+certs/*.pem
+certs/*.key
+certs/*.crt
+certs/*.p12
+certs/*.srl
+!certs/README.md
+
+# Логи
+*.log

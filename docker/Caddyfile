@@ -1,0 +1,25 @@
+# ============================================================
+# ПРОДАКШЕН / ОБЛАКО: автоматический HTTPS (Let's Encrypt).
+#
+# Домен берётся из переменной окружения DOMAIN.
+# - Для боевого домена Caddy САМ получает и автоматически продлевает
+#   сертификат Let's Encrypt (нужны открытые порты 80/443 и DNS, указывающий
+#   на сервер, а также ACME_EMAIL).
+# - Для localhost Caddy автоматически использует свою локальную CA.
+#
+# Ручные сертификаты здесь НЕ нужны — в отличие от Caddyfile.dev.
+# ============================================================
+{
+    email {$ACME_EMAIL:}
+}
+
+{$DOMAIN:localhost} {
+    reverse_proxy app:8080
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}

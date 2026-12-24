@@ -1,0 +1,21 @@
+# ============================================================
+# ЛОКАЛЬНАЯ РАЗРАБОТКА: явные dev-сертификаты из папки certs/.
+#
+# Пути к сертификату и ключу берутся из окружения (TLS_CERT_FILE / TLS_KEY_FILE),
+# которые задаются в .env и прокидываются в контейнер через docker-compose.yml.
+# Внутри контейнера certs/ смонтирована в /certs.
+#
+# Сертификаты генерируются скриптом scripts/generate-dev-certs.sh
+# (self-signed для localhost — браузер предупредит о недоверии, это нормально).
+# ============================================================
+{$DOMAIN:localhost} {
+    tls {$TLS_CERT_FILE:/certs/dev-cert.pem} {$TLS_KEY_FILE:/certs/dev-key.pem}
+
+    reverse_proxy app:8080
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
