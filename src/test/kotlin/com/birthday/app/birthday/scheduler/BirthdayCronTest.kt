@@ -211,6 +211,7 @@ class BirthdayCronTest {
     @Test
     fun `переход WISH_REQUESTED → FUNDRAISING + wish_type=MONEY (нет ответа именинника)` () {
         val ws = createWorkspace()
+        appointTreasurer(ws.id!!) // M5 (§4.4): FUNDRAISING без treasurer'а не запускается
         val member = createMember(ws.id!!, month = 6, day = 20) // days_until=5 (<=7 fundraising)
         val event = createEvent(ws.id!!, member.id!!, 2026)
         setEventStatus(event.id!!, BirthdayEventStatus.WISH_REQUESTED, wishType = null) // нет ответа
@@ -226,6 +227,7 @@ class BirthdayCronTest {
     @Test
     fun `переход WISH_RECEIVED(GIFT) → FUNDRAISING, wish_type=GIFT сохранён`() {
         val ws = createWorkspace()
+        appointTreasurer(ws.id!!) // M5 (§4.4): FUNDRAISING без treasurer'а не запускается
         val member = createMember(ws.id!!, month = 6, day = 20) // days_until=5
         val event = createEvent(ws.id!!, member.id!!, 2026)
         setEventStatus(event.id!!, BirthdayEventStatus.WISH_RECEIVED, wishType = WishType.GIFT, wishText = "Книга")
@@ -265,6 +267,7 @@ class BirthdayCronTest {
     @Test
     fun `граница fundraising — days_until == 7 → переход, days_until == 8 → нет`() {
         val ws7 = createWorkspace()
+        appointTreasurer(ws7.id!!) // M5 (§4.4): переход в FUNDRAISING требует treasurer'а
         val m7 = createMember(ws7.id!!, month = 6, day = 22) // 2026-06-22, days_until=7
         val e7 = createEvent(ws7.id!!, m7.id!!, 2026)
         setEventStatus(e7.id!!, BirthdayEventStatus.WISH_REQUESTED)
@@ -328,6 +331,20 @@ class BirthdayCronTest {
 
     private fun createEvent(workspaceId: Long, memberId: Long, year: Int): BirthdayEvent =
         eventService.createEventInternal(workspaceId, memberId, year)
+
+    /**
+     * Назначает treasurer'а workspace (M5, §4.4): создаёт member'а с ДР в декабре (вне окна
+     * вишлиста/сбора — его автособытие остаётся UPCOMING) и выставляет
+     * `default_treasurer_member_id` ДО создания целевых событий (createEventInternal берёт
+     * treasurer из workspace-defaults). Без treasurer'а переход в FUNDRAISING пропускается.
+     */
+    private fun appointTreasurer(workspaceId: Long): WorkspaceMember {
+        val treasurer = createMember(workspaceId, month = 12, day = 20)
+        val ws = workspaceRepository.findById(workspaceId).orElseThrow()
+        ws.defaultTreasurerMemberId = treasurer.id
+        workspaceRepository.saveAndFlush(ws)
+        return treasurer
+    }
 
     private fun reload(eventId: Long): BirthdayEvent = birthdayEventRepository.findById(eventId).orElseThrow()
 

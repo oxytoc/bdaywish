@@ -1,13 +1,17 @@
 package com.birthday.app.birthday.service
 
+import com.birthday.app.birthday.dto.EventDetailData
 import com.birthday.app.birthday.dto.WishPageData
 import com.birthday.app.birthday.model.BirthdayEvent
 import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.model.WishType
 import com.birthday.app.birthday.repository.BirthdayEventRepository
+import com.birthday.app.payment.service.PaymentDetailsResolver
+import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMember
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
+import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
@@ -40,9 +44,13 @@ import java.util.Base64
  * **TTL magic_token** (решение M3, §7): `magicTokenExpiresAt` = `event_date` + 3 дня
  * (UTC-полночь + 3 дня). Бизнес-гейт вишлист-формы — статус события; TTL — defense-in-depth.
  *
- * **Статусы в M3:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
+ * **Статусы в M3–M5:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
  * admin-override до крона M4 — нужен для e2e-тестируемости UI-потока); сохранение вишлиста →
- * WISH_RECEIVED ([saveWish]). FUNDRAISING/COMPLETED — логика M4/M6 (крон), здесь не реализована.
+ * WISH_RECEIVED ([saveWish]); WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING ([startFundraisingInternal],
+ * хук крона M4 + взносы/уведомления M5 — см.
+ * [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]). COMPLETED — логика M6.
+ * В M5 также: treasurer из workspace-defaults при создании, настройки события
+ * ([updateEventSettings]) и детальная страница ([getEventDetail]).
  *
  * **wish_type на форме:** только GIFT и MONEY (решение M3); NONE = «нет ответа» проставляется
  * логикой крона в M4 (§13.2), [saveWish] его не принимает.
@@ -51,7 +59,9 @@ import java.util.Base64
 class EventService(
     private val birthdayEventRepository: BirthdayEventRepository,
     private val workspaceMemberRepository: WorkspaceMemberRepository,
+    private val workspaceRepository: WorkspaceRepository,
     private val workspaceService: WorkspaceService,
+    private val detailsResolver: PaymentDetailsResolver,
 ) {
 
     /**
@@ -101,7 +111,10 @@ class EventService(
                 BirthdayEvent().apply {
                     this.workspaceId = workspaceId
                     this.birthdayMemberId = member.id
-                    // treasurer_member_id в M3 не проставляется (назначение — M5, §4.4).
+                    // M5 (§5): treasurer из workspace-defaults, если задан (иначе null — переход
+                    // в FUNDRAISING без treasurer'а кроном пропускается, §4.4; назначение/переназначение
+                    // — страница события [updateEventSettings]).
+                    treasurerMemberId = resolveDefaultTreasurer(workspaceId)
                     status = BirthdayEventStatus.UPCOMING
                     this.eventDate = eventDate
                     magicToken = generateUniqueMagicToken()
@@ -167,14 +180,21 @@ class EventService(
      * (статус ещё WISH_REQUESTED) — ставит `wish_type = MONEY` («Пожелание не указано — собираем
      * деньгами», §13.2); при WISH_RECEIVED сохраняет выбранный именинником `wish_type` (GIFT/MONEY).
      *
-     * Contributions и первичное уведомление о сборе (FUNDRAISING_START) — **M5** (§5 M5, §6 сценарий 3):
-     * здесь только статусный переход; хук под взносы/уведомление оставляем вызывающему коду крона.
+     * **Требование treasurer'а (M5, §4.4/§5):** переход выполняется только если
+     * `treasurer_member_id != null`; иначе — [FundraisingStartResult.SKIPPED_NO_TREASURER]
+     * (событие остаётся в WISH_*, НИКАКИХ изменений; кроном логируется и пропускается — не
+     * исключение, чтобы не ронять обработку остальных событий/команд). Админ видит предупреждение
+     * в UI события/списка и назначает treasurer'а ([updateEventSettings]).
+     *
+     * Contributions и первичное уведомление о сборе (FUNDRAISING_START) — хук крона
+     * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]) после [FundraisingStartResult.STARTED]
+     * (§5 M5, §6 сценарий 3): здесь только статусный переход.
      *
      * @throws AccessDeniedException событие не найдено в workspace.
      * @throws InvalidEventTransitionException статус ∉ {WISH_REQUESTED, WISH_RECEIVED}.
      */
     @Transactional
-    fun startFundraisingInternal(eventId: Long, workspaceId: Long): BirthdayEvent {
+    fun startFundraisingInternal(eventId: Long, workspaceId: Long): FundraisingStartResult {
         val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
             ?: throw AccessDeniedException("Событие не найдено в этом workspace")
         if (event.status != BirthdayEventStatus.WISH_REQUESTED && event.status != BirthdayEventStatus.WISH_RECEIVED) {
@@ -182,12 +202,97 @@ class EventService(
                 "Старт сбора возможен только из статусов WISH_REQUESTED/WISH_RECEIVED"
             )
         }
+        if (event.treasurerMemberId == null) {
+            // §4.4: запрет запуска FUNDRAISING без treasurer'а — уровень приложения (M5).
+            return FundraisingStartResult.SKIPPED_NO_TREASURER
+        }
         if (event.status == BirthdayEventStatus.WISH_REQUESTED) {
             // Нет ответа именинника → собираем деньгами (§13.2). WISH_RECEIVED — wish_type сохраняется.
             event.wishType = WishType.MONEY
         }
         event.status = BirthdayEventStatus.FUNDRAISING
+        return FundraisingStartResult.STARTED
+    }
+
+    /**
+     * Настройки события (только ADMIN; «страница события», PLAN.md §5 M5, §3 п.3, §6 сценарий 1):
+     * treasurer сбора + кастомные реквизиты `custom_payment_details` (per-field override реквизитов
+     * workspace — формат `{method, account, bank}`, см. [BirthdayEvent.customPaymentDetails]).
+     *
+     * Переназначение treasurer'а допустимо как до, так и после FUNDRAISING (§5 M5). Пустой
+     * treasurerMemberId → «не назначен» (FUNDRAISING без него кроном пропускается). Реквизиты:
+     * все поля пустые → `customPaymentDetails = null` (нет override); иначе — map из непустых ключей.
+     *
+     * **Тreasurer ≠ именинник** (MINOR-1 ревью M5): именинник не участвует в сборе своего
+     * события (anti-spoiler §7 — взносы и `/pay`-ссылки на него не создаются, таблица сбора
+     * от него скрыта [EventSpoilerGuard]), поэтому назначение его treasurer'ом отклоняется.
+     *
+     * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
+     *         (изоляция: чужое событие → 403); treasurer не из workspace → 403.
+     * @throws BirthdayMemberTreasurerException treasurer == именинник события.
+     */
+    @Transactional
+    fun updateEventSettings(
+        workspaceId: Long,
+        eventId: Long,
+        actingUserId: Long,
+        treasurerMemberId: Long?,
+        customPaymentDetails: Map<String, Any>?,
+    ): BirthdayEvent {
+        requireAdmin(workspaceId, actingUserId)
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        if (treasurerMemberId != null) {
+            // Treasurer обязан быть членом ЭТОГО workspace (изоляция, правило 1 AGENTS.md).
+            requireMemberInWorkspace(workspaceId, treasurerMemberId)
+            // Именинник не может быть ответственным за сбор своего события (MINOR-1 ревью M5).
+            if (treasurerMemberId == event.birthdayMemberId) {
+                throw BirthdayMemberTreasurerException()
+            }
+        }
+        event.treasurerMemberId = treasurerMemberId
+        event.customPaymentDetails = customPaymentDetails
         return event
+    }
+
+    /**
+     * Детальная страница события (PLAN.md §5 M5, §3 п.3): данные + treasurer + кастомные реквизиты
+     * для предзаполнения формы. Доступ — члену workspace (чужой → 403).
+     *
+     * **Anti-spoiler путь (b)** (§7, правило 2 AGENTS.md): залогиненный именинник НЕ видит детали
+     * своего активного события (статус ≠ COMPLETED) — [AccessDeniedException] → 403 (предикат
+     * [EventSpoilerGuard] — тот же, что в [listEventsForUser] и таблице сбора
+     * [com.birthday.app.payment.service.PaymentService]; COMPLETED — видно).
+     *
+     * @throws AccessDeniedException не member workspace / событие чужого workspace / именинник
+     *         смотрит своё активное событие.
+     */
+    fun getEventDetail(workspaceId: Long, eventId: Long, actingUserId: Long): EventDetailData {
+        requireMember(workspaceId, actingUserId)
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        val myMemberId = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, actingUserId)?.id
+        if (EventSpoilerGuard.isOwnActiveEvent(event, myMemberId)) {
+            throw AccessDeniedException("Своё активное событие недоступно (anti-spoiler)")
+        }
+        val names = workspaceMemberRepository.findByWorkspaceId(workspaceId)
+            .associate { it.id!! to it.displayName }
+        val custom = event.customPaymentDetails
+        return EventDetailData(
+            eventId = event.id!!,
+            eventDate = event.eventDate,
+            birthdayMemberName = names[event.birthdayMemberId] ?: FALLBACK_MEMBER_NAME,
+            status = event.status,
+            wishType = event.wishType,
+            wishText = event.wishText,
+            treasurerMemberId = event.treasurerMemberId,
+            treasurerName = event.treasurerMemberId?.let { names[it] },
+            customPaymentMethod = detailsResolver.parseMethod(custom?.get(PaymentDetailsResolver.KEY_METHOD)),
+            customPaymentAccount = (custom?.get(PaymentDetailsResolver.KEY_ACCOUNT) as? String),
+            customPaymentBank = (custom?.get(PaymentDetailsResolver.KEY_BANK) as? String),
+            hasCollections = event.status == BirthdayEventStatus.FUNDRAISING ||
+                event.status == BirthdayEventStatus.COMPLETED,
+        )
     }
 
     /**
@@ -268,17 +373,16 @@ class EventService(
      *
      * **Anti-spoiler путь (b)** (§7): события, где текущий пользователь — именинник
      * (`birthday_member_id` = его member'а) и статус ≠ COMPLETED, СКРЫТЫ (фильтрация здесь,
-     * на уровне сервиса, а не только в шаблоне). COMPLETED-событие видно (не «активное»).
+     * на уровне сервиса, а не только в шаблоне; предикат [EventSpoilerGuard] — тот же, что в
+     * [getEventDetail] и таблице сбора [com.birthday.app.payment.service.PaymentService]).
+     * COMPLETED-событие видно (не «активное»).
      * Сортировка: по дате события, затем id (детерминированный порядок).
      */
     fun listEventsForUser(workspaceId: Long, userId: Long): List<BirthdayEvent> {
         requireMember(workspaceId, userId)
         val myMemberId = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)?.id
         return birthdayEventRepository.findByWorkspaceId(workspaceId)
-            .filterNot { event ->
-                myMemberId != null && event.birthdayMemberId == myMemberId &&
-                    event.status != BirthdayEventStatus.COMPLETED
-            }
+            .filterNot { event -> EventSpoilerGuard.isOwnActiveEvent(event, myMemberId) }
             .sortedWith(compareBy({ it.eventDate }, { it.id }))
     }
 
@@ -321,6 +425,18 @@ class EventService(
     private fun requireMemberInWorkspace(workspaceId: Long, memberId: Long): WorkspaceMember =
         workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, memberId)
             ?: throw AccessDeniedException("Коллега не найден в этом workspace")
+
+    /**
+     * Treasurer по умолчанию для нового события (M5, §5): `workspaces.default_treasurer_member_id`,
+     * если задан И принадлежит этому workspace (защита от dangling-значения — FK V3 может обнулиться
+     * при удалении колеги). Иначе null — назначение/переназначение на странице события
+     * ([updateEventSettings]); без treasurer'а кроном FUNDRAISING пропускается (§4.4).
+     */
+    private fun resolveDefaultTreasurer(workspaceId: Long): Long? {
+        val defaultId = workspaceRepository.findById(workspaceId).orElse(null)?.defaultTreasurerMemberId
+            ?: return null
+        return workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, defaultId)?.id
+    }
 
     /**
      * Уникальный magic_token: 16 криптостойких байт → Base64-url без padding (≥128 бит,

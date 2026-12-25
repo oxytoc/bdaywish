@@ -47,6 +47,17 @@ interface NotificationLogRepository : JpaRepository<NotificationLog, Long> {
     ): NotificationLog?
 
     /**
+     * Количество записей данного типа для пары `(event, member)` — счётчик напоминаний M5:
+     * `remind_no = 1 + count(PAYMENT_REMINDER)` (§5 M5). Derived-метод — параметр-биндинг
+     * enum'а корректен (примечание M4: некорректны лишь JPQL-ЛИТЕРАЛЫ с NAMED_ENUM).
+     */
+    fun countByEventIdAndMemberIdAndType(
+        eventId: Long,
+        memberId: Long,
+        type: NotificationType,
+    ): Long
+
+    /**
      * Записи, готовые к отправке: любой PENDING (первичная, `next_retry_at` null) ИЛИ ERROR с
      * `next_retry_at <= now` (retry по backoff). Терминальный ERROR (`next_retry_at = null`) НЕ
      * попадает (`next_retry_at is not null` его отсеивает). Сортировка FIFO по `created_at, id`.

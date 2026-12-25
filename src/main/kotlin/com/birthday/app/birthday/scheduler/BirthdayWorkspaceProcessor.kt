@@ -5,7 +5,13 @@ import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.repository.BirthdayEventRepository
 import com.birthday.app.birthday.service.BirthdayEventDuplicateException
 import com.birthday.app.birthday.service.EventService
+import com.birthday.app.birthday.service.FundraisingStartResult
 import com.birthday.app.notification.NotificationDispatcher
+import com.birthday.app.notification.model.NotificationType
+import com.birthday.app.notification.repository.NotificationLogRepository
+import com.birthday.app.payment.model.PaymentStatus
+import com.birthday.app.payment.repository.ContributionRepository
+import com.birthday.app.payment.service.PaymentService
 import com.birthday.app.tenant.model.Workspace
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
 import org.slf4j.LoggerFactory
@@ -15,10 +21,10 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * Обработка одной команды кроном дней рождения (PLAN.md §5 M4, §10) — **в транзакции**
+ * Обработка одной команды кроном дней рождения (PLAN.md §5 M4–M5, §10) — **в транзакции**
  * (вызывается [BirthdayCron.run] как отдельный бин, чтобы `@Transactional`-прокси сработал).
  *
- * Два шага:
+ * Три шага:
  * 1. **Автосоздание событий** — для каждого member'а вычисляется БЛИЖАЙШИЙ ДР (этот год, если
  *    `event_date` не в прошлом, иначе следующий год); если события на этот год нет — создаётся
  *    (UPCOMING) через [EventService.createEventInternal] (системный актор, без admin-контекста).
@@ -27,11 +33,26 @@ import java.time.temporal.ChronoUnit
  *    - `days_until <= ask_wish_days_before` и UPCOMING → WISH_REQUESTED + enqueue WISH_REQUEST
  *      (ссылка вишлиста; канал по VK-правилу [NotificationDispatcher]);
  *    - `days_until <= start_fundraising_days_before` и WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING
- *      (если WISH_REQUESTED — wish_type=MONEY, §13.2). Contributions + уведомление о сборе — **M5**.
+ *      (если WISH_REQUESTED — wish_type=MONEY, §13.2). **M5-хук** (§5 M5, §6 сценарий 3): после
+ *      [FundraisingStartResult.STARTED] — создание взносов ([PaymentService.createContributionsForEvent],
+ *      идемпотентно) + enqueue FUNDRAISING_START каждому плательщику (remind_no=0). При
+ *      [FundraisingStartResult.SKIPPED_NO_TREASURER] (нет treasurer'а, §4.4) — переход НЕ
+ *      выполнен: skip + log.warn (НЕ исключение — не роняем обработку остальных событий/команд);
+ *      админ назначает treasurer'а на странице события (предупреждение в UI).
+ * 3. **Напоминания о сборах (M5, §5):** для событий в FUNDRAISING с `days_until >= 0` — плательщикам
+ *    со статусом взноса PENDING enqueue PAYMENT_REMINDER с `remind_no = 1 + count(PAYMENT_REMINDER
+ *    пары (event, member))`. Частота — ежедневно до event_date (команда обрабатывается один раз
+ *    за локальный день — дедуп-карта [BirthdayCron]; дубли внутри дня отсекаются уникатом outbox'а
+ *    `(event, member, type, remind_no)`). События, перешедшие в FUNDRAISING В ЭТОМ прогоне,
+ *    из напоминаний ИСКЛЮЧЕНЫ (MINOR-3 ревью M5: в день перехода плательщик уже получил
+ *    FUNDRAISING_START — «вы ещё не отметили перевод» был бы сбивающим дублем). Останов — взнос
+ *    SENT/CONFIRMED или событие COMPLETED ((COMPLETED-очистка — M6)). Решение задокументировано
+ *    в примечаниях M5 PLAN.md.
  *
  * **Идемпотентность:** повторный прогон в тот же день / при сбое не даёт дублей — уникаты БД
- * `(member, event_date)` (события) и `(event_id, member_id, type, remind_no)` (outbox) + переходы
- * гейтятся текущим статусом ([EventService] internal-методы бросают [com.birthday.app.birthday.service.InvalidEventTransitionException]
+ * `(member, event_date)` (события), `(event_id, payer_member_id)` (взносы, V6) и
+ * `(event_id, member_id, type, remind_no)` (outbox) + переходы гейтятся текущим статусом
+ * ([EventService] internal-методы бросают [com.birthday.app.birthday.service.InvalidEventTransitionException]
  * на недопустимом переходе, здесь он ловится и пропускается).
  *
  * Переходы внутри одного прогона взаимно исключены (`else if`): событие не «перепрыгивает» из
@@ -42,7 +63,10 @@ import java.time.temporal.ChronoUnit
 class BirthdayWorkspaceProcessor(
     private val workspaceMemberRepository: WorkspaceMemberRepository,
     private val birthdayEventRepository: BirthdayEventRepository,
+    private val contributionRepository: ContributionRepository,
+    private val notificationLogRepository: NotificationLogRepository,
     private val eventService: EventService,
+    private val paymentService: PaymentService,
     private val dispatcher: NotificationDispatcher,
 ) {
 
@@ -50,13 +74,20 @@ class BirthdayWorkspaceProcessor(
 
     /**
      * Обрабатывает команду [workspace] на локальную дату [localToday]: автосоздание событий на
-     * ближайший год + оконные переходы статусов. Все изменения — в одной транзакции.
+     * ближайший год + оконные переходы статусов + напоминания о сборах. Все изменения — в одной
+     * транзакции.
+     *
+     * События, перешедшие в FUNDRAISING В ЭТОМ прогоне, исключаются из напоминаний
+     * ([applyPaymentReminders]) — MINOR-3 ревью M5: в день перехода плательщик уже получает
+     * FUNDRAISING_START (remind 0); PAYMENT_REMINDER «вы ещё не отметили перевод» в тот же день
+     * — сбивающий дубль. Напоминания начинаются со следующего дня.
      */
     @Transactional
     fun processWorkspace(workspace: Workspace, localToday: LocalDate) {
         val workspaceId = workspace.id ?: return
         autoCreateEvents(workspace, localToday)
-        applyWindowTransitions(workspace, localToday)
+        val startedFundraising = applyWindowTransitions(workspace, localToday)
+        applyPaymentReminders(workspace, localToday, startedFundraising)
     }
 
     /** Шаг 1: автосоздание события на ближайший год для каждого member'а без события на этот год. */
@@ -80,29 +111,44 @@ class BirthdayWorkspaceProcessor(
         }
     }
 
-    /** Шаг 2: оконные переходы статусов для всех не-COMPLETED событий с `days_until >= 0`. */
-    private fun applyWindowTransitions(workspace: Workspace, localToday: LocalDate) {
+    /**
+     * Шаг 2: оконные переходы статусов для всех не-COMPLETED событий с `days_until >= 0`.
+     *
+     * @return id событий, перешедших в FUNDRAISING В ЭТОМ прогоне (MINOR-3 ревью M5 —
+     *         исключаются из напоминаний [applyPaymentReminders]).
+     */
+    private fun applyWindowTransitions(workspace: Workspace, localToday: LocalDate): Set<Long> {
         val workspaceId = workspace.id!!
+        val startedFundraising = mutableSetOf<Long>()
         for (event in birthdayEventRepository.findByWorkspaceId(workspaceId)) {
             if (event.status == BirthdayEventStatus.COMPLETED) continue
             val eventId = event.id ?: continue
             val daysUntil = ChronoUnit.DAYS.between(localToday, event.eventDate)
             if (daysUntil < 0) continue // день рождения уже прошёл — COMPLETED/очистка это M6 (§5)
             try {
-                applyTransitionForEvent(workspace, event, eventId, daysUntil)
+                if (applyTransitionForEvent(workspace, event, eventId, daysUntil)) {
+                    startedFundraising += eventId
+                }
             } catch (e: com.birthday.app.birthday.service.InvalidEventTransitionException) {
                 // Статус сменился параллельно (или недопустимый переход) — пропускаем, следующий прогон сверит.
                 log.debug("Cron: пропущен переход события {} (daysUntil={}): {}", eventId, daysUntil, e.message)
             }
         }
+        return startedFundraising
     }
 
-    private fun applyTransitionForEvent(workspace: Workspace, event: BirthdayEvent, eventId: Long, daysUntil: Long) {
+    /**
+     * Переход одного события в окне.
+     *
+     * @return `true` если событие перешло в FUNDRAISING В ЭТОМ вызове (MINOR-3 — исключение
+     *         из напоминаний этого прогона); `false` — переход вишлиста, skip или вне окна.
+     */
+    private fun applyTransitionForEvent(workspace: Workspace, event: BirthdayEvent, eventId: Long, daysUntil: Long): Boolean {
         val workspaceId = workspace.id!!
         // Взаимно исключающие переходы (else if): один переход на событие за прогон (см. KDoc класса).
         if (daysUntil <= workspace.askWishDaysBefore && event.status == BirthdayEventStatus.UPCOMING) {
             val updated = eventService.markWishRequestedInternal(eventId, workspaceId)
-            val birthdayMemberId = event.birthdayMemberId ?: return
+            val birthdayMemberId = event.birthdayMemberId ?: return false
             val member = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, birthdayMemberId)
             if (member != null) {
                 // Outbox в той же транзакции (§4.6): WISH_REQUEST + ссылка вишлиста; канал по VK-правилу.
@@ -113,14 +159,74 @@ class BirthdayWorkspaceProcessor(
         } else if (daysUntil <= workspace.startFundraisingDaysBefore &&
             (event.status == BirthdayEventStatus.WISH_REQUESTED || event.status == BirthdayEventStatus.WISH_RECEIVED)
         ) {
-            eventService.startFundraisingInternal(eventId, workspaceId)
+            val result = eventService.startFundraisingInternal(eventId, workspaceId)
+            if (result == FundraisingStartResult.SKIPPED_NO_TREASURER) {
+                // §4.4/§5 M5: FUNDRAISING без treasurer'а НЕ запускается — skip + log (не исключение:
+                // не роняем обработку остальных событий/команд). Админ назначает treasurer'а на
+                // странице события (предупреждение в UI списка/деталей). Событие остаётся в WISH_*.
+                log.warn(
+                    "Cron: событие {} — сбор не запущен: treasurer не назначен " +
+                        "(назначьте ответственного за сбор на странице события)",
+                    eventId,
+                )
+                return false
+            }
             // ------------------------------------------------------------------
-            // M5-ХУК (§5 M5, §6 сценарий 3): здесь подключаются
-            //  - создание contributions для всех кроме именинника (default_amount / кастом события,
-            //    payment_token на взнос, treasurer_member_id);
-            //  - enqueue уведомления FUNDRAISING_START (сумма, реквизиты treasurer'а, /pay/{token}).
-            // В M4 — только статусный переход (WISH_REQUESTED → FUNDRAISING + MONEY при отсутствии ответа).
+            // M5-ХУК (§5 M5, §6 сценарий 3): переход выполнен — создаём взносы для всех
+            // кроме именинника (идемпотентно, уникат V6) и ставим FUNDRAISING_START каждому
+            // плательщику (remind_no=0, канал по VK-правилу; контент — сумма, эффективные
+            // реквизиты, /pay/{payment_token}). Взносы + статус + outbox — в одной транзакции.
             // ------------------------------------------------------------------
+            val updated = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+                ?: return false // defensive: только что прочитанное событие не исчезло
+            val contributions = paymentService.createContributionsForEvent(updated)
+            for (contribution in contributions) {
+                val payer = workspaceMemberRepository.findByWorkspaceIdAndId(
+                    workspaceId, contribution.payerMemberId!!,
+                )
+                if (payer == null) {
+                    log.warn("Cron: плательщик member={} события {} не найден — FUNDRAISING_START не поставлен",
+                        contribution.payerMemberId, eventId)
+                    continue
+                }
+                dispatcher.enqueueFundraisingStart(updated, payer, remindNo = 0)
+            }
+            return true // перешло в FUNDRAISING этим прогоном — напоминания пропускаются (MINOR-3)
+        }
+        return false
+    }
+
+    /**
+     * Шаг 3 (M5, §5): напоминания о неоплаченных взносах. Для каждого события в FUNDRAISING с
+     * `days_until >= 0` (event_date ещё не наступил; COMPLETED отсеивается статусом) — плательщикам
+     * со статусом взноса PENDING enqueue PAYMENT_REMINDER:
+     * `remind_no = 1 + count(PAYMENT_REMINDER пары (event, member))` — серия напоминаний через
+     * разные remind_no не блокируется уникатом outbox'а; дедуп «того же локального дня» — дедуп-карта
+     * [BirthdayCron] (команда обрабатывается один раз за день) + уникат `(event, member, type, remind_no)`.
+     * Останов: взнос SENT/CONFIRMED (не PENDING — не попадает в выборку) или событие COMPLETED.
+     * Частота — ежедневно до event_date (решение задокументировано в примечаниях M5 PLAN.md).
+     *
+     * **MINOR-3 ревью M5:** события из [startedToday] (перешедшие в FUNDRAISING В ЭТОМ прогоне)
+     * пропускаются — плательщик уже получил FUNDRAISING_START (remind 0) в этой же транзакции;
+     * PAYMENT_REMINDER «вы ещё не отметили перевод» в день перехода — сбивающий дубль.
+     * Напоминания начинаются со следующего локального дня.
+     */
+    private fun applyPaymentReminders(workspace: Workspace, localToday: LocalDate, startedToday: Set<Long>) {
+        val workspaceId = workspace.id!!
+        for (event in birthdayEventRepository.findByWorkspaceId(workspaceId)) {
+            if (event.status != BirthdayEventStatus.FUNDRAISING) continue
+            val eventId = event.id ?: continue
+            if (eventId in startedToday) continue // переход этим прогоном — FUNDRAISING_START уже поставлен (MINOR-3)
+            val daysUntil = ChronoUnit.DAYS.between(localToday, event.eventDate)
+            if (daysUntil < 0) continue // ДР уже прошёл — COMPLETED/очистка это M6 (§5)
+            for (contribution in contributionRepository.findByEventIdAndStatus(eventId, PaymentStatus.PENDING)) {
+                val payer = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, contribution.payerMemberId!!)
+                if (payer == null) continue // defensive: каскады V6/V3 не должны допускать
+                val remindNo = 1 + notificationLogRepository.countByEventIdAndMemberIdAndType(
+                    eventId, payer.id!!, NotificationType.PAYMENT_REMINDER,
+                ).toInt()
+                dispatcher.enqueuePaymentReminder(event, payer, remindNo)
+            }
         }
     }
 }

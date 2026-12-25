@@ -399,18 +399,106 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   URL/параметры/разбор ответа для RealVkApi).
 
 ### M5 — Сборы (contributions)
-- [ ] Хук в кроновский переход FUNDRAISING (M4): создание взносов + первичное уведомление о сборе (§6 сценарий 3: сумма, реквизиты treasurer'а, ссылка `/pay/{payment_token}`, remind_no=0).
-- [ ] `payment/`: создание взносов для всех членов команды, кроме именинника, на `default_amount` (или кастом события); генерация `payment_token` на взнос.
-- [ ] Поведение при `treasurer_member_id = null` — понятная ошибка админу.
-- [ ] Публичный `/pay/{payment_token}` (БЕЗ логина): реквизиты treasurer'а + кнопка «Я перевёл» → PENDING → SENT (+ `sent_at`); **rate-limit**.
-- [ ] Подтверждение treasurer'ом: SENT → CONFIRMED (+ `confirmed_at`, `confirmed_by_member_id`).
-- [ ] **Права на сумму (решение §13.7):** MEMBER сумму не меняет; редактировать сумму взноса на конкретный ДР могут только **ADMIN команды и treasurer этого сбора**.
-- [ ] Таблица сбора для treasurer, бейджи статусов (DaisyUI).
-- [ ] Напоминания несдавшим — повторные `PAYMENT_REMINDER` с увеличением `remind_no`.
-- [ ] Тесты: создание взносов, `/pay` без регистрации, переходы статусов, права на сумму, права на подтверждение, audit-поля.
+- [x] Хук в кроновский переход FUNDRAISING (M4): создание взносов + первичное уведомление о сборе (§6 сценарий 3: сумма, реквизиты treasurer'а, ссылка `/pay/{payment_token}`, remind_no=0).
+- [x] `payment/`: создание взносов для всех членов команды, кроме именинника, на `default_amount` (или кастом события); генерация `payment_token` на взнос.
+- [x] Поведение при `treasurer_member_id = null` — понятная ошибка админу.
+- [x] Публичный `/pay/{payment_token}` (БЕЗ логина): реквизиты treasurer'а + кнопка «Я перевёл» → PENDING → SENT (+ `sent_at`); **rate-limit**.
+- [x] Подтверждение treasurer'ом: SENT → CONFIRMED (+ `confirmed_at`, `confirmed_by_member_id`).
+- [x] **Права на сумму (решение §13.7):** MEMBER сумму не меняет; редактировать сумму взноса на конкретный ДР могут только **ADMIN команды и treasurer этого сбора**.
+- [x] Таблица сбора для treasurer, бейджи статусов (DaisyUI).
+- [x] Напоминания несдавшим — повторные `PAYMENT_REMINDER` с увеличением `remind_no`.
+- [x] Тесты: создание взносов, `/pay` без регистрации, переходы статусов, права на сумму, права на подтверждение, audit-поля.
+
+> **Примечания реализации M5:**
+> - **Хук крона (§6 сценарий 3):** в `BirthdayWorkspaceProcessor.applyTransitionForEvent` после
+>   `startFundraisingInternal` → `STARTED`: `PaymentService.createContributionsForEvent` (идемпотентно —
+>   уникат `(event_id, payer_member_id)` V6; повторный запуск не дублирует) + `FUNDRAISING_START`
+>   каждому плательщику (remind_no=0, канал по VK-правилу) — **в той же транзакции**, что и статусный
+>   переход (атомарность: статус + взносы + outbox). Имениннику взносы и `/pay`-ссылки НЕ создаются
+>   (anti-spoiler: ссылок на него нет).
+> - **treasurer == null (§4.4):** `startFundraisingInternal` возвращает `SKIPPED_NO_TREASURER`
+>   (результат, НЕ исключение): событие остаётся в WISH_*, кроном — skip + `log.warn` (не роняет
+>   обработку остальных событий/команд). Админ видит предупреждение: warning-бейдж «нет treasurer'а»
+>   в списке событий (ADMIN) + алерт на странице события («назначьте ответственного за сбор»).
+>   `createEvent`/`createEventInternal` проставляют `treasurer_member_id` из
+>   `workspaces.default_treasurer_member_id` (с проверкой членства workspace); переназначение —
+>   страница события (ADMIN), допустимо до и после FUNDRAISING.
+> - **Эффективные реквизиты:** `BirthdayEvent.customPaymentDetails` (jsonb, `SqlTypes.JSON`,
+>   `Map<String, Any>?`) — формат `{method: PHONE_SBP|CARD, account, bank}`, per-field override
+>   реквизитов workspace (`payment_method_type`/`payment_account`/`payment_bank_name`); разрешение —
+>   `PaymentDetailsResolver` (чистый компонент): один и тот же resolver для страницы `/pay` и контента
+>   уведомлений FUNDRAISING_START/PAYMENT_REMINDER (реквизиты не разъезжаются). Partial-override:
+>   отсутствующий/невалидный ключ → fallback на workspace. Реквизиты — чувствительные ПДн (PAN не
+>   храним, §4.2/§7). **Долг (MINOR-5 ревью M5):** реквизиты (workspace `payment_account`/
+>   `payment_bank_name`, event `custom_payment_details`) хранятся **открытым текстом**; шифрование
+>   at-rest на уровне приложения — единая задача M6 (см. чек-лист §5 M6).
+> - **Формулировка пожелания в контенте сбора (§13.2):** GIFT → «подарок — {текст}»; MONEY С текстом →
+>   «деньги — {текст}»; иначе (в т.ч. принудительный MONEY именинника БЕЗ ответа) → «Пожелание не
+>   указано — собираем деньгами». **Компромисс реконструкции без payload:** принудительный MONEY
+>   (нет ответа) при отправке неразличим от явного WISH_RECEIVED+MONEY без текста (wish_text у MONEY
+>   опционален) — обе ветки получают формулировку «собираем деньгами» (итог для плательщика тот же).
+> - **`/pay` идемпотентность и гонки (§13.10):** `markSent` — условный native UPDATE
+>   `WHERE status='PENDING'` (`ContributionRepository.markSentIfPending`): параллельные POST'ы —
+>   ровно один переход PENDING→SENT (+`sent_at`), остальные получают «уже отмечено» БЕЗ изменения
+>   `sent_at`; CONFIRMED через `/pay` НЕ отменяется («уже подтверждено», кнопка отсутствует).
+>   Контент страницы — только ДАННЫЕ ЭТОГО плательщика (`PayPageData`: имя именинника, дата, сумма,
+>   реквизиты, свой статус) — статусы других плательщиков/treasurer-личные/настройки workspace
+>   структурно не попадают в модель.
+> - **Rate-limit `/pay/*`:** ключ бакета — ТОЛЬКО IP (`$ip|pay`, как /invite и /wish: перебор
+>   РАЗНЫХ payment-токенов с одного IP делит один бакет); GET И POST лимитируются; свойство
+>   `app.rate-limit.pay-per-minute` (дефолт 10). Путь permitAll в SecurityConfig (префикс `/pay/`
+>   покрывает только публичную страницу — KDoc в SecurityConfig о сужении матчера при расширении).
+> - **Права на сумму и подтверждение (§13.7):** «ADMIN команды» = роль **ADMIN в конкретном
+>   workspace** (`WorkspaceMemberRole.ADMIN`, не системная). Менять сумму/подтверждать могут только
+>   ADMIN workspace или treasurer ЭТОГО события; MEMBER и treasurer ДРУГОГО события → 403
+>   (`PaymentService.requireCollectionManager`; чужой workspace → 403 — изоляция раньше рендера).
+>   **Anti-spoiler (b) (MINOR-1 ревью M5):** залогиненный именинник своего АКТИВНОГО события → 403
+>   на всех collection-путях (list/confirm/amount), даже если он ADMIN (предикат `EventSpoilerGuard`
+>   — общий с `EventService.listEventsForUser`/`getEventDetail`; COMPLETED — видно). Плюс
+>   `updateEventSettings` запрещает treasurer == именинник (`BirthdayMemberTreasurerException` →
+>   ошибка поля формы). Сумма > 0: форма (`AmountForm` @Min(1)) + defensive `require` в сервисе.
+>   Audit (§13.11): без отдельной таблицы — `status`/`sent_at`/`confirmed_at`/`confirmed_by_member_id`
+>   + `updated_at` (в точечных conditional native UPDATE проставляется явно). Повторный confirm на
+>   CONFIRMED — no-op с сообщением; confirm PENDING — ошибка («платёж ещё не отмечен»).
+>   **Гонки мутаций менеджеров (MINOR-2 ревью M5):** confirm и смена суммы — ТОЧЕЧНЫЕ conditional
+>   UPDATE (`ContributionRepository.confirmIfSent` / `updateAmount` по образцу `markSentIfPending`),
+>   а не запись всей строки из устаревшего чтения Hibernate — параллельная правка суммы не
+>   откатывается подтверждением; 0 строк на confirm — `ConfirmResult.STATUS_CONFLICT` («Статус уже
+>   изменился, обновите страницу»). Без `@Version`/миграции (схема не менялась).
+> - **Напоминания (§5):** ежедневная обработка в `BirthdayWorkspaceProcessor.applyPaymentReminders`
+>   (после переходов): для событий FUNDRAISING с `days_until >= 0` — плательщикам со статусом взноса
+>   PENDING enqueue `PAYMENT_REMINDER`, `remind_no = 1 + count(PAYMENT_REMINDER пары (event, member))`
+>   (серия через разные remind_no не блокируется уникатом outbox). **Частота — ежедневно до
+>   event_date** (решение MVP; COMPLETED/очистка прошлых событий — M6). **Дедуп того же локального
+>   дня** — дедуп-карта «утра» крона (`BirthdayCron.processedToday`: команда обрабатывается один раз
+>   за локальный день) + уникат `(event_id, member_id, type, remind_no)`; останов — взнос
+>   SENT/CONFIRMED (вне выборки PENDING) или событие COMPLETED/прошлое. Ограничение single-instance:
+>   после рестарта в тот же день дедуп-карта пуста → возможен повторный enqueue напоминания со
+>   следующим remind_no (уникат outbox от этого не защищает) — см. M6 (ShedLock).
+>   **День перехода (MINOR-3 ревью M5):** события, перешедшие в FUNDRAISING **в текущем прогоне**,
+>   из напоминаний ИСКЛЮЧЕНЫ (id собираются в `applyWindowTransitions` и передаются в
+>   `applyPaymentReminders`): в день перехода плательщик получает только FUNDRAISING_START
+>   (remind 0), PAYMENT_REMINDER «вы ещё не отметили перевод» в тот же день был бы сбивающим
+>   дублем — напоминания начинаются со следующего локального дня.
+> - **«Через N дн.» в контенте FUNDRAISING_START — по дате в TZ workspace (MINOR-6 ревью M5):**
+>   `NotificationContentBuilder` считает `daysUntil` в `workspaces.timezone` (не UTC — для не-UTC
+>   команд у полночи UTC-дата давала расхождение на 1 день; невалидный TZ — defensive fallback UTC).
+> - **UI:** страница события `/workspaces/{id}/events/{eventId}` (treasurer-select + кастомные
+>   реквизиты, форма — ADMIN; anti-spoiler (b): именинник не видит детали своего активного события —
+>   403, COMPLETED видно); длина реквизитов формы — не более 200 символов (`@Size`, MINOR-8 ревью
+>   M5); treasurer == именинник → ошибка поля `treasurerMemberId` (MINOR-1); таблица сбора
+>   `/workspaces/{id}/events/{eventId}/collections`
+>   (treasurer/ADMIN; MEMBER → 403; именинник своего активного события → 403 — MINOR-1): бейджи
+>   статусов PENDING «не сдал» / SENT «перевёл» / CONFIRMED «сдал», sent_at/confirmed audit, кнопки
+>   «Подтвердить» (для SENT) и inline-форма суммы.
+>   Публичная `/pay/{token}` — HTMX-фрагмент `pay :: content` (паттерн /wish), CSRF masked-script
+>   layout/base. Время в таблице форматится в DTO (`CollectionRow.sentAtText/confirmedAtText`, UTC) —
+>   `#temporals` (thymeleaf-extras-java8time) в проекте не подключён (зависимости не расширяли).
 
 ### M6 — Циклы, надёжность, удаление, деплой
 - [ ] После `event_date` → COMPLETED; новый event (UPCOMING) на следующий год.
+- [ ] `invite_token`: `invite_token_expires_at` (~7 дней, resend обновляет) и/или хранение хэша — миграция V9 (§13.13, долг M2/MINOR-4 ревью M5).
+- [ ] Шифрование реквизитов at-rest (workspace `payment_account`/`payment_bank_name` + event `custom_payment_details`) — единая задача (§4.2/§7, MINOR-5 ревью M5).
 - [ ] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
 - [ ] `spring-session-jdbc` (или осознанный отказ от persistence сессий).
 - [ ] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
@@ -572,10 +660,13 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 11. **Audit взносов:** без отдельной таблицы — поля `status`, `sent_at`, `confirmed_at`, `confirmed_by_member_id`.
 12. **Удаление/бэкапы (152-ФЗ):** workspace → cascade данных команды; `users` остаются (мультикомандность);
     кнопка «Удалить аккаунт»; **шифрованные бэкапы с авто-удалением через 14–30 дней**.
-13. **Долг по `invite_token` (запись ревью M2 — НЕ чинить сейчас):** `invite_token` хранится открыто
-     и без TTL (схема §4.3 закоммичена): в следующей миграции добавить `invite_token_expires_at`
-     (~7 дней, resend обновляет) и/или хранение хэша по образцу `auth_tokens` (§4.7) — решение
-     зафиксировать **до M5**.
+13. **Долг по `invite_token` (запись ревью M2 — ОТЛОЖЕНО ДО M6, MINOR-4 ревью M5):** `invite_token` хранится открыто
+     и без TTL (схема §4.3 закоммичена). **Решение:** TTL/хэш — **отложены до M6**; обоснование: токены
+     одноразовые (гасятся после claim — `MemberClaimService`: `invite_token → null`), resend — ручной
+     отзыв старого токена (`MemberService.resendInvite`: токен заменяется, поиск только по текущему),
+     публичный `/invite/{token}` под rate-limit — имеющихся мер достаточно для MVP; `invite_token_expires_at` —
+     это schema-миграция, группируем с M6 (V9). В следующей миграции добавить `invite_token_expires_at`
+     (~7 дней, resend обновляет) и/или хранение хэша по образцу `auth_tokens` (§4.7) — см. чек-лист M6.
 
 Дополнительно зафиксировано ранее: каналы MVP — Email + VK (вебхук отложен); CSRF — `X-XSRF-TOKEN`;
 anti-spoiler для обоих путей; `magic_token` — обязательный TTL + rate-limit; крон — оконная логика;

@@ -2,10 +2,15 @@ package com.birthday.app.birthday.controller
 
 import com.birthday.app.birthday.dto.EventCreateForm
 import com.birthday.app.birthday.dto.EventRow
+import com.birthday.app.birthday.dto.EventSettingsForm
+import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.service.BirthdayEventDuplicateException
+import com.birthday.app.birthday.service.BirthdayMemberTreasurerException
 import com.birthday.app.birthday.service.EventService
 import com.birthday.app.birthday.service.InvalidEventTransitionException
 import com.birthday.app.colleague.service.MemberService
+import com.birthday.app.payment.service.PaymentDetailsResolver
+import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
@@ -25,12 +30,17 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import java.time.LocalDate
 
 /**
- * События дня рождения команды (PLAN.md §5 M3, §6 сценарий 2).
+ * События дня рождения команды (PLAN.md §5 M3–M5, §6 сценарий 2).
  *
  * Изоляция (правило 1 AGENTS.md): все операции проверяют членство/роль в [EventService] —
  * чужой workspace → [AccessDeniedException] → 403. Список доступен всем членам (со своим
  * anti-spoiler-фильтром: именинник не видит своих активных событий — [EventService.listEventsForUser]);
  * создание события и запрос вишлиста — только ADMIN.
+ *
+ * M5 (§5, §3 п.3): детальная страница события (`/{eventId}` — treasurer + кастомные реквизиты
+ * сбора; anti-spoiler (b): именинник не видит детали своего активного события) и её сохранение
+ * (`/{eventId}/settings`, ADMIN). Таблица сбора — отдельный
+ * [com.birthday.app.payment.controller.CollectionController] (`/{eventId}/collections`).
  *
  * Все POST-формы закрыты CSRF (SecurityConfig); скрытый `_csrf` добавляет Spring Security
  * через th:action (правило 3 AGENTS.md). Ссылку на `/wish/{token}` UI в M3 НЕ показывает —
@@ -59,6 +69,9 @@ class EventController(
                 birthdayMemberName = names[event.birthdayMemberId] ?: FALLBACK_MEMBER_NAME,
                 status = event.status,
                 wishType = event.wishType,
+                // M5 (§5): warning-бейдж админу «нет treasurer'а» — FUNDRAISING без treasurer'а
+                // кроном не запустится (§4.4); рендерится только при isAdmin.
+                treasurerMissing = event.treasurerMemberId == null && event.status != BirthdayEventStatus.COMPLETED,
             )
         }
         model.addAttribute("events", events)
@@ -134,9 +147,114 @@ class EventController(
         }
     }
 
+    /**
+     * Детальная страница события (PLAN.md §5 M5, §3 п.3): информация + treasurer + кастомные
+     * реквизиты сбора (форма — только ADMIN; сохранение — [saveSettings]). Доступ — члену
+     * workspace; anti-spoiler (b): залогиненный именинник не видит детали своего активного
+     * события (403 в сервисе, §7). Чужой workspace → 403.
+     */
+    @GetMapping("/{eventId}")
+    fun detail(
+        @PathVariable workspaceId: Long,
+        @PathVariable eventId: Long,
+        authentication: Authentication,
+        session: HttpSession,
+        model: Model,
+    ): String {
+        val userId = currentUserId(authentication)
+        addNavbarModel(authentication, session, model)
+        model.addAttribute("workspaceId", workspaceId)
+        val detail = eventService.getEventDetail(workspaceId, eventId, userId)
+        model.addAttribute("detail", detail)
+        val members = memberService.listMembers(workspaceId, userId)
+        model.addAttribute("members", members)
+        val isAdmin = workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN
+        model.addAttribute("isAdmin", isAdmin)
+        if (!model.containsAttribute("form")) {
+            model.addAttribute(
+                "form",
+                EventSettingsForm(
+                    treasurerMemberId = detail.treasurerMemberId,
+                    paymentMethod = detail.customPaymentMethod?.name,
+                    paymentAccount = detail.customPaymentAccount,
+                    paymentBank = detail.customPaymentBank,
+                ),
+            )
+        }
+        // Права на таблицу сбора (§13.7): ADMIN workspace или treasurer ЭТОГО события —
+        // для ссылки на /collections (доступ всё равно проверяется PaymentService).
+        val myMemberId = members.firstOrNull { it.userId == userId }?.id
+        model.addAttribute(
+            "canManageCollections",
+            detail.hasCollections && (isAdmin || (myMemberId != null && detail.treasurerMemberId == myMemberId)),
+        )
+        return "events/detail"
+    }
+
+    /**
+     * Сохранение настроек события (только ADMIN; §5 M5, §3 п.3): treasurer сбора + кастомные
+     * реквизиты `custom_payment_details` (per-field override реквизитов workspace). Переназначение
+     * treasurer'а допустимо до и после FUNDRAISING. Невалидный paymentMethod / превышение длины
+     * реквизитов → ошибка формы; treasurer == именинник события → ошибка поля `treasurerMemberId`
+     * (MINOR-1 ревью M5: [BirthdayMemberTreasurerException]); treasurer не из workspace /
+     * чужое событие → 403 в сервисе (изоляция, правило 1).
+     */
+    @PostMapping("/{eventId}/settings")
+    fun saveSettings(
+        @PathVariable workspaceId: Long,
+        @PathVariable eventId: Long,
+        @ModelAttribute("form") @Valid form: EventSettingsForm,
+        binding: BindingResult,
+        authentication: Authentication,
+        session: HttpSession,
+        model: Model,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        addNavbarModel(authentication, session, model)
+        model.addAttribute("workspaceId", workspaceId)
+        requireAdmin(workspaceId, userId)
+        val method = form.paymentMethod?.trim()?.takeIf { it.isNotEmpty() }
+        if (method != null && method !in VALID_PAYMENT_METHODS) {
+            binding.rejectValue("paymentMethod", "paymentMethod.invalid", INVALID_PAYMENT_METHOD_MESSAGE)
+        }
+        if (binding.hasErrors()) {
+            // Перерисовка детали с ошибками формы (submitted-значение сохраняется в @ModelAttribute).
+            return rerenderDetail(workspaceId, eventId, userId, model)
+        }
+        return try {
+            eventService.updateEventSettings(
+                workspaceId,
+                eventId,
+                userId,
+                treasurerMemberId = form.treasurerMemberId,
+                customPaymentDetails = buildCustomDetails(method, form),
+            )
+            redirectAttributes.addFlashAttribute("eventSuccess", "Настройки события сохранены")
+            "redirect:/workspaces/$workspaceId/events/$eventId"
+        } catch (e: BirthdayMemberTreasurerException) {
+            // Именинник не может быть treasurer'ом своего события (MINOR-1 ревью M5) —
+            // ошибка поля формы, деталь перерисовывается.
+            binding.rejectValue("treasurerMemberId", "treasurer.isBirthdayMember", BirthdayMemberTreasurerException.MESSAGE)
+            rerenderDetail(workspaceId, eventId, userId, model)
+        }
+        // AccessDeniedException (member не из этого workspace / не ADMIN / чужое событие) → 403 — не ловим.
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    /**
+     * Перерисовка страницы события с ошибками формы (detail + members + isAdmin — requireAdmin
+     * уже пройден; submitted-значение сохраняется в `@ModelAttribute form`).
+     */
+    private fun rerenderDetail(workspaceId: Long, eventId: Long, userId: Long, model: Model): String {
+        model.addAttribute("detail", eventService.getEventDetail(workspaceId, eventId, userId))
+        model.addAttribute("members", memberService.listMembers(workspaceId, userId))
+        model.addAttribute("isAdmin", true) // requireAdmin уже пройден
+        return "events/detail"
+    }
 
     private fun requireAdmin(workspaceId: Long, userId: Long) {
         if (workspaceService.roleInWorkspace(workspaceId, userId) != WorkspaceMemberRole.ADMIN) {
@@ -155,8 +273,29 @@ class EventController(
         userRepository.findByEmail(authentication.name)?.id
             ?: throw AccessDeniedException("Пользователь не найден: ${authentication.name}")
 
+    /**
+     * Сборка `custom_payment_details` (jsonb) из формы: per-field override реквизитов workspace
+     * (§4.4). Все поля пустые → null (override нет — используются реквизиты команды); иначе map
+     * из непустых ключей `{method, account, bank}` (формат читает [PaymentDetailsResolver]).
+     */
+    private fun buildCustomDetails(method: String?, form: EventSettingsForm): Map<String, Any>? {
+        val account = form.paymentAccount?.trim()?.takeIf { it.isNotEmpty() }
+        val bank = form.paymentBank?.trim()?.takeIf { it.isNotEmpty() }
+        if (method == null && account == null && bank == null) return null
+        return buildMap {
+            method?.let { put(PaymentDetailsResolver.KEY_METHOD, it) }
+            account?.let { put(PaymentDetailsResolver.KEY_ACCOUNT, it) }
+            bank?.let { put(PaymentDetailsResolver.KEY_BANK, it) }
+        }
+    }
+
     companion object {
         const val DUPLICATE_EVENT_MESSAGE = "Событие на этот год уже существует"
+        const val INVALID_PAYMENT_METHOD_MESSAGE = "Некорректный способ оплаты"
+        private val VALID_PAYMENT_METHODS = setOf(
+            PaymentMethodType.PHONE_SBP.name,
+            PaymentMethodType.CARD.name,
+        )
         private const val FALLBACK_MEMBER_NAME = "Коллега"
     }
 }

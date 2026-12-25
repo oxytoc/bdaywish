@@ -127,7 +127,7 @@ class BirthdayEventFlowTest {
         assertThat(event.status).isEqualTo(BirthdayEventStatus.UPCOMING)
         assertThat(event.wishType).isNull()
         assertThat(event.wishText).isNull()
-        assertThat(event.treasurerMemberId).isNull() // назначение treasurer'а — M5 (§4.4)
+        assertThat(event.treasurerMemberId).isNull() // M5: treasurer из workspace-defaults; дефолтов нет → null
         assertThat(event.createdAt).isNotNull()
         // magic_token: 16 байт = 128 бит → 22 символа Base64-url (правило 4 AGENTS.md)
         assertThat(event.magicToken.length).isGreaterThanOrEqualTo(22)

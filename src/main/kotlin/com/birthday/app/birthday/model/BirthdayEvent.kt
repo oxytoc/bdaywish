@@ -22,8 +22,9 @@ import java.time.LocalDate
  * (изоляция по workspace_id на уровне репозиториев; паттерн [com.birthday.app.tenant.model.WorkspaceMember],
  * treasurer — как `Workspace.defaultTreasurerMemberId`: Long? без ассоциации).
  *
- * `custom_payment_details` (jsonb, реквизиты этого сбора) в M3 НЕ маппится: маппинг jsonb
- * отложен до M5 (вместе с реквизитами treasurer'а); остальные колонки V5 замаплены полностью.
+ * `custom_payment_details` (jsonb) замаплен в M5 как [customPaymentDetails]: переопределение
+ * реквизитов workspace для КОНКРЕТНОГО сбора (формат `{method, account, bank}`, см. KDoc поля);
+ * все колонки V5 замаплены полностью.
  *
  * [magicToken] — криптостойкий токен публичной вишлист-формы `/wish/{token}` (≥128 бит,
  * UNIQUE); [magicTokenExpiresAt] — обязательный TTL (§7, правило 4 AGENTS.md):
@@ -52,6 +53,22 @@ class BirthdayEvent {
     // Может быть null (V5): запрет запуска FUNDRAISING без treasurer'а — уровень приложения (M5).
     @Column(name = "treasurer_member_id")
     var treasurerMemberId: Long? = null
+
+    /**
+     * Реквизиты ЭТОГО сбора — переопределение реквизитов workspace (`payment_method_type` /
+     * `payment_account` / `payment_bank_name`) для конкретного дня рождения (PLAN.md §4.4, §6
+     * сценарий 1: «если у treasurer'а скоро ДР — в карточке события переопределить»).
+     *
+     * Формат jsonb (маппинг M5, `SqlTypes.JSON`): `{method: "PHONE_SBP"|"CARD", account: String,
+     * bank: String}` — все ключи опциональны, отсутствие ключа → fallback на реквизит workspace
+     * (эффективные реквизиты разрешает `com.birthday.app.payment.service.PaymentDetailsResolver`).
+     * Чувствительные ПДн (PAN не храним — только маска/телефон, §4.2/§7); хранятся открытым
+     * текстом — шифрование at-rest на уровне приложения — задача M6 (PLAN.md §5 M6, MINOR-5
+     * ревью M5).
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "custom_payment_details")
+    var customPaymentDetails: Map<String, Any>? = null
 
     @Column(name = "event_date", nullable = false)
     lateinit var eventDate: LocalDate

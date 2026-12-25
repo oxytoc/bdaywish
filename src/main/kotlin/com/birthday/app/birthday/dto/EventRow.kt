@@ -19,4 +19,10 @@ data class EventRow(
     val birthdayMemberName: String,
     val status: BirthdayEventStatus,
     val wishType: WishType?,
+    /**
+     * Warning-бейдж для админа (PLAN.md §5 M5, §3 п.3): у не-COMPLETED события НЕТ treasurer'а —
+     * кроном FUNDRAISING не запустится, пока treasurer не назначен (§4.4). Рендерится только
+     * админу в списке событий.
+     */
+    val treasurerMissing: Boolean,
 )

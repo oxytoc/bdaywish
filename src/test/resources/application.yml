@@ -106,6 +106,8 @@ app:
     invite-per-minute: 10
     # /wish/{token} (вишлист-форма, M3): GET и POST в минуту на IP (перебор magic-токенов — через GET).
     wish-per-minute: 10
+    # /pay/{token} (взнос без логина, M5): GET и POST в минуту на IP (перебор payment-токенов — через GET).
+    pay-per-minute: 10
     # POST /resend-verification (M4): повторная отправка письма верификации в минуту на IP.
     resend-verification-per-minute: 3
     # Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса (KDoc

@@ -35,7 +35,7 @@
                         <th>Именинник</th>
                         <th>Статус</th>
                         <th>Вишлист</th>
-                        <th th:if="${isAdmin}">Действия</th>
+                        <th>Действия</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -50,23 +50,34 @@
                                 <span th:case="'FUNDRAISING'" class="badge badge-warning badge-sm">Сбор средств</span>
                                 <span th:case="'COMPLETED'" class="badge badge-sm">Завершено</span>
                             </span>
+                            <!-- M5 (§5, §3 п.3): warning-бейдж админу «нет treasurer'а» — кроном
+                                 FUNDRAISING не запустится, пока treasurer не назначен (§4.4). -->
+                            <span th:if="${isAdmin and e.treasurerMissing}"
+                                  class="badge badge-warning badge-sm ms-1"
+                                  title="Назначьте treasurer'а на странице события — сбор не стартует автоматически">
+                                Нет treasurer'а
+                            </span>
                         </td>
                         <td th:text="${e.wishType == null ? '—'
                                 : (e.wishType.name() == 'GIFT' ? 'Подарок'
                                 : (e.wishType.name() == 'MONEY' ? 'Деньги' : 'Нет ответа'))}">—</td>
-                        <td th:if="${isAdmin}" class="flex gap-2">
+                        <td class="flex gap-2 items-center">
                             <!-- Ручной UPCOMING→WISH_REQUESTED (M3, admin-override до крона M4):
                                  ссылка на /wish/{token} НЕ показывается — доставка имениннику
                                  через уведомления (Email/VK) в M4. -->
-                            <form th:if="${e.status == T(com.birthday.app.birthday.model.BirthdayEventStatus).UPCOMING}"
+                            <form th:if="${isAdmin and e.status == T(com.birthday.app.birthday.model.BirthdayEventStatus).UPCOMING}"
                                   th:action="@{/workspaces/{id}/events/{eid}/request-wish(id=${workspaceId}, eid=${e.id})}"
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-ghost btn-xs">Запросить вишлист</button>
                             </form>
+                            <!-- Детальная страница (M5): настройки сбора (ADMIN), таблица сбора
+                                 (treasurer/ADMIN), реквизиты. Доступ/anti-spoiler — в сервисе. -->
+                            <a th:href="@{/workspaces/{id}/events/{eid}(id=${workspaceId}, eid=${e.id})}"
+                               class="btn btn-ghost btn-xs">Открыть</a>
                         </td>
                     </tr>
                     <tr th:if="${events.isEmpty()}">
-                        <td th:colspan="${isAdmin} ? 5 : 4" class="text-center opacity-70">
+                        <td th:colspan="5" class="text-center opacity-70">
                             Событий пока нет — создайте событие на год.
                         </td>
                     </tr>

@@ -37,6 +37,7 @@ class RateLimitConfig {
             RateLimitFilter.RESEND_VERIFICATION_PATH, // /resend-verification — повтор верификации (M4)
             "${RateLimitFilter.INVITE_PATH}/*", // /invite/{token} — GET и POST (claim-flow, M2)
             "${RateLimitFilter.WISH_PATH}/*", // /wish/{token} — GET и POST (вишлист-форма, M3)
+            "${RateLimitFilter.PAY_PATH}/*", // /pay/{token} — GET и POST (взнос без логина, M5)
         )
         // До цепочки Spring Security (Boot регистрирует её с DEFAULT_FILTER_ORDER = -100):
         // лимит должен срабатывать раньше аутентификации/CSRF/БД.

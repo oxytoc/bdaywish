@@ -50,4 +50,34 @@ class NotificationDispatcher(
             channel = chooseChannel(birthdayMember),
             remindNo = remindNo,
         )
+
+    /**
+     * Первичное уведомление о старте сбора [NotificationType.FUNDRAISING_START] плательщику
+     * события [event] (§6 сценарий 3, M5): сумма, эффективные реквизиты treasurer'а и
+     * персональная ссылка `/pay/{payment_token}` (контент реконструируется
+     * [NotificationContentBuilder] по взносу плательщика). `remindNo=0` — первичное.
+     * Идемпотентно по `(event, member, FUNDRAISING_START, remindNo)`.
+     */
+    fun enqueueFundraisingStart(event: BirthdayEvent, payer: WorkspaceMember, remindNo: Int = 0): NotificationLog? =
+        outbox.enqueue(
+            eventId = event.id!!,
+            memberId = payer.id!!,
+            type = NotificationType.FUNDRAISING_START,
+            channel = chooseChannel(payer),
+            remindNo = remindNo,
+        )
+
+    /**
+     * Напоминание о неоплаченном взносе [NotificationType.PAYMENT_REMINDER] плательщику события
+     * [event] (§5 M5, M5): «вы ещё не отметили перевод» + реквизиты + `/pay`-ссылка.
+     * `remindNo` инкрементируется кроном (1 + число существующих PAYMENT_REMINDER пары).
+     */
+    fun enqueuePaymentReminder(event: BirthdayEvent, payer: WorkspaceMember, remindNo: Int): NotificationLog? =
+        outbox.enqueue(
+            eventId = event.id!!,
+            memberId = payer.id!!,
+            type = NotificationType.PAYMENT_REMINDER,
+            channel = chooseChannel(payer),
+            remindNo = remindNo,
+        )
 }
