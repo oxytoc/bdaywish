@@ -153,6 +153,33 @@ class PayPageTest {
     }
 
     // ------------------------------------------------------------------
+    // Регрессия дубля контента (баг M5): хвостовое определение th:fragment="content"
+    // после </html> рендерилось ДОПОЛНИТЕЛЬНО к инстансу из хоста th:replace — два
+    // id="pay-content" (невалидный HTML, дубль h1); HTMX заменял только первую копию.
+    // Фрагмент-див жив ВНУТРЬ <main> — на странице он РОВНО один.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `GET валидный токен — id=pay-content и h1 РОВНО ОДИН раз в HTML (регрессия дубля фрагмента)`() {
+        val setup = setupCollection()
+        val html = mockMvc.perform(get("/pay/${setup.contribution.paymentToken}"))
+            .andExpect(status().isOk())
+            .andReturn().response.contentAsString
+
+        org.assertj.core.api.Assertions.assertThat(countOccurrences(html, "id=\"pay-content\"")).isEqualTo(1)
+        org.assertj.core.api.Assertions.assertThat(countOccurrences(html, "<h1")).isEqualTo(1)
+    }
+
+    @Test
+    fun `GET невалидный токен — id=pay-content РОВНО ОДИН раз (ошибка токена, регрессия дубля)`() {
+        val html = mockMvc.perform(get("/pay/invalid-token-xyz"))
+            .andExpect(status().isOk())
+            .andReturn().response.contentAsString
+
+        org.assertj.core.api.Assertions.assertThat(countOccurrences(html, "id=\"pay-content\"")).isEqualTo(1)
+    }
+
+    // ------------------------------------------------------------------
     // POST «Я перевёл»: PENDING → SENT, идемпотентность, CONFIRMED
     // ------------------------------------------------------------------
 
@@ -289,6 +316,9 @@ class PayPageTest {
 
     private fun contributionFor(eventId: Long, payerId: Long): Contribution =
         contributionRepository.findByEventIdAndPayerMemberId(eventId, payerId)!!
+
+    /** Число вхождений литеральной подстроки в HTML (для проверок «РОВНО один раз»). */
+    private fun countOccurrences(html: String, needle: String): Int = html.split(needle).size - 1
 
     companion object {
         @Container

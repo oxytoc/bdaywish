@@ -188,6 +188,49 @@ class WishFormTest {
     }
 
     // ------------------------------------------------------------------
+    // Регрессия дубля контента (баг M3/M5): хвостовое определение th:fragment="content"
+    // после </html> рендерилось ДОПОЛНИТЕЛЬНО к инстансу из хоста th:replace — два
+    // id="wish-content" (невалидный HTML, дубль h1); HTMX заменял только первую копию.
+    // Фрагмент-див жив ВНУТРЬ <main> — на странице он РОВНО один.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `GET валидный токен - id=wish-content и h1 РОВНО ОДИН раз в HTML (регрессия дубля фрагмента)`() {
+        val ws = newWorkspaceRaw()
+        val bday = newMemberRaw(ws.id!!, "Именинник")
+        val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.WISH_REQUESTED)
+
+        val html = mockMvc.perform(get("/wish/${event.magicToken}"))
+            .andExpect(status().isOk())
+            .andReturn().response.contentAsString
+
+        assertThat(countOccurrences(html, "id=\"wish-content\"")).isEqualTo(1)
+        assertThat(countOccurrences(html, "<h1")).isEqualTo(1)
+    }
+
+    @Test
+    fun `GET невалидный токен - id=wish-content РОВНО ОДИН раз (ошибка токена, регрессия дубля)`() {
+        val html = mockMvc.perform(get("/wish/tok-никогда-не-существовал"))
+            .andExpect(status().isOk())
+            .andReturn().response.contentAsString
+
+        assertThat(countOccurrences(html, "id=\"wish-content\"")).isEqualTo(1)
+    }
+
+    @Test
+    fun `GET закрытый статус - id=wish-content РОВНО ОДИН раз (closed-состояние, регрессия дубля)`() {
+        val ws = newWorkspaceRaw()
+        val bday = newMemberRaw(ws.id!!, "Именинник")
+        val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.FUNDRAISING)
+
+        val html = mockMvc.perform(get("/wish/${event.magicToken}"))
+            .andExpect(status().isOk())
+            .andReturn().response.contentAsString
+
+        assertThat(countOccurrences(html, "id=\"wish-content\"")).isEqualTo(1)
+    }
+
+    // ------------------------------------------------------------------
     // POST: сохранение вишлиста (HTMX-фрагмент), валидация, статусы
     // ------------------------------------------------------------------
 
@@ -437,6 +480,9 @@ class WishFormTest {
         managed.treasurerMemberId = treasurerMemberId
         birthdayEventRepository.saveAndFlush(managed)
     }
+
+    /** Число вхождений литеральной подстроки в HTML (для проверок «РОВНО один раз»). */
+    private fun countOccurrences(html: String, needle: String): Int = html.split(needle).size - 1
 
     companion object {
 

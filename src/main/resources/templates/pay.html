@@ -11,77 +11,78 @@
          данных и настроек workspace). HTMX: POST отвечает фрагментом `pay :: content`,
          который заменяет #pay-content (hx-swap outerHTML). Реквизиты treasurer'а отображаются
          плательщику намеренно (это реквизиты СБОРА, не ПДн treasurer'а: телефон СБП / маска карты). -->
-    <div th:replace="~{pay :: content}"></div>
+    <!-- Определение фрагмента content (th:fragment — лишь маркер): див рендерится ОДИН раз как
+         часть страницы (GET) и извлекается из того же места как HTMX-ответ (POST «Я перевёл»).
+         Держать ВНУТРЬ <main>: хвостовое определение после </html> дало бы дубль id при
+         рендере страницы (регрессия M5). -->
+    <div th:fragment="content" id="pay-content" class="card bg-base-100 shadow-xl">
+        <div class="card-body space-y-4">
+
+            <!-- Ошибка: ссылка недействительна (токен не найден — единое сообщение, §7) -->
+            <div th:if="${error != null}" class="alert alert-error" role="alert">
+                <span th:text="${error}">Ссылка недействительна</span>
+            </div>
+
+            <div th:if="${data != null}">
+                <h1 class="card-title text-xl">
+                    Взнос на день рождения <span th:text="${data.birthdayMemberName}">именинника</span>
+                </h1>
+                <p class="text-sm opacity-70" th:text="${data.eventDate}">2026-05-15</p>
+
+                <!-- Статус-сообщения после POST «Я перевёл» (идемпотентность, §13.10) -->
+                <div th:if="${success != null}" class="alert alert-success mt-2" role="alert">
+                    <span>Перевод отмечен. Ожидайте подтверждения treasurer'а.</span>
+                </div>
+                <div th:if="${alreadySent != null and success == null}" class="alert alert-info mt-2" role="alert">
+                    <span>Вы уже отметили перевод ранее.</span>
+                </div>
+                <div th:if="${alreadyConfirmed != null and success == null and alreadySent == null}"
+                     class="alert alert-success mt-2" role="alert">
+                    <span>Взнос уже подтверждён treasurer'ом.</span>
+                </div>
+
+                <p class="mt-2 text-lg">Сумма: <b th:text="${data.amount}">500</b> ₽</p>
+
+                <!-- Эффективные реквизиты: override сбора (custom_payment_details), иначе реквизиты
+                     команды (PaymentDetailsResolver). -->
+                <div class="mt-2">
+                    <p class="text-sm opacity-70">Реквизиты:</p>
+                    <p>
+                        <span th:switch="${data.method.name()}">
+                            <span th:case="'PHONE_SBP'">СБП</span>
+                            <span th:case="'CARD'">Карта</span>
+                        </span>
+                        <span th:if="${data.account != null}" th:text="' ' + ${data.account}"> account</span>
+                        <span th:if="${data.bank != null}" th:text="' (' + ${data.bank} + ')'"> (банк)</span>
+                    </p>
+                </div>
+
+                <!-- Статус ЭТОГО взноса (только свой — anti-spoiler §5 M5) -->
+                <p class="mt-2">
+                    <span th:switch="${data.status.name()}">
+                        <span th:case="'PENDING'" class="badge badge-warning">Ожидает перевода</span>
+                        <span th:case="'SENT'" class="badge badge-info">Перевод отмечен — ожидает подтверждения</span>
+                        <span th:case="'CONFIRMED'" class="badge badge-success">Подтверждено</span>
+                    </span>
+                </p>
+
+                <!-- Кнопка публичного сабмита перевода — только для PENDING (одноразовость токена,
+                     §13.10): после SENT/CONFIRMED форма отсутствует. HTMX-сабмит на тот же путь;
+                     CSRF — скрипт layout/base :: scripts (заголовок X-XSRF-TOKEN = маскированное
+                     значение из meta[name="_csrf"], правило 3 AGENTS.md). -->
+                <form th:if="${data.canMarkSent}"
+                      th:hx-post="@{/pay/{token}(token=${token})}"
+                      hx-target="#pay-content"
+                      hx-swap="outerHTML"
+                      class="mt-4">
+                    <button type="submit" class="btn btn-primary w-full">Я перевёл</button>
+                </form>
+            </div>
+
+        </div>
+    </div>
 </main>
 
 <th:block th:replace="~{layout/base :: scripts}"></th:block>
 </body>
 </html>
-
-<!-- Фрагмент контента: рендерится и как часть страницы (GET), и как HTMX-ответ (POST «Я перевёл»). -->
-<div th:fragment="content" id="pay-content" class="card bg-base-100 shadow-xl">
-    <div class="card-body space-y-4">
-
-        <!-- Ошибка: ссылка недействительна (токен не найден — единое сообщение, §7) -->
-        <div th:if="${error != null}" class="alert alert-error" role="alert">
-            <span th:text="${error}">Ссылка недействительна</span>
-        </div>
-
-        <div th:if="${data != null}">
-            <h1 class="card-title text-xl">
-                Взнос на день рождения <span th:text="${data.birthdayMemberName}">именинника</span>
-            </h1>
-            <p class="text-sm opacity-70" th:text="${data.eventDate}">2026-05-15</p>
-
-            <!-- Статус-сообщения после POST «Я перевёл» (идемпотентность, §13.10) -->
-            <div th:if="${success != null}" class="alert alert-success mt-2" role="alert">
-                <span>Перевод отмечен. Ожидайте подтверждения treasurer'а.</span>
-            </div>
-            <div th:if="${alreadySent != null and success == null}" class="alert alert-info mt-2" role="alert">
-                <span>Вы уже отметили перевод ранее.</span>
-            </div>
-            <div th:if="${alreadyConfirmed != null and success == null and alreadySent == null}"
-                 class="alert alert-success mt-2" role="alert">
-                <span>Взнос уже подтверждён treasurer'ом.</span>
-            </div>
-
-            <p class="mt-2 text-lg">Сумма: <b th:text="${data.amount}">500</b> ₽</p>
-
-            <!-- Эффективные реквизиты: override сбора (custom_payment_details), иначе реквизиты
-                 команды (PaymentDetailsResolver). -->
-            <div class="mt-2">
-                <p class="text-sm opacity-70">Реквизиты:</p>
-                <p>
-                    <span th:switch="${data.method.name()}">
-                        <span th:case="'PHONE_SBP'">СБП</span>
-                        <span th:case="'CARD'">Карта</span>
-                    </span>
-                    <span th:if="${data.account != null}" th:text="' ' + ${data.account}"> account</span>
-                    <span th:if="${data.bank != null}" th:text="' (' + ${data.bank} + ')'"> (банк)</span>
-                </p>
-            </div>
-
-            <!-- Статус ЭТОГО взноса (только свой — anti-spoiler §5 M5) -->
-            <p class="mt-2">
-                <span th:switch="${data.status.name()}">
-                    <span th:case="'PENDING'" class="badge badge-warning">Ожидает перевода</span>
-                    <span th:case="'SENT'" class="badge badge-info">Перевод отмечен — ожидает подтверждения</span>
-                    <span th:case="'CONFIRMED'" class="badge badge-success">Подтверждено</span>
-                </span>
-            </p>
-
-            <!-- Кнопка публичного сабмита перевода — только для PENDING (одноразовость токена,
-                 §13.10): после SENT/CONFIRMED форма отсутствует. HTMX-сабмит на тот же путь;
-                 CSRF — скрипт layout/base :: scripts (заголовок X-XSRF-TOKEN = маскированное
-                 значение из meta[name="_csrf"], правило 3 AGENTS.md). -->
-            <form th:if="${data.canMarkSent}"
-                  th:hx-post="@{/pay/{token}(token=${token})}"
-                  hx-target="#pay-content"
-                  hx-swap="outerHTML"
-                  class="mt-4">
-                <button type="submit" class="btn btn-primary w-full">Я перевёл</button>
-            </form>
-        </div>
-
-    </div>
-</div>

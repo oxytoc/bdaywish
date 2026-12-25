@@ -10,86 +10,87 @@
          и состояние формы (WishPageData структурно не содержит treasurer'а, взносов и
          настроек workspace). HTMX: POST отвечает фрагментом `wish :: content`, который
          заменяет #wish-content (hx-swap outerHTML). -->
-    <div th:replace="~{wish :: content}"></div>
+    <!-- Определение фрагмента content (th:fragment — лишь маркер): див рендерится ОДИН раз как
+         часть страницы (GET) и извлекается из того же места как HTMX-ответ (POST формы).
+         Держать ВНУТРЬ <main>: хвостовое определение после </html> дало бы дубль id при
+         рендере страницы (регрессия M3/M5). -->
+    <div th:fragment="content" id="wish-content" class="card bg-base-100 shadow-xl">
+        <div class="card-body space-y-4">
+
+            <!-- Успех: пожелание сохранено (HTMX-замена формы после валидного POST) -->
+            <div th:if="${success != null}" class="text-center space-y-2">
+                <h1 class="card-title text-xl justify-center">Пожелание сохранено</h1>
+                <p class="opacity-80">Спасибо! Пожелание сохранено.</p>
+            </div>
+
+            <!-- Ошибка: ссылка недействительна или устарела (токен не найден / истёк TTL) -->
+            <div th:if="${error != null and success == null}" class="space-y-3">
+                <div class="alert alert-error" role="alert">
+                    <span th:text="${error}">Ссылка недействительна или устарела</span>
+                </div>
+            </div>
+
+            <!-- Приём закрыт: статус не WISH_REQUESTED/WISH_RECEIVED (сбор идёт / событие завершено /
+                 опрос ещё не начат) — решение M3: редактирование вишлиста только до FUNDRAISING -->
+            <div th:if="${closed != null and success == null and error == null}" class="space-y-3">
+                <div class="alert alert-warning" role="alert">
+                    <span>Приём пожеланий закрыт</span>
+                </div>
+                <p class="text-sm opacity-70">Сбор уже идёт или событие завершено.</p>
+            </div>
+
+            <!-- Форма: radio GIFT/MONEY + текст пожелания.
+                 HTMX-сабмит: hx-post на тот же путь; CSRF — скрипт layout/base :: scripts
+                 (заголовок X-XSRF-TOKEN = маскированное значение из meta[name="_csrf"],
+                 правило 3 AGENTS.md). Ошибки валидации — перерисовка фрагмента с formError. -->
+            <div th:if="${form != null and success == null and error == null and closed == null}">
+                <h1 class="card-title text-xl">
+                    Пожелание для <span th:text="${birthdayMemberName}">именинника</span>
+                </h1>
+                <p class="text-sm opacity-70" th:text="${eventDate}">2026-05-15</p>
+
+                <div th:if="${formError != null}" class="alert alert-error mt-2" role="alert">
+                    <span th:text="${formError}">Ошибка</span>
+                </div>
+
+                <form th:object="${form}"
+                      th:action="@{/wish/{token}(token=${token})}"
+                      th:hx-post="@{/wish/{token}(token=${token})}"
+                      hx-target="#wish-content"
+                      hx-swap="outerHTML"
+                      class="space-y-4 mt-4">
+                    <div class="form-control">
+                        <span class="label-text mb-1">Что хотите?</span>
+                        <label class="label cursor-pointer justify-start gap-3">
+                            <input type="radio" th:field="*{wishType}" value="GIFT" class="radio radio-primary">
+                            <span class="label-text">Подарок</span>
+                        </label>
+                        <label class="label cursor-pointer justify-start gap-3">
+                            <input type="radio" th:field="*{wishType}" value="MONEY" class="radio radio-primary">
+                            <span class="label-text">Деньги</span>
+                        </label>
+                        <span th:if="${#fields.hasErrors('wishType')}" th:errors="*{wishType}"
+                              class="text-error text-sm mt-1"></span>
+                        <span class="label-text-alt mt-1">
+                            «Нет ответа» не выбирается — если не ответите, соберём деньгами.
+                        </span>
+                    </div>
+
+                    <label class="form-control w-full">
+                        <span class="label-text mb-1">Опишите подарок или укажите ссылку</span>
+                        <textarea th:field="*{wishText}" class="textarea textarea-bordered w-full" rows="4"
+                                  placeholder="Например: конкретная модель или ссылка на вишлист"></textarea>
+                        <span class="label-text-alt mt-1">Обязательно для «Подарок», опционально для «Деньги».</span>
+                    </label>
+
+                    <button type="submit" class="btn btn-primary w-full">Сохранить пожелание</button>
+                </form>
+            </div>
+
+        </div>
+    </div>
 </main>
 
 <th:block th:replace="~{layout/base :: scripts}"></th:block>
 </body>
 </html>
-
-<!-- Фрагмент контента: рендерится и как часть страницы (GET), и как HTMX-ответ (POST). -->
-<div th:fragment="content" id="wish-content" class="card bg-base-100 shadow-xl">
-    <div class="card-body space-y-4">
-
-        <!-- Успех: пожелание сохранено (HTMX-замена формы после валидного POST) -->
-        <div th:if="${success != null}" class="text-center space-y-2">
-            <h1 class="card-title text-xl justify-center">Пожелание сохранено</h1>
-            <p class="opacity-80">Спасибо! Пожелание сохранено.</p>
-        </div>
-
-        <!-- Ошибка: ссылка недействительна или устарела (токен не найден / истёк TTL) -->
-        <div th:if="${error != null and success == null}" class="space-y-3">
-            <div class="alert alert-error" role="alert">
-                <span th:text="${error}">Ссылка недействительна или устарела</span>
-            </div>
-        </div>
-
-        <!-- Приём закрыт: статус не WISH_REQUESTED/WISH_RECEIVED (сбор идёт / событие завершено /
-             опрос ещё не начат) — решение M3: редактирование вишлиста только до FUNDRAISING -->
-        <div th:if="${closed != null and success == null and error == null}" class="space-y-3">
-            <div class="alert alert-warning" role="alert">
-                <span>Приём пожеланий закрыт</span>
-            </div>
-            <p class="text-sm opacity-70">Сбор уже идёт или событие завершено.</p>
-        </div>
-
-        <!-- Форма: radio GIFT/MONEY + текст пожелания.
-             HTMX-сабмит: hx-post на тот же путь; CSRF — скрипт layout/base :: scripts
-             (заголовок X-XSRF-TOKEN = маскированное значение из meta[name="_csrf"],
-             правило 3 AGENTS.md). Ошибки валидации — перерисовка фрагмента с formError. -->
-        <div th:if="${form != null and success == null and error == null and closed == null}">
-            <h1 class="card-title text-xl">
-                Пожелание для <span th:text="${birthdayMemberName}">именинника</span>
-            </h1>
-            <p class="text-sm opacity-70" th:text="${eventDate}">2026-05-15</p>
-
-            <div th:if="${formError != null}" class="alert alert-error mt-2" role="alert">
-                <span th:text="${formError}">Ошибка</span>
-            </div>
-
-            <form th:object="${form}"
-                  th:action="@{/wish/{token}(token=${token})}"
-                  th:hx-post="@{/wish/{token}(token=${token})}"
-                  hx-target="#wish-content"
-                  hx-swap="outerHTML"
-                  class="space-y-4 mt-4">
-                <div class="form-control">
-                    <span class="label-text mb-1">Что хотите?</span>
-                    <label class="label cursor-pointer justify-start gap-3">
-                        <input type="radio" th:field="*{wishType}" value="GIFT" class="radio radio-primary">
-                        <span class="label-text">Подарок</span>
-                    </label>
-                    <label class="label cursor-pointer justify-start gap-3">
-                        <input type="radio" th:field="*{wishType}" value="MONEY" class="radio radio-primary">
-                        <span class="label-text">Деньги</span>
-                    </label>
-                    <span th:if="${#fields.hasErrors('wishType')}" th:errors="*{wishType}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt mt-1">
-                        «Нет ответа» не выбирается — если не ответите, соберём деньгами.
-                    </span>
-                </div>
-
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Опишите подарок или укажите ссылку</span>
-                    <textarea th:field="*{wishText}" class="textarea textarea-bordered w-full" rows="4"
-                              placeholder="Например: конкретная модель или ссылка на вишлист"></textarea>
-                    <span class="label-text-alt mt-1">Обязательно для «Подарок», опционально для «Деньги».</span>
-                </label>
-
-                <button type="submit" class="btn btn-primary w-full">Сохранить пожелание</button>
-            </form>
-        </div>
-
-    </div>
-</div>
