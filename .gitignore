@@ -3,6 +3,9 @@
 build/
 !gradle/wrapper/gradle-wrapper.jar
 
+# Локально установленный JDK 21 (scripts/jdk.sh, make setup) — не коммитить
+.tools/
+
 # CodeGraph (локальный индекс тулинга)
 .codegraph/
 

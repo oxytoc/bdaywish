@@ -1,0 +1,39 @@
+# ============================================================
+# PostgreSQL для запуска приложения НА ХОСТ-МАШИНЕ
+# (make run-dev / scripts/run.sh dev / make dev-db-up).
+#
+# Основной docker-compose.yml намеренно НЕ пробрасывает порт БД наружу
+# (приложение ходит в неё только по внутренней сети Docker). Для запуска
+# без Docker (java -jar / bootRun) нужен postgres с портом на хост.
+#
+# Запуск/остановка автоматически делает scripts/run.sh dev, вручную:
+#   docker compose -p birthday-dev-db -f docker/docker-compose.dev-db.yml up -d
+#   docker compose -p birthday-dev-db -f docker/docker-compose.dev-db.yml down
+#
+# Данные — в отдельном томе postgres_dev_data (не конфликтует с томом
+# postgres_data основного стека). Сброс данных: тот же down, но с -v.
+#
+# Переменные (POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD) берутся
+# из .env или окружения — те же значения, что и у основного стека.
+# ============================================================
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-birthday}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      # Порт на хост — чтобы приложение (java -jar на хосте) достучалось до БД.
+      # Переопределяется, если 5432 занят: POSTGRES_HOST_PORT=5433
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-birthday}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_dev_data:

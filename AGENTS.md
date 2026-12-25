@@ -21,7 +21,7 @@
 
 ## Технологический стек
 
-- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.3
+- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.3 · Gradle 9.9.4 (wrapper)
 - PostgreSQL 17 · Flyway (SQL-миграции в `src/main/resources/db/migration/`)
 - Spring Security: **серверные сессии + CSRF** (без JWT, без CORS)
 - Thymeleaf · HTMX · Tailwind CSS + DaisyUI (через CDN)
@@ -31,17 +31,28 @@
 ## Команды
 
 ```bash
+make help                        # все цели Makefile (сборка, запуск, Docker, CI/CD)
+make setup                       # подготовка системы: JDK 21 (авто-скачает, если нет) + проверка Docker
+make build-dev / build-prod      # сборка bootJar без тестов / полная с тестами
+make run-dev                     # dev: jar на хосте + контейнер PostgreSQL (scripts/run.sh dev)
+make run-prod                    # prod: полный стек в Docker (Caddy + app + PostgreSQL)
 ./gradlew compileKotlin          # компиляция (БД не нужна)
-./gradlew bootRun                # запуск (нужен PostgreSQL)
+./gradlew bootRun                # хот-релоад / live-разработка (БД: make dev-db-up)
 ./gradlew test                   # тесты (нужен Docker-демон; см. заметку ниже)
-docker compose up --build        # полный стек (Caddy + app + Postgres)
-docker compose up -d postgres    # только БД для локального bootRun
+make dev-db-up                   # только БД с портом на хост (:5432) — для bootRun/java -jar
 ./scripts/generate-dev-certs.sh  # регенерация dev TLS-сертификатов для localhost
 ```
 
-> ⚠️ Голый `./gradlew` на JDK 26 (Homebrew) падает: Gradle 8.14 не парсит JavaVersion 26.
-> Gradle-демон должен использовать JDK 21 (проект авто-ставит Temurin 21 через foojay
-> в `~/.gradle/jdks/...`) — запускай с `JAVA_HOME=<путь к JDK21>`.
+> ✅ **Единая точка запуска** — `scripts/run.sh <dev|prod> [--host]`: `dev` — jar на хосте
+> + контейнер dev-БД; `prod` — полный стек в Docker (`up -d --build --wait`, хостовый JDK не
+> нужен); `prod --host` — jar на хосте с внешним БД. Хот-релоад только через `./gradlew bootRun`.
+> JDK 21 (Temurin LTS) ставится автоматически в `.tools/jdk21` при отсутствии (`scripts/jdk.sh`).
+
+> ✅ Версии зафиксированы в репозитории: Gradle 9.9.4 (`gradle/wrapper/`), JDK 21
+> (toolchain в `build.gradle.kts` + Gradle-демон в `gradle/gradle-daemon-jvm.properties`).
+> Голый `./gradlew` работает с любой системной Java 17–27 (включая 25/26): демон сам
+> стартует на JDK 21, а foojay при отсутствии авто-скачает Temurin 21 в `~/.gradle/jdks/...`
+> (`org.gradle.java.installations.auto-download=true`). JAVA_HOME-костыли больше не нужны.
 >
 > Тесты (Testcontainers) на **Colima (macOS)** требуют два env-переменных:
 > ```bash

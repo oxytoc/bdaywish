@@ -8,7 +8,7 @@
 
 ## Стек
 
-- Kotlin 2.2.0 · Java 21 · Spring Boot 3.5.3
+- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.3 · Gradle 9.9.4 (wrapper)
 - PostgreSQL 17 · Flyway
 - Spring Security (сессии + CSRF) · Thymeleaf · HTMX · Tailwind/DaisyUI
 - Docker Compose: Caddy (HTTPS) + app + PostgreSQL
@@ -17,7 +17,7 @@
 
 ```
 birthday-app/
-├── build.gradle.kts / settings.gradle.kts   # сборка (Gradle 8.14 wrapper)
+├── build.gradle.kts / settings.gradle.kts   # сборка (Gradle 9.9.4 wrapper)
 ├── docker-compose.yml                        # Caddy + app + PostgreSQL
 ├── docker/
 │   ├── Caddyfile                             # reverse_proxy + авто-TLS
@@ -36,27 +36,34 @@ birthday-app/
 
 ## Быстрый старт (локально)
 
-Требования: Docker + Docker Compose. Java 21 подтянется автоматически (toolchain + foojay),
-если запускать без Docker.
+Требования: Docker + Docker Compose. JDK 21 и Gradle 9.9.4 зафиксированы в репозитории
+(wrapper + toolchain + `gradle/gradle-daemon-jvm.properties`); JDK 21 при отсутствии
+скачается автоматически (foojay) — `./gradlew`/`make` работают с любой системной Java 17–27.
+На машине вообще без Java: `make setup` — сам установит JDK 21 (Adoptium Temurin в `.tools/jdk21`).
 
 ### Вариант A — всё в Docker (рекомендуется)
 ```bash
 docker compose up --build
+# или одной командой: make run-prod (= scripts/run.sh prod — сборка, up -d --build --wait, health-check)
 ```
 - Приложение будет доступно через Caddy на `https://localhost` (локальный CA) или `http://localhost`.
 - PostgreSQL наружу не проброшен (только внутренняя сеть).
 
-### Вариант B — только сборка/запуск без Docker
+### Вариант B — сборка/запуск на хост-машине (приложение без Docker)
 ```bash
-./gradlew bootRun
+make run-dev    # всё сразу: dev-БД (порт на хост), сборка bootJar, запуск с dev-настройками
 ```
-Нужен поднятый PostgreSQL (или поднимите только его):
+Вручную:
 ```bash
-docker compose up -d postgres
+make dev-db-up        # только PostgreSQL (docker/docker-compose.dev-db.yml, порт :5432)
+./gradlew bootRun     # запуск приложения
 ```
-> По **HTTP** Secure-куки не устанавливаются — для локального `bootRun` задайте
-> `SESSION_COOKIE_SECURE=false` (в Docker за Caddy/HTTPS остаётся `true`).
-> Переменные окружения — см. `.env` пример ниже.
+> Основной `docker-compose.yml` намеренно НЕ пробрасывает порт БД на хост (внутренняя
+> сеть) — для хостового запуска используйте `docker/docker-compose.dev-db.yml`
+> (`make dev-db-up`); `make run-dev`/`scripts/run.sh` мапят креды `.env` в `DATABASE_*`
+> автоматически. По **HTTP** Secure-куки не устанавливаются — для локального запуска
+> задайте `SESSION_COOKIE_SECURE=false` (`make run-dev` делает это сам; в Docker за
+> Caddy/HTTPS остаётся `true`). Переменные окружения — см. `.env` пример ниже.
 
 ## Переменные окружения (.env)
 
@@ -107,8 +114,10 @@ curl http://localhost:8080/actuator/health
   export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
   ```
 
-> ⚠️ Голый `./gradlew` на JDK 26 (Homebrew) падает: Gradle 8.14 не парсит JavaVersion 26.
-> в `~/.gradle/jdks/...`) — запускайте с `JAVA_HOME=<путь к JDK21>`.
+> ✅ Версии зафиксированы в репозитории: Gradle 9.9.4 (wrapper), JDK 21 (toolchain +
+> Gradle-демон через `gradle/gradle-daemon-jvm.properties`). Голый `./gradlew` работает
+> с любой системной Java 17–27 (включая 25/26): демон сам стартует на JDK 21, а foojay
+> при отсутствии авто-скачает Temurin 21 в `~/.gradle/jdks/...`.
 
 ## Дальше
 
