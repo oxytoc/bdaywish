@@ -348,6 +348,7 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 - [ ] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи.
 
 ### M5 — Сборы (contributions)
+- [ ] Хук в кроновский переход FUNDRAISING (M4): создание взносов + первичное уведомление о сборе (§6 сценарий 3: сумма, реквизиты treasurer'а, ссылка `/pay/{payment_token}`, remind_no=0).
 - [ ] `payment/`: создание взносов для всех членов команды, кроме именинника, на `default_amount` (или кастом события); генерация `payment_token` на взнос.
 - [ ] Поведение при `treasurer_member_id = null` — понятная ошибка админу.
 - [ ] Публичный `/pay/{payment_token}` (БЕЗ логина): реквизиты treasurer'а + кнопка «Я перевёл» → PENDING → SENT (+ `sent_at`); **rate-limit**.
@@ -461,7 +462,8 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 - **Оконная логика вместо равенства** (иначе при падении/деплое в «тот день» переход не состоится):
   - `days_until <= ask_wish_days_before` и статус UPCOMING → WISH_REQUESTED + отправить вишлист;
   - `days_until <= start_fundraising_days_before` и статус WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING
-    (если ещё WISH_REQUESTED — поставить `wish_type = MONEY`) + создать contributions + разослать.
+    (если ещё WISH_REQUESTED — поставить `wish_type = MONEY`). Contributions и первичное уведомление о сборе
+    добавляются в M5 (зависимость: `payment_token` генерируется при создании взноса, §13.10).
 - **Идемпотентность:** `notification_logs` по `(event_id, member_id, type, remind_no)`; event один на `(member, year)`.
 - **Несколько инстансов:** ShedLock / advisory lock или явный single-instance (см. M6).
 
