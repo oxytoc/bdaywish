@@ -157,7 +157,7 @@ com.birthday.app
 | **invite_sent_at** | timestamptz null | когда отправлен инвайт |
 | vk_user_id | bigint null | канал VK (заполняется при «Подключить VK») |
 | vk_messages_allowed | boolean default false | разрешил ли сообщения от сообщества |
-| notify_channels | text[] default '{}' | выбор каналов (EMAIL/VK), валидировать по наличию контактов |
+| notify_channels | text[] default '{}' | выбор каналов (EMAIL/VK), валидировать по наличию контактов; **резерв M4** — на диспетчеризацию НЕ влияет (авто-правило `vk_user_id`+`vk_messages_allowed`), см. примечание M4 |
 | created_at | timestamptz default now() | |
 
 Индексы: `(workspace_id)`, частичный `(workspace_id, user_id) where user_id not null`, `unique(invite_token)`,
@@ -335,17 +335,68 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   иначе новые эндпоинты молча станут публичными (KDoc в SecurityConfig).
 
 ### M4 — Уведомления (Email + VK) + крон
-- [ ] `notification/`: `NotificationDispatcher` + `EmailChannel`, `VkChannel` (интерфейс `NotificationChannel`). **Вебхук не реализуем.**
-- [ ] `notification_logs` как **outbox**: PENDING в той же транзакции → sender с ретраями/backoff. Идемпотентность по `(event_id, member_id, type, remind_no)`.
-- [ ] `config/SchedulerConfig` + `@EnableScheduling`: **ежечасный** запуск (`0 0 * * * *`); обрабатывает только те команды, у которых сейчас наступило утро (напр. 10:00) по их локальному `timezone` (см. §10).
-- [ ] **Оконная логика** переходов статусов (см. §10): UPCOMING→WISH_REQUESTED, →FUNDRAISING (с MONEY при отсутствии ответа).
-- [ ] VK: `messages.send` в единое сообщество, проверка `vk_messages_allowed`, fallback на Email (§8).
-- [ ] Верификация email: resend-flow (повторная отправка) и/или подтверждение по **POST** вместо GET-потребления токена — префетчеры писем могут «съесть» токен, открыв GET-ссылку.
-- [ ] Полный e2e register→verify с реальным sender'ом.
-- [ ] Замена `LoggingEmailSender` (и `NoOpEmailSender`) реальным SMTP-sender'ом (§9).
-      **Под prod-профилем не логировать полные токены инвайтов/верификации/сброса**
-      (паттерн `LoggingEmailSender` — только для `!prod`).
-- [ ] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи.
+- [x] `notification/`: `NotificationDispatcher` + `EmailChannel`, `VkChannel` (интерфейс `NotificationChannel`). **Вебхук не реализуем.**
+- [x] `notification_logs` как **outbox**: PENDING в той же транзакции → sender с ретраями/backoff. Идемпотентность по `(event_id, member_id, type, remind_no)`.
+- [x] `config/SchedulerConfig` + `@EnableScheduling`: **ежечасный** запуск (`0 0 * * * *`); обрабатывает только те команды, у которых сейчас наступило утро (напр. 10:00) по их локальному `timezone` (см. §10).
+- [x] **Оконная логика** переходов статусов (см. §10): UPCOMING→WISH_REQUESTED, →FUNDRAISING (с MONEY при отсутствии ответа).
+- [x] VK: `messages.send` в единое сообщество, проверка `vk_messages_allowed`, fallback на Email (§8).
+- [x] Верификация email: **resend-flow** — кнопка «Отправить письмо повторно» на дашборде (для залогиненного, свой email); новый EMAIL_VERIFY-токен гасит старый; rate-limit (`app.rate-limit.resend-verification-per-minute`); **общий ответ** (без раскрытия статуса/существования email). POST-подтверждение вместо GET-потребления токена — НЕ делали (resend достаточен; prefetch-риск смягчён TTL + одноразовостью + гашением старого токена при resend).
+- [x] Полный e2e register→verify — **с in-memory тест-двойником `EmailSender`** (`@TestConfiguration` `@Primary`, захватывает ссылку; БЕЗ `@MockitoBean`). *Live-e2e с реальным SMTP — **отложено до появления кредшелов** (нет тестового SMTP-сервера); транспорт SMTP покрыт юнит-тестом с моком `JavaMailSender`.*
+- [x] Замена `LoggingEmailSender` реальным SMTP-sender'ом: `SmtpEmailSender` (auth-письма) + `SmtpNotificationDelivery` (уведомления), включение через `app.email.provider=smtp`; `LoggingEmailSender`/`NoOpEmailSender` — dev/prod-дефолт (`provider=stub`), бины взаимно исключаются (`@ConditionalOnProperty`).
+      **Под prod-профилем не логировать полные токены** инвайтов/верификации/сброса (`LoggingEmailSender`/`StubNotificationDelivery` — только `!prod`; под prod ссылка/токен не логируются).
+- [x] Тесты: диспетчер, окно/идемпотентность крона с учётом TZ, выбор канала, fallback, ретраи (+ backoff-последовательность, терминальный ERROR, VK→Email fallback, resend-flow, e2e register→verify, RealVkApi URL/параметры, SmtpEmailSender формирование письма).
+
+> **Примечания реализации M4:**
+> - **VK→Email fallback (§8) через ПЕРЕЗАПИСЬ записи:** unique-ключ `(event_id, member_id, type, remind_no)`
+>   не позволяет вторую запись, поэтому при исчерпании `max-attempts` на VK-канале sender **перезаписывает
+>   ТУ ЖЕ строку** (`NotificationLogRepository.fallbackToEmail`): channel→EMAIL, status→PENDING, attempts→0,
+>   `next_retry_at`=null (сразу готова), причина VK-неудачи — в `error_message` (аудит). Ключ сохранён.
+>   **Атомарно (ревью M4, MINOR-1):** единственный условный UPDATE (`status <> 'SENT'`), БЕЗ
+>   предшествующего терминального ERROR — crash между двумя раздельными вызовами оставил бы
+>   терминальный ERROR без fallback (нарушение §8).
+> - **`notify_channels` — резерв, НЕ участвует в диспетчеризации M4 (бонус ревью M4):** поле пишут
+>   админские UI'ы (M2, валидация по наличию контактов), но канал выбирается АВТО-правилом
+>   ([NotificationDispatcher.chooseChannel]: `vkUserId != null && vkMessagesAllowed` → VK, иначе
+>   Email) — `notify_channels` в выборе НЕ участвует. Учёт поля при диспетчеризации — отдельный
+>   milestone (см. KDoc `WorkspaceMember.notifyChannels`), чтобы не было ложных ожиданий от UI.
+> - **Реконструкция контента без payload:** в `notification_logs` НЕТ колонки текста/ссылки — контент
+>   восстанавливается при отправке по `type` (`NotificationContentBuilder`): WISH_REQUEST → текст с именем/датой
+>   именинника + ссылка `{app.notification.base-url}/wish/{event.magicToken}`. Экономит место, исключает
+>   рассинхрон outbox ↔ актуальное состояние события. FUNDRAISING_START/PAYMENT_REMINDER зарезервированы под M5.
+> - **Sender (`NotificationSender`):** `@Scheduled(fixedRate = app.notification.poll-seconds, default 60)`.
+>   Забирает PENDING или ERROR с `next_retry_at <= now` (терминальный ERROR `next_retry_at=null` — НЕ перечитывается).
+>   Перед доставкой — условный **claim** (`claimForProcessing`: атомарный `attempts++` + lock-окно `next_retry_at`),
+>   возвращает 0 если запись уже захвачена → защита от двойной отправки. Backoff: 1м/5м/15м/60м/240м.
+>   **Single-instance assumption** → при нескольких инстансах нужен distributed lock — **M6: ShedLock**.
+> - **Крон (`BirthdayCron` + `BirthdayWorkspaceProcessor`):** ежечасно (`0 0 * * * *`); для каждого workspace
+>   `localNow = ZonedDateTime.ofInstant(clock.instant(), ZoneId.of(workspace.timezone))`; если `hour >= app.scheduler.morning-hour`
+>   (10) и workspace ещё не обработан сегодня — обработка (в транзакции): (1) автосоздание события на ближайший год
+>   (этот год, если `event_date` не в прошлом, иначе следующий) через `EventService.createEventInternal` (системный
+>   актор, без admin-контекста); (2) оконные переходы `days_until <= ask_wish_days_before` UPCOMING→WISH_REQUESTED
+>   (+ enqueue WISH_REQUEST в той же транзакции), `days_until <= start_fundraising_days_before` WISH_REQUESTED/WISH_RECEIVED
+>   →FUNDRAISING (WISH_REQUESTED→wish_type=MONEY). Переходы за прогон взаимно исключены (`else if`) — событие не
+>   «перепрыгивает» из UPCOMING сразу в FUNDRAISING, минуя окно вишлиста. **M5-хук** (contributions + FUNDRAISING_START)
+>   оставлен комментарием в `BirthdayWorkspaceProcessor.applyTransitionForEvent`. Дедуп «утра» — in-memory
+>   `workspaceId→LocalDate` (single-instance, **M6: ShedLock**); идемпотентность при повторе/сбое — уникаты БД + гейт статусов.
+> - **Internal-варианты `EventService`** (крон — системный актор, без admin-пути): `createEventInternal`,
+>   `markWishRequestedInternal`, `startFundraisingInternal`; admin-пути (`createEvent`/`markWishRequested`) не сломаны
+>   (общее ядро + `requireAdmin` только в admin-обёртке). `computeEventDate` → `internal` (для крона).
+> - **Включение RealVkApi/SMTP:** `RealVkApi` — при непустом `vk.community-token` (кастомный `Condition`, т.к.
+>   `@ConditionalOnProperty` матчит и пустое значение, а SpEL `${...}` внутри `@ConditionalOnExpression` ненадёжен);
+>   `StubVkApi` — при пустом (взаимное исключение). `SmtpEmailSender`/`SmtpNotificationDelivery` — при
+>   `app.email.provider=smtp`; stub-реализации — при `stub`/отсутствии (`matchIfMissing`). Ровно один бин каждого
+>   типа в контексте при любом значении.
+> - **Native-queries для статусных выборок/mутаций outbox'а:** `channel`/`status` — нативные PG enum'ы
+>   (`notification_channel`/`notification_status`). JPQL enum-литералы с NAMED_ENUM генерируют некорректный каст
+>   (`::NotificationStatus` вместо `::notification_status`) → запросы на `notification_logs` по статусу — native SQL
+>   со строковыми литералами (PG сам приводит `'PENDING'`/`'SENT'`/… к типу колонки). Derived-методы (existsBy/findBy) — параметр-биндинг, корректны.
+> - **Тестовый shadow-config:** `src/test/resources/application.yml` (зеркало main) выставляет `app.scheduler.enabled=false`
+>   — триггеры `@Scheduled` (крон + sender) НЕ авто-запускаются в тестах (иначе фоновый cron мутировал бы данные,
+>   оставшиеся от предыдущих тестов, и ломал базовые). Бины создаются — тесты дёргают `run()`/`sendDue()` вручную
+>   с `MutableClock`. **При изменении main application.yml синхронизировать test-зеркало.**
+> - **Live-SMTP / live-VK e2e отложены** до появления кредшелов (нет тестового SMTP-сервера / токена сообщества);
+>   транспорт покрыт юнит-тестами (мок `JavaMailSender` для SmtpEmailSender/SmtpNotificationDelivery; чистые функции
+>   URL/параметры/разбор ответа для RealVkApi).
 
 ### M5 — Сборы (contributions)
 - [ ] Хук в кроновский переход FUNDRAISING (M4): создание взносов + первичное уведомление о сборе (§6 сценарий 3: сумма, реквизиты treasurer'а, ссылка `/pay/{payment_token}`, remind_no=0).

@@ -86,6 +86,26 @@ class UserService(
     fun isEmailVerified(email: String): Boolean =
         userRepository.findByEmail(email)?.emailVerified == true
 
+    /**
+     * Повторная отправка письма верификации email (M4, PLAN §5 M4): выдаёт НОВЫЙ токен
+     * EMAIL_VERIFY (предыдущие неиспользованные гасятся — старые ссылки невалидны, паттерн
+     * [PasswordResetService.requestReset]) и отправляет письмо со ссылкой.
+     *
+     * Для залогиненного пользователя (его же email — кнопка «Отправить письмо повторно» на дашборде).
+     * Возвращает, было ли письмо реально отправлено (`false` — email уже подтверждён или
+     * пользователь не найден); контроллер во всех случаях даёт **одинаковый общий ответ** (без
+     * раскрытия статуса верификации/существования email — PLAN §7, user enumeration).
+     */
+    @Transactional
+    fun resendVerification(userId: Long): Boolean {
+        val user = userRepository.findById(userId).orElse(null) ?: return false
+        if (user.emailVerified) return false
+        // Гасим предыдущие неиспользованные EMAIL_VERIFY-токены (старые ссылки — невалидны).
+        authTokenRepository.invalidateUnusedByUser(user.id!!, AuthTokenType.EMAIL_VERIFY, Instant.now())
+        issueEmailVerifyToken(user)
+        return true
+    }
+
     /** Выдаёт новый токен EMAIL_VERIFY: хэш в БД, открытый токен — только в письме. TTL 24ч. */
     private fun issueEmailVerifyToken(user: User) {
         val rawToken = AuthTokenCodec.newRawToken()

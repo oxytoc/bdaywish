@@ -25,6 +25,12 @@ data class RateLimitProperties(
     var forgotPasswordPerMinute: Int = 5,
 
     /**
+     * POST /resend-verification — повторных отправок письма верификации email в минуту на IP
+     * (M4, PLAN §5). Лимит ниже, чем у /register: письмо выдаёт новый токен, спам дороже.
+     */
+    var resendVerificationPerMinute: Int = 3,
+
+    /**
      * /invite/{token} — запросов в минуту на IP (claim-flow, PLAN §5 M2, §7). Лимитируются
      * И GET (перебор токенов — основной вектор), и POST (сабмит активации). Ключ — только IP
      * (не IP+path), иначе перебор РАЗНЫХ токенов обходил бы пер-токенный бакет.

@@ -62,6 +62,11 @@ class WorkspaceMember {
     var vkMessagesAllowed: Boolean = false
 
     // Выбор каналов уведомлений (EMAIL/VK) — нативный PG text[] (V3).
+    // ВАЖНО (резерв, бонус ревью M4): поле пишут админские UI'ы, но на диспетчеризацию M4
+    // НЕ влияет — канал выбирается АВТО-правилом [com.birthday.app.notification.NotificationDispatcher.chooseChannel]
+    // (`vkUserId != null && vkMessagesAllowed` → VK, иначе Email); notify_channels в выборе
+    // НЕ участвует. Учёт поля при диспетчеризации — отдельный milestone (см. примечание M4 в PLAN.md,
+    // чтобы не было ложных ожиданий от UI).
     // Важно: in-place мутация списка (add/remove) НЕ триггерит dirty checking Hibernate —
     // ARRAY это basic value type; список нужно переприсваивать целиком (важно для M4).
     @JdbcTypeCode(SqlTypes.ARRAY)

@@ -1,19 +1,21 @@
 package com.birthday.app.user.service
 
 import org.slf4j.LoggerFactory
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
 /**
- * «Молчащий» EmailSender для профиля `prod` (M7): НЕ логирует ссылки и токены —
- * [LoggingEmailSender] под prod мог бы утекать сырыми токенами в логи.
+ * «Молчащий» EmailSender для профиля `prod` при `app.email.provider=stub` (дефолт): НЕ логирует
+ * ссылки и токены — [LoggingEmailSender] под prod мог бы утекать сырыми токенами в логи.
  *
- * Заглушка до M4 — заменить реальным SMTP-sender'ом (PLAN §9). Бин [EmailSender]
- * присутствует в контексте при ЛЮБОМ профиле ([LoggingEmailSender] — `!prod`,
- * этот — `prod`), приложение стартует в любом режиме.
+ * Заменён реальным SMTP-sender'ом при `provider=smtp` ([SmtpEmailSender], PLAN §5 M4, §9):
+ * бины EmailSender взаимно исключаются через `@ConditionalOnProperty`. Активен под `prod`
+ * И при `provider=stub` (или свойстве отсутствует); при `provider=smtp` работает [SmtpEmailSender].
  */
 @Component
 @Profile("prod")
+@ConditionalOnProperty(name = ["app.email.provider"], havingValue = "stub", matchIfMissing = true)
 class NoOpEmailSender : EmailSender {
 
     private val log = LoggerFactory.getLogger(NoOpEmailSender::class.java)

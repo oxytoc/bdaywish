@@ -1,0 +1,139 @@
+# ============================================================================
+# ВНИМАНИЕ: ЭТО ЗЕРКАЛО src/main/resources/application.yml для ТЕСТОВ.
+#
+# Resources тестового source-set стоят в test-runtime classpath РАНЬШЕ main-ресурсов,
+# поэтому этот файл ПОЛНОСТЬЮ ЗАМЕЩАЕТ основной application.yml в @SpringBootTest-контекстах.
+# При изменении основного application.yml — синхронизировать этот файл (иначе тесты
+# увидят старые значения).
+#
+# Отличие от прода-конфига ровно одно: app.scheduler.enabled=false — триггеры @Scheduled
+# (ежечасный cron крона дней рождения и sender outbox'а) НЕ должны выполняться сами во
+# время тестов: cron мутировал бы данные, оставшиеся от предыдущих тестов (автосоздание
+# событий, переходы статусов, записи в outbox) и делал базовые тесты нестабильными.
+# Бины при этом СОЗДАЮТСЯ — тесты вызывают их методы (run()/sendDue()) вручную
+# с управляемыми часами (MutableClock).
+# ============================================================================
+spring:
+  application:
+    name: birthday-app
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/birthday}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+
+  jpa:
+    # Схема управляется Flyway-миграциями; Hibernate только валидирует.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  # Multipart-лимиты (MINOR-5 ревью M2): транспортный guard для CSV-импорта — ДОЛЖНЫ быть
+  # ≥ app.members.csv-max-bytes (1 МБ), иначе Spring обрывает файл РАНЬШЕ контроллера и
+  # friendly-сообщение («Файл больше N») не показывается (MaxUploadSizeExceededException
+  # → @ExceptionHandler в MemberController). Если поднимаете app.members.csv-max-bytes —
+  # поднимайте и эти значения.
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
+
+  thymeleaf:
+    cache: false
+
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          # Таймауты внешнего I/O (ревью M4, MINOR-6): зависший SMTP не должен блокировать
+          # насовсем однопоточный планировщик (крон дней рождения + poll outbox'а) —
+          # соединение/чтение/запись по 10с (свойства JavaMail).
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
+
+server:
+  port: 8080
+  # За Caddy: понимаем, что снаружи HTTPS, выставляем Secure/HttpOnly куки
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        # Для локального bootRun по HTTP ставь SESSION_COOKIE_SECURE=false (в Docker за Caddy/HTTPS — true)
+        secure: ${SESSION_COOKIE_SECURE:true}
+        same-site: lax
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    mail:
+      # SMTP-отправка — opt-in (app.email.provider=smtp, M4): MAIL_HOST обретает смысл
+      # только с provider=smtp; MailHealthIndicator оставлен выключенным, чтобы health
+      # не уходил в DOWN без настроенного SMTP (иначе — включите вместе с provider=smtp).
+      enabled: false
+
+# Rate limiting публичных форм (PLAN §5 M1, §7): POST-запросы в минуту на IP+path,
+# sliding window 60s, фильтр config/RateLimitFilter. Single-instance in-memory;
+# при нескольких инстансах (M6) — внешний стор (Redis). См. KDoc RateLimitProperties.
+app:
+  rate-limit:
+    register-per-minute: 5
+    login-per-minute: 10
+    forgot-password-per-minute: 5
+    # /invite/{token} (claim-flow, M2): GET и POST в минуту на IP (перебор токенов — через GET).
+    invite-per-minute: 10
+    # /wish/{token} (вишлист-форма, M3): GET и POST в минуту на IP (перебор magic-токенов — через GET).
+    wish-per-minute: 10
+    # POST /resend-verification (M4): повторная отправка письма верификации в минуту на IP.
+    resend-verification-per-minute: 3
+    # Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса (KDoc
+    # RateLimitProperties.maxKeys; ревью M1.3 MINOR-3): при превышении RateLimitFilter
+    # чистит stale-ключи / evict'ит самые старые по last-hit.
+    max-keys: 10000
+  # Коллеги (M2): лимиты CSV-импорта.
+  members:
+    csv-max-rows: 500      # максимум строк данных (без заголовка); превышение → отказ импорта
+    csv-max-bytes: 1048576 # максимум размера файла (1 МБ)
+  # Планировщик (M4, PLAN §10): ежечасный cron + «утреннее» окно по локальному TZ команды.
+  scheduler:
+    # ТЕСТОВЫЙ ОВЕРРАЙД: триггеры @Scheduled выключены (см. шапку файла). Бины создаются —
+    # тесты вызывают run()/sendDue() вручную с MutableClock.
+    enabled: false
+    morning-hour: 10        # локальный час, с которого команда считается «в утре» (§10)
+    cron: "0 0 * * * *"     # ежечасно (нулевая минута); время в БД — UTC; биндится в BirthdayCron @Scheduled(cron)
+  email:
+    # stub — dev-заглушки (LoggingEmailSender / StubNotificationDelivery, маскированный лог);
+    # smtp — реальная отправка через spring.mail.* (SmtpEmailSender / SmtpNotificationDelivery, M4, §9).
+    provider: ${APP_EMAIL_PROVIDER:stub}
+    from: ${MAIL_FROM:}      # явный адрес отправителя (§9); пусто → spring.mail.username
+  notification:
+    poll-seconds: 60                                     # интервал опроса outbox'а sender'ом (§4.6)
+    max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback, §8)
+    base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (§6: https://{domain}/wish/{token})
+
+# Интеграция VK (задаётся через окружение)
+vk:
+  community-token: ${VK_COMMUNITY_TOKEN:}
+  api-version: "5.199"

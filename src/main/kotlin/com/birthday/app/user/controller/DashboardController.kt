@@ -9,6 +9,8 @@ import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.servlet.mvc.support.RedirectAttributes
 
 /**
  * Дашборд (PLAN.md §5 M1.2–M1.3): email пользователя, бейдж статуса верификации email,
@@ -51,6 +53,27 @@ class DashboardController(
             model.addAttribute("activeRole", workspaceService.roleInWorkspace(active.id!!, userId))
         }
         return "dashboard"
+    }
+
+    /**
+     * Повторная отправка письма верификации email (M4, PLAN §5 M4) — кнопка «Отправить письмо
+     * повторно» на дашборде для **неподтверждённого** email. Выдаёт новый EMAIL_VERIFY-токен
+     * (старые гасятся) и отправляет письмо ([UserService.resendVerification]).
+     *
+     * **Общий ответ во всех случаях** (редирект на дашборд + одинаковый flash): не раскрывает ни
+     * статус верификации, ни существование email (PLAN §7, user enumeration — паттерн
+     * `/forgot-password`). Rate-limit — [com.birthday.app.config.RateLimitFilter]
+     * (`/resend-verification`, `app.rate-limit.resend-verification-per-minute`).
+     */
+    @PostMapping("/resend-verification")
+    fun resendVerification(authentication: Authentication, redirectAttributes: RedirectAttributes): String {
+        val userId = userRepository.findByEmail(authentication.name)?.id
+        if (userId != null) {
+            userService.resendVerification(userId)
+        }
+        // Одинаковый ответ независимо от результата (без раскрытия статуса/существования email).
+        redirectAttributes.addFlashAttribute("verificationResent", true)
+        return "redirect:/dashboard"
     }
 
     private fun currentUserId(authentication: Authentication): Long =

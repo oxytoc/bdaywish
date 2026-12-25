@@ -71,15 +71,36 @@ class EventService(
     fun createEvent(workspaceId: Long, birthdayMemberId: Long, year: Int, actingUserId: Long): BirthdayEvent {
         requireAdmin(workspaceId, actingUserId)
         val member = requireMemberInWorkspace(workspaceId, birthdayMemberId)
+        return createEventCore(workspaceId, member, year)
+    }
+
+    /**
+     * Внутреннее (системное) создание события БЕЗ admin-контекста — вызывается кроном M4
+     * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor], системный актор без
+     * пользовательской сессии). Логика создания (event_date, magic_token ≥128 бит + TTL, UPCOMING,
+     * уникат `(member, event_date)`) identична [createEvent] — общий [createEventCore]; отличается
+     * только отсутствие [requireAdmin] (крон не «действует от имени» пользователя).
+     *
+     * @throws AccessDeniedException member не найден в workspace (защита; крон передаёт своего member).
+     * @throws BirthdayEventDuplicateException событие на этот год уже существует (TOCTOU-гонка).
+     */
+    @Transactional
+    fun createEventInternal(workspaceId: Long, birthdayMemberId: Long, year: Int): BirthdayEvent {
+        val member = requireMemberInWorkspace(workspaceId, birthdayMemberId)
+        return createEventCore(workspaceId, member, year)
+    }
+
+    /** Ядро создания события: расчёт [eventDate], проверка униката и INSERT (общее для admin/internal). */
+    private fun createEventCore(workspaceId: Long, member: WorkspaceMember, year: Int): BirthdayEvent {
         val eventDate = computeEventDate(member.birthDate, year)
-        if (birthdayEventRepository.existsByBirthdayMemberIdAndEventDate(birthdayMemberId, eventDate)) {
+        if (birthdayEventRepository.existsByBirthdayMemberIdAndEventDate(member.id!!, eventDate)) {
             throw BirthdayEventDuplicateException()
         }
         return try {
             birthdayEventRepository.save(
                 BirthdayEvent().apply {
                     this.workspaceId = workspaceId
-                    this.birthdayMemberId = birthdayMemberId
+                    this.birthdayMemberId = member.id
                     // treasurer_member_id в M3 не проставляется (назначение — M5, §4.4).
                     status = BirthdayEventStatus.UPCOMING
                     this.eventDate = eventDate
@@ -110,6 +131,25 @@ class EventService(
     @Transactional
     fun markWishRequested(eventId: Long, workspaceId: Long, actingUserId: Long): BirthdayEvent {
         requireAdmin(workspaceId, actingUserId)
+        return markWishRequestedCore(eventId, workspaceId)
+    }
+
+    /**
+     * Внутренний (системный) переход UPCOMING → WISH_REQUESTED БЕЗ admin-контекста — вызывается
+     * кроном M4 в окне `days_until <= ask_wish_days_before` (§10). Логика перехода идентична
+     * [markWishRequested] (общий [markWishRequestedCore]); отличается только отсутствие
+     * [requireAdmin]. Уведомление в outbox ставит вызывающий код ([NotificationDispatcher]) —
+     * в той же транзакции (outbox-паттерн §4.6).
+     *
+     * @throws AccessDeniedException событие не найдено в workspace.
+     * @throws InvalidEventTransitionException статус ≠ UPCOMING.
+     */
+    @Transactional
+    fun markWishRequestedInternal(eventId: Long, workspaceId: Long): BirthdayEvent =
+        markWishRequestedCore(eventId, workspaceId)
+
+    /** Ядро перехода UPCOMING → WISH_REQUESTED (общее для admin/internal-вариантов). */
+    private fun markWishRequestedCore(eventId: Long, workspaceId: Long): BirthdayEvent {
         val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
             ?: throw AccessDeniedException("Событие не найдено в этом workspace")
         if (event.status != BirthdayEventStatus.UPCOMING) {
@@ -118,6 +158,35 @@ class EventService(
             )
         }
         event.status = BirthdayEventStatus.WISH_REQUESTED
+        return event
+    }
+
+    /**
+     * Внутренний (системный) переход WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING — старт сбора
+     * в окне `days_until <= start_fundraising_days_before` (§10, §13.2). Если именинник не ответил
+     * (статус ещё WISH_REQUESTED) — ставит `wish_type = MONEY` («Пожелание не указано — собираем
+     * деньгами», §13.2); при WISH_RECEIVED сохраняет выбранный именинником `wish_type` (GIFT/MONEY).
+     *
+     * Contributions и первичное уведомление о сборе (FUNDRAISING_START) — **M5** (§5 M5, §6 сценарий 3):
+     * здесь только статусный переход; хук под взносы/уведомление оставляем вызывающему коду крона.
+     *
+     * @throws AccessDeniedException событие не найдено в workspace.
+     * @throws InvalidEventTransitionException статус ∉ {WISH_REQUESTED, WISH_RECEIVED}.
+     */
+    @Transactional
+    fun startFundraisingInternal(eventId: Long, workspaceId: Long): BirthdayEvent {
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        if (event.status != BirthdayEventStatus.WISH_REQUESTED && event.status != BirthdayEventStatus.WISH_RECEIVED) {
+            throw InvalidEventTransitionException(
+                "Старт сбора возможен только из статусов WISH_REQUESTED/WISH_RECEIVED"
+            )
+        }
+        if (event.status == BirthdayEventStatus.WISH_REQUESTED) {
+            // Нет ответа именинника → собираем деньгами (§13.2). WISH_RECEIVED — wish_type сохраняется.
+            event.wishType = WishType.MONEY
+        }
+        event.status = BirthdayEventStatus.FUNDRAISING
         return event
     }
 
@@ -223,8 +292,11 @@ class EventService(
      * **29 февраля (конвенция M3):** в невисокосный год → **28 февраля** (последний день
      * февраля; альтернатива 1 марта не выбрана — решение задокументировано, примечание PLAN §4.4).
      * В високосный год — 29 февраля. Остальные даты — та же день/месяц в `[year]`.
+     *
+     * `internal` —кроме [EventService] дату использует cron M4
+     * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]) для расчёта ближайшего ДР.
      */
-    private fun computeEventDate(birthDate: LocalDate, year: Int): LocalDate {
+    internal fun computeEventDate(birthDate: LocalDate, year: Int): LocalDate {
         val isLeap = Year.of(year).isLeap
         return if (birthDate.monthValue == 2 && birthDate.dayOfMonth == 29 && !isLeap) {
             LocalDate.of(year, 2, 28)

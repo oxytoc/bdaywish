@@ -18,6 +18,15 @@
                     <span th:if="${emailVerified}" class="badge badge-success">Email подтверждён</span>
                     <span th:unless="${emailVerified}" class="badge badge-warning">Подтвердите email</span>
                 </p>
+                <!-- Повторная отправка письма верификации (M4, §5): кнопка для НЕподтверждённого email.
+                     Общий ответ (flash verificationResent) — без раскрытия статуса/существования email (§7).
+                     CSRF hidden-поле добавляет Thymeleaf (th:action); rate-limit — /resend-verification. -->
+                <form th:unless="${emailVerified}" th:action="@{/resend-verification}" method="post" class="mt-2">
+                    <button type="submit" class="btn btn-sm btn-outline">Отправить письмо повторно</button>
+                </form>
+                <p th:if="${verificationResent}" class="text-sm opacity-70 mt-2">
+                    Если адрес есть в системе — письмо отправлено. Проверьте почту (и папку «спам»).
+                </p>
             </div>
         </div>
     </div>

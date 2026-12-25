@@ -45,6 +45,12 @@ spring:
           auth: true
           starttls:
             enable: true
+          # Таймауты внешнего I/O (ревью M4, MINOR-6): зависший SMTP не должен блокировать
+          # насовсем однопоточный планировщик (крон дней рождения + poll outbox'а) —
+          # соединение/чтение/запись по 10с (свойства JavaMail).
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
 
 server:
   port: 8080
@@ -68,7 +74,9 @@ management:
       show-details: when_authorized
   health:
     mail:
-      # MAIL_HOST обретает смысл в M4; до тех пор MailHealthIndicator даёт DOWN → health 503.
+      # SMTP-отправка — opt-in (app.email.provider=smtp, M4): MAIL_HOST обретает смысл
+      # только с provider=smtp; MailHealthIndicator оставлен выключенным, чтобы health
+      # не уходил в DOWN без настроенного SMTP (иначе — включите вместе с provider=smtp).
       enabled: false
 
 # Rate limiting публичных форм (PLAN §5 M1, §7): POST-запросы в минуту на IP+path,
@@ -83,13 +91,32 @@ app:
     invite-per-minute: 10
     # /wish/{token} (вишлист-форма, M3): GET и POST в минуту на IP (перебор magic-токенов — через GET).
     wish-per-minute: 10
-    # Жёсткий bound на число ключей счётчиков в памяти (MINOR-3): при превышении —
-    # принудительная очистка stale-ключей, затем evict самых старых по last-hit.
+    # POST /resend-verification (M4): повторная отправка письма верификации в минуту на IP.
+    resend-verification-per-minute: 3
+    # Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса (KDoc
+    # RateLimitProperties.maxKeys; ревью M1.3 MINOR-3): при превышении RateLimitFilter
+    # чистит stale-ключи / evict'ит самые старые по last-hit.
     max-keys: 10000
   # Коллеги (M2): лимиты CSV-импорта.
   members:
     csv-max-rows: 500      # максимум строк данных (без заголовка); превышение → отказ импорта
     csv-max-bytes: 1048576 # максимум размера файла (1 МБ)
+  # Планировщик (M4, PLAN §10): ежечасный cron + «утреннее» окно по локальному TZ команды.
+  scheduler:
+    # false ВЫКЛЮЧАЕТ только триггеры @Scheduled (крон и sender outbox'а); бины остаются
+    # доступны для ручного вызова в тестах (src/test/resources/application.yml — enabled: false).
+    enabled: true
+    morning-hour: 10        # локальный час, с которого команда считается «в утре» (§10)
+    cron: "0 0 * * * *"     # ежечасно (нулевая минута); время в БД — UTC; биндится в BirthdayCron @Scheduled(cron)
+  email:
+    # stub — dev-заглушки (LoggingEmailSender / StubNotificationDelivery, маскированный лог);
+    # smtp — реальная отправка через spring.mail.* (SmtpEmailSender / SmtpNotificationDelivery, M4, §9).
+    provider: ${APP_EMAIL_PROVIDER:stub}
+    from: ${MAIL_FROM:}      # явный адрес отправителя (§9); пусто → spring.mail.username
+  notification:
+    poll-seconds: 60                                     # интервал опроса outbox'а sender'ом (§4.6)
+    max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback, §8)
+    base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (§6: https://{domain}/wish/{token})
 
 # Интеграция VK (задаётся через окружение)
 vk:
