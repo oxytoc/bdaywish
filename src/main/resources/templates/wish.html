@@ -59,7 +59,7 @@
 
             <form th:object="${form}"
                   th:action="@{/wish/{token}(token=${token})}"
-                  hx-post="@{/wish/{token}(token=${token})}"
+                  th:hx-post="@{/wish/{token}(token=${token})}"
                   hx-target="#wish-content"
                   hx-swap="outerHTML"
                   class="space-y-4 mt-4">

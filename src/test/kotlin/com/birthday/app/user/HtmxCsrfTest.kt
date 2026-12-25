@@ -152,6 +152,55 @@ class HtmxCsrfTest {
         assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
     }
 
+    @Test
+    fun `HTMX flow wish - POST РОВНО на URL из отрендеренного hx-post сохраняет вишлист (регрессия — th-префикс)`() {
+        // Регрессия (баг M3): hx-post БЕЗ th:-префикса не вычисляется Thymeleaf и попадает
+        // в HTML литералом (@{/wish/{token}(token=${token})}) — HTMX в живом браузере постит
+        // на строку-литерал → 404, вишлист не сохраняется. Здесь ровно то, что делает браузер:
+        // извлекаем значение атрибута hx-post из ОТРЕНДЕРЕННОЙ страницы и постим на него.
+        // Контекст класса чист (CookieCsrfTokenRepository) — cookie XSRF-TOKEN выдаётся.
+        val workspace = newWorkspaceRaw()
+        val member = newMemberRaw(workspace.id!!)
+        val event = newWishOpenEventRaw(workspace.id!!, member.id!!)
+
+        val page = mockMvc.perform(get("/wish/${event.magicToken}"))
+            .andExpect(status().isOk())
+            .andReturn()
+
+        // URL из отрендеренного атрибута hx-post — именно на него HTMX отправит форму.
+        // Regex заякорен на hx-target (следующий атрибут той же формы): если в layout/шаблон
+        // когда-нибудь попадёт комментарий или другой hx-post="..." раньше формы, regex не схватит его.
+        // При старом баге здесь был бы литерал выражения → ассерт ниже падает сразу.
+        val hxPostUrl = Regex("hx-post=\"([^\"]+)\"\\s+hx-target")
+            .find(page.response.contentAsString)
+            ?.groupValues?.get(1)
+        assertThat(hxPostUrl).isEqualTo("/wish/${event.magicToken}")
+
+        val masked = Regex("name=\"_csrf\"\\s+content=\"([^\"]+)\"")
+            .find(page.response.contentAsString)
+            ?.groupValues?.get(1)
+        assertThat(masked).isNotBlank()
+        val csrfCookie = page.response.getCookie("XSRF-TOKEN")
+        assertThat(csrfCookie).isNotNull()
+
+        // POST на ИЗВЛЕЧЁННЫЙ URL (не захардкоженный): masked-CSRF заголовок + cookie —
+        // схема скрипта layout/base.html (правило 3 AGENTS.md). Валидный вишлист →
+        // 200 + success-фрагмент (при старом баге — 404 на URL-литерале).
+        mockMvc.perform(
+            post(hxPostUrl!!)
+                .cookie(csrfCookie!!)
+                .header("X-XSRF-TOKEN", masked!!)
+                .param("wishType", "GIFT")
+                .param("wishText", "тест")
+        )
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("Спасибо! Пожелание сохранено")))
+
+        val saved = birthdayEventRepository.findById(event.id!!).orElseThrow()
+        assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
+        assertThat(saved.wishText).isEqualTo("тест")
+    }
+
     private fun newWorkspaceRaw(): Workspace =
         workspaceRepository.saveAndFlush(
             Workspace().apply {

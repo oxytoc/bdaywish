@@ -110,6 +110,25 @@ class WishFormTest {
     }
 
     @Test
+    fun `GET валидный токен - hx-post содержит ОТРЕНДЕРЕННЫЙ URL без литералов выражений (регрессия — th-префикс HTMX-атрибута)`() {
+        // Регрессия (баг M3): hx-post БЕЗ th:-префикса не является Thymeleaf-атрибутом —
+        // выражение @{...}/${token} НЕ вычисляется и попадает в HTML буквально; HTMX в живом
+        // браузере постит на строку-литерал → 404, вишлист не сохраняется. юнит-тесты с прямым
+        // POST на эндпоинт этот баг не ловили — проверяем именно ОТРЕНДЕРЕННУЮ страницу.
+        val ws = newWorkspaceRaw()
+        val bday = newMemberRaw(ws.id!!, "Именинник")
+        val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.WISH_REQUESTED)
+
+        mockMvc.perform(get("/wish/${event.magicToken}"))
+            .andExpect(status().isOk())
+            // Thymeleaf вычислил URL-выражение: в hx-post готовый URL с реальным токеном
+            .andExpect(content().string(containsString("hx-post=\"/wish/${event.magicToken}\"")))
+            // на странице нет невычисленных выражений Thymeleaf (литералы @{ и ${)
+            .andExpect(content().string(not(containsString("@{"))))
+            .andExpect(content().string(not(containsString("\${"))))
+    }
+
+    @Test
     fun `GET при WISH_RECEIVED - форма с предзаполнением (повторное редактирование, решение M3)`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
