@@ -81,11 +81,14 @@ ACME_EMAIL=you@example.com
 # Сессии (false для локального bootRun по HTTP, true за Caddy/HTTPS)
 SESSION_COOKIE_SECURE=true
 
-# Email (SMTP)
+# Email (SMTP) — реальная доставка приглашений/уведомлений
 MAIL_HOST=
 MAIL_PORT=587
 MAIL_USERNAME=
 MAIL_PASSWORD=
+MAIL_FROM=
+# APP_EMAIL_PROVIDER=smtp   # Gmail: 587/STARTTLS; Яндекс: 465 + MAIL_SSL_ENABLE=true
+# (подробности и пароли приложений — в .env.example)
 
 # VK (токен сообщества)
 VK_COMMUNITY_TOKEN=

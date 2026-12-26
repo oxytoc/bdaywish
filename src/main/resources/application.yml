@@ -44,7 +44,12 @@ spring:
         smtp:
           auth: true
           starttls:
-            enable: true
+            # STARTTLS (порт 587 — Gmail, Mail.ru и т.п.). Для implicit SSL-on-connect
+            # (порт 465 — Яндекс и т.п.): MAIL_SSL_ENABLE=true и MAIL_STARTTLS=false.
+            enable: ${MAIL_STARTTLS:true}
+          ssl:
+            # Implicit SSL (при подключении) — переключается env MAIL_SSL_ENABLE.
+            enable: ${MAIL_SSL_ENABLE:false}
           # Таймауты внешнего I/O (ревью M4, MINOR-6): зависший SMTP не должен блокировать
           # насовсем однопоточный планировщик (крон дней рождения + poll outbox'а) —
           # соединение/чтение/запись по 10с (свойства JavaMail).
