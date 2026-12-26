@@ -502,12 +502,13 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 - [x] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
 - [x] `spring-session-jdbc` (или осознанный отказ от persistence сессий) — **осознанный отказ** (см. примечания M6).
 - [x] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
-- [ ] **SRI (subresource integrity)** для CDN-ресурсов (Tailwind/DaisyUI/HTMX в layout/base.html).
+- [x] **SRI (subresource integrity)** для CDN-ресурсов — M6b1: sha384 + crossorigin для DaisyUI/HTMX (cdn.jsdelivr.net, отдаёт ACAO *); Tailwind — пин versioned URL `/3.4.17` БЕЗ SRI (cdn.tailwindcss.com не отдаёт ACAO, SRI требует CORS-режим — недостижим, доказано в браузере; долг: сборка Tailwind на билде) (см. примечания M6b1).
 - [x] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
 - [ ] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления.
 - [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
 - [ ] Политику конфиденциальности + условия использования; **РФ-хостинг** (локализация ПДн, §12).
-- [ ] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`, CSP-заголовок.
+- [ ] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`.
+- [x] **CSP-заголовок** — на уровне приложения (SecurityConfig headers), а не Caddy — тестуемо MockMvc (M6b1; см. примечания M6b1).
 - [ ] Нагрузочное/интеграционное тестирование ключевых сценариев.
 
 > **Примечания реализации (M6a — backend/безопасность):**
@@ -582,6 +583,44 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   проверкой V9 (9 миграций, `invite_token_expires_at` timestamptz nullable); BirthdayCronTest —
 >   обновлённое ожидание: прошедшее событие теперь COMPLETED (изменение поведения M6).
 
+> **Примечания реализации (M6b1 — frontend-безопасность: SRI/пиннинг CDN + CSP):**
+> - **Inline-скрипт CSRF → `static/js/csrf-htmx.js`** (дословный перенос, комментарии про
+>   raw/masked и X-XSRF-TOKEN сохранены); фрагмент `layout/base :: scripts` подключает его
+>   `<script th:src>` в конце body БЕЗ defer (порядок после HTMX сохранён). Все шаблоны
+>   подключают фрагмент `scripts` — покрываются автоматически.
+> - **onsubmit-confirm → `static/js/confirm-forms.js` + `data-confirm`** (dashboard «Удалить
+>   команду», profile «Удалить аккаунт», members/list «Удалить коллегу»): inline-атрибуты
+>   governed `script-src` (level 3: script-src-attr → fallback script-src) → CSP без
+>   'unsafe-inline' их заблокировала бы. Делегированный listener на document отменяет submit
+>   при отказе confirm — поведение эквивалентно `onsubmit="return confirm(...)"`.
+> - **SRI:** DaisyUI 4.12.24 + HTMX 2.0.4 (cdn.jsdelivr.net) — `integrity` sha384 от реального
+>   контента CDN (`curl | openssl dgst -sha384 -binary | openssl base64 -A`),
+>   `crossorigin="anonymous"` — работают: jsdelivr отдаёт `Access-Control-Allow-Origin: *`.
+>   **Tailwind Play CDN — SRI НЕДОСТИЖИМ (исправление после живой браузерной верификации):**
+>   браузер требует CORS-режим для проверки SRI кросс-доменного скрипта, а
+>   `cdn.tailwindcss.com` НЕ отдаёт `Access-Control-Allow-Origin` — обе конфигурации
+>   блокируются (проверено в браузере): `integrity`+`crossorigin` → «blocked by CORS policy:
+>   No 'Access-Control-Allow-Origin' header»; `integrity` без `crossorigin` → «resource
+>   requires the request to be CORS enabled to check the integrity» → скрипт заблокирован,
+>   Tailwind-утилиты (max-w-md, mx-auto, p-4…) не применяются. **Митигация:** пин
+>   versioned URL `https://cdn.tailwindcss.com/3.4.17` (bare-URL 302-редиректит на `/3.4.17`
+>   — канонический артефакт, контент стабилен). Failure-mode при отзыве версии с CDN —
+>   потеря Tailwind-CSS (страница функциональна, DaisyUI-классы целы). **ДОЛГ:** сборка
+>   Tailwind на билде / self-hosting (отдельный раунд, НЕ реализован).
+> - **CSP (SecurityConfig `headers().contentSecurityPolicy`, app-level — НЕ в Caddyfile;
+>   тестуемо MockMvc):** `script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net`
+>   (inline-скриптов нет — 'unsafe-inline' НЕ добавлен); `style-src 'self' 'unsafe-inline'
+>   https://cdn.jsdelivr.net` ('unsafe-inline' нужен: Play CDN инъектирует `<style>` рантаймом);
+>   `img-src 'self' data:`; `font-src 'self' data:`; `connect-src 'self'` (HTMX same-origin);
+>   `frame-ancestors 'none'`; `base-uri 'self'`; `form-action 'self'`; `object-src 'none'`.
+>   Дефолтные заголовки Spring Security (nosniff, X-Frame-Options DENY, cache) не тронуты;
+>   edge-заголовки Caddy (HSTS/nosniff/X-Frame-Options/Referrer-Policy) не дублируются
+>   намеренно (следующие раунды).
+> - **Тесты:** SecurityHeadersTest (CSP на /login и /dashboard, статик 200, SRI-атрибуты
+>   DaisyUI/HTMX + reverse-guard для Tailwind: src=`/3.4.17`, integrity/crossorigin отсутствуют,
+>   регрессия «нет inline-`<script>`/on*-обработчиков»); HtmxCsrfTest — без изменений
+>   (поведение HTMX/CSRF не менялось).
+
 ---
 
 ## 6. Ключевые сценарии (data flows)
@@ -609,6 +648,7 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 ## 7. Безопасность (чеклист)
 
 - **Сессии + CSRF:** серверные сессии; `CookieCsrfTokenRepository`: cookie `XSRF-TOKEN` хранит **RAW**-токен, но заголовок **`X-XSRF-TOKEN`** должен нести **маскированное** значение из `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита; raw из cookie в заголовке → 403). HTMX-скрипт читает meta (layout/base.html).
+- **CSP + SRI (M6b1):** `Content-Security-Policy` выставляется SecurityConfig (app-level, тестуемо MockMvc), не Caddy. script-src **без** 'unsafe-inline' (inline-скрипты/обработчики вынесены в static/js); style-src с 'unsafe-inline' (Play CDN Tailwind инъектирует `<style>` рантаймом). CDN-ресурсы — только cdn.tailwindcss.com (versioned `/3.4.17`) + cdn.jsdelivr.net. SRI (sha384) + crossorigin — для DaisyUI/HTMX (jsdelivr, ACAO *); Tailwind — пин версии БЕЗ SRI (cdn.tailwindcss.com без `Access-Control-Allow-Origin`, SRI требует CORS-режим — недостижим, доказано в браузере; долг: сборка Tailwind на билде).
 - **Изоляция workspace (решение §13.8 — без RLS):** обязательная передача `workspaceId` во все запросы к
   репозиториям; проверка на уровне сервисов. RLS **не используем** (конфликт с Hibernate и фоновыми
   `@Scheduled` без веб-сессии). Изоляцию покрывают **интеграционные тесты** (доступ к чужим данным → 403/пусто).

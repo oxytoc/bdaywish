@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <!--
-  Базовый layout (M1.2): head с Tailwind/DaisyUI/HTMX через CDN + CSRF-мета,
-  navbar с выходом, скрипт CSRF-заголовка для HTMX (правило 3 AGENTS.md).
-  Fragment-подход без thymeleaf-layout-dialect: страницы подключают фрагменты
-  через th:replace.
+  Базовый layout (M1.2): head с Tailwind/DaisyUI/HTMX через CDN (M6b1: SRI для jsdelivr +
+  пин версии Tailwind — SRI для него недостижим, см. комментарий ниже) + CSRF-мета,
+  navbar с выходом, скрипты CSRF-заголовка для HTMX и confirm-подтверждений (static/js,
+  правило 3 AGENTS.md). Fragment-подход без thymeleaf-layout-dialect: страницы подключают
+  фрагменты через th:replace.
 -->
 <head th:fragment="head(title)">
     <meta charset="UTF-8">
@@ -15,10 +16,25 @@
     <meta name="referrer" content="same-origin">
     <title th:text="${title}">Birthday App</title>
 
-    <!-- Tailwind Play CDN + DaisyUI + HTMX (PLAN §2) -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+    <!-- Tailwind Play CDN + DaisyUI + HTMX (PLAN §2). M6b1: SRI (integrity + crossorigin)
+         для DaisyUI и HTMX — cdn.jsdelivr.net отдаёт Access-Control-Allow-Origin: *,
+         хэши sha384 от реального контента, работают в браузере.
+         Tailwind Play CDN: versioned URL /3.4.17 БЕЗ SRI. Проверено эмпирически в браузере:
+         SRI cross-origin-скрипта требует CORS-режима, а cdn.tailwindcss.com НЕ отдаёт
+         Access-Control-Allow-Origin — integrity+crossorigin блокируется CORS-политикой,
+         integrity без crossorigin → «resource requires the request to be CORS enabled» →
+         скрипт заблокирован. Обе конфигурации ломают загрузку → SRI для Play CDN
+         НЕДОСТИЖИМ. Митигация — пин versioned URL (bare-URL 302-редиректит на /3.4.17,
+         контент стабилен). Failure-mode при отзыве версии с CDN — потеря Tailwind-CSS
+         (страница функциональна, DaisyUI-классы целы). ДОЛГ: сборка Tailwind на билде /
+         self-hosting (отдельный раунд; см. примечания M6b1 в PLAN.md). -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css"
+          integrity="sha384-2V5uSMIWpBK7suX6yRDZH6ll7ktPJF2O58y0HSz+HiFCBCsmqZpxX1AZB4qAHuYI"
+          crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"
+            integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
+            crossorigin="anonymous"></script>
 
     <!-- CSRF-мета: в meta[name="_csrf"] — МАСКИРОВАННОЕ значение (XorCsrfTokenRequestAttributeHandler,
          BREACH-защита); cookie XSRF-TOKEN при этом хранит RAW-токен. Скрипт ниже берёт из meta
@@ -77,17 +93,13 @@
 </th:block>
 
 <th:block th:fragment="scripts">
-    <script>
-        // CSRF для HTMX: заголовок X-XSRF-TOKEN = МАСКИРОВАННОЕ значение из meta[name="_csrf"]
-        // (правило 3 AGENTS.md). В Spring Security 6.x cookie XSRF-TOKEN хранит RAW-токен,
-        // но сервер требует XOR-маскированное значение (дефолт XorCsrfTokenRequestAttributeHandler,
-        // BREACH-защита) — raw из cookie в заголовке даёт 403, поэтому читаем meta, а не cookie.
-        // Обычные формы <form th:action> закрываются скрытым _csrf от Spring Security.
-        document.body.addEventListener('htmx:configRequest', function (event) {
-            var meta = document.querySelector('meta[name="_csrf"]');
-            if (meta && meta.content) event.detail.headers['X-XSRF-TOKEN'] = meta.content;
-        });
-    </script>
+    <!-- M6b1: скрипты вынесены в static/js — CSP script-src без 'unsafe-inline' блокирует
+         inline-скрипты. csrf-htmx.js — дословный перенос прежнего inline-кода (правило 3
+         AGENTS.md, masked CSRF); подключаются в конце body БЕЗ defer — порядок после HTMX
+         сохранён. confirm-forms.js — data-confirm-подтверждения опасных форм (раньше
+         inline onsubmit="return confirm(...)"). -->
+    <script th:src="@{/js/csrf-htmx.js}"></script>
+    <script th:src="@{/js/confirm-forms.js}"></script>
 </th:block>
 </body>
 </html>

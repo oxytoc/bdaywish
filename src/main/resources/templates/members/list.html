@@ -69,7 +69,7 @@
                             </form>
                             <form th:action="@{/workspaces/{id}/members/{mid}/delete(id=${workspaceId}, mid=${m.id})}"
                                   method="post" class="inline"
-                                  onsubmit="return confirm('Удалить коллегу? Действие необратимо.');">
+                                  data-confirm="Удалить коллегу? Действие необратимо.">
                                 <button type="submit" class="btn btn-error btn-outline btn-xs">Удалить</button>
                             </form>
                         </td>

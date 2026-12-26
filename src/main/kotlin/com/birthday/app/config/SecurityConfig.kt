@@ -22,6 +22,10 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository
  *   raw из cookie в заголовке → 403). HTMX-скрипт в layout/base.html берёт meta (правило 3 AGENTS.md).
  * - Пароли — только BCrypt (решение §13.9).
  * - Логин — по email (UserDetailsService грузит пользователя по email).
+ * - CSP (M6b1): `Content-Security-Policy` выставляется здесь (app-level, НЕ в Caddyfile —
+ *   тестуемо MockMvc); edge-заголовки Caddy (HSTS/nosniff/X-Frame-Options/Referrer-Policy)
+ *   не дублируются намеренно (следующие раунды). Дефолтные заголовки Spring Security
+ *   (nosniff, X-Frame-Options DENY, cache) не тронуты.
  */
 @Configuration
 class SecurityConfig {
@@ -105,6 +109,25 @@ class SecurityConfig {
                 // Fixation protection: после логина id сессии меняется (дефолт Spring Security,
                 // явно фиксируем намерение).
                 session.sessionFixation { fixation -> fixation.changeSessionId() }
+            }
+            .headers { headers ->
+                // CSP (M6b1, PLAN §5 M6/§7). 'unsafe-inline' в script-src НЕ добавлен:
+                // inline-скриптов в шаблонах нет (CSRF-скрипт и confirm вынесены в static/js —
+                // см. layout/base :: scripts). 'unsafe-inline' в style-src НУЖЕН: Play CDN
+                // Tailwind инъектирует <style> рантаймом. connect-src 'self' — HTMX same-origin.
+                headers.contentSecurityPolicy { csp ->
+                    csp.policyDirectives(
+                        "script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; " +
+                            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+                            "img-src 'self' data:; " +
+                            "font-src 'self' data:; " +
+                            "connect-src 'self'; " +
+                            "frame-ancestors 'none'; " +
+                            "base-uri 'self'; " +
+                            "form-action 'self'; " +
+                            "object-src 'none'",
+                    )
+                }
             }
         return http.build()
     }

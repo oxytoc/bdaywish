@@ -72,7 +72,8 @@
     </div>
 
     <!-- Удаление аккаунта (M6, PLAN.md §5 M6/§13.12): учётка + токены удаляются; записи-коллеги
-         в командах остаются (данные команды), сессии гасятся. JS-подтверждение (необратимо). -->
+         в командах остаются (данные команды), сессии гасятся. JS-подтверждение (необратимо) —
+         M6b1: data-confirm → static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
     <div class="card bg-base-100 shadow-xl border border-error/30">
         <div class="card-body">
             <h2 class="card-title text-lg text-error">Опасная зона</h2>
@@ -82,7 +83,7 @@
                 для удаления команды целиком — «Удалить команду» на дашборде (только для ADMIN).
             </p>
             <form th:action="@{/profile/delete}" method="post" class="mt-2"
-                  onsubmit="return confirm('Удалить аккаунт? Это действие необратимо.');">
+                  data-confirm="Удалить аккаунт? Это действие необратимо.">
                 <button type="submit" class="btn btn-error btn-sm">Удалить аккаунт</button>
             </form>
         </div>
