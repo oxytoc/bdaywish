@@ -65,6 +65,14 @@ class SecurityConfig {
      * Примечание: в этом KDoc пути с wildcards намеренно записаны без двойной звёздочки после
      * слэша — комбинация «слэш + звёздочки» внутри блочного комментария открывает вложенный
      * комментарий (Kotlin nesting) и ломает компиляцию.
+     *
+     * **Правовые страницы (M6b3b):** `/privacy` и `/terms` — публичные (permitAll):
+     * политика конфиденциальности (152-ФЗ) и условия использования. Ссылка на политику стоит
+     * рядом с чекбоксом согласия на /register (доступ без авторизации обязателен — согласие
+     * даётся ДО создания аккаунта); мини-футер с обеими ссылками — на /login и /register.
+     * Пути ЗАРЕГИСТРИРОВАНЫ ТОЧНО (не wildcards): под ними нет защищённых эндпоинтов, и
+     * в дальнейшем расширение этих путей на подпути потребует отдельного решения.
+     * Контроллер — `com.birthday.app.legal.LegalController`.
      */
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
@@ -81,6 +89,8 @@ class SecurityConfig {
                         "/wish/**", // вишлист-форма: публичный /wish/{token} (PLAN §5 M3); rate-limit в RateLimitFilter
                         "/pay/**", // взносы: публичный /pay/{payment_token} (PLAN §5 M5, §13.10); rate-limit в RateLimitFilter
                         "/error",
+                        "/privacy", // правовые документы (M6b3b): публичные — consent-ссылка с /register
+                        "/terms", // условия использования (M6b3b): публичные
                         "/css/**",
                         "/js/**",
                         "/actuator/health",

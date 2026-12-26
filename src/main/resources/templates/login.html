@@ -44,6 +44,13 @@
             </div>
         </div>
     </div>
+
+    <!-- Мини-футер: правовые документы (M6b3b; публичные страницы, без inline-JS) -->
+    <footer class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm opacity-70">
+        <a class="link" th:href="@{/privacy}">Политика конфиденциальности</a>
+        <span aria-hidden="true">·</span>
+        <a class="link" th:href="@{/terms}">Условия использования</a>
+    </footer>
 </main>
 
 <th:block th:replace="~{layout/base :: scripts}"></th:block>

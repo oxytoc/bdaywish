@@ -48,7 +48,9 @@
                           class="text-error text-sm mt-1"></span>
                 </label>
 
-                <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное поле -->
+                <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное поле.
+                     M6b3b: ссылка на политику конфиденциальности — рядом с чекбоксом,
+                     вне <label> (клик по ссылке внутри label переключал бы чекбокс). -->
                 <label class="label cursor-pointer justify-start gap-3">
                     <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
                     <span class="label-text">
@@ -56,6 +58,11 @@
                         с Федеральным законом №152-ФЗ «О персональных данных»
                     </span>
                 </label>
+                <p class="text-sm -mt-2">
+                    Подробности — в
+                    <a class="link link-primary" th:href="@{/privacy}" target="_blank"
+                       rel="noopener">политике конфиденциальности</a>
+                </p>
                 <span th:if="${#fields.hasErrors('consent')}" th:errors="*{consent}"
                       class="text-error text-sm"></span>
 
@@ -65,6 +72,13 @@
             <a class="link link-primary mt-4 text-sm" th:href="@{/login}">Уже есть аккаунт? Войти</a>
         </div>
     </div>
+
+    <!-- Мини-футер: правовые документы (M6b3b; публичные страницы, без inline-JS) -->
+    <footer class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm opacity-70">
+        <a class="link" th:href="@{/privacy}">Политика конфиденциальности</a>
+        <span aria-hidden="true">·</span>
+        <a class="link" th:href="@{/terms}">Условия использования</a>
+    </footer>
 </main>
 
 <th:block th:replace="~{layout/base :: scripts}"></th:block>
