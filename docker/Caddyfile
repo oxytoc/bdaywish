@@ -10,10 +10,21 @@
 # Ручные сертификаты здесь НЕ нужны — в отличие от Caddyfile.dev.
 # ============================================================
 {
-    email {$ACME_EMAIL:}
+    # Fallback admin@localhost — лишь чтобы парсер Caddy не падал при пустой
+    # ACME_EMAIL («wrong argument count after 'email'»). Для реального домена
+    # ОБЯЗАТЕЛЬНО задайте ACME_EMAIL в .env (Let's Encrypt шлёт уведомления об
+    # истечении сертификата); для localhost Caddy использует local CA — email
+    # не нужен. Fail-fast для не-localhost домена с пустым ACME_EMAIL — в
+    # scripts/run.sh prod-стека (эшелон 2 здесь лишь защищает парсер).
+    email {$ACME_EMAIL:admin@localhost}
 }
 
-{$DOMAIN:localhost} {
+# Fail-fast (M6b2): site-address БЕЗ дефолта localhost — пустой DOMAIN (env не задан)
+# даёт пустой site-address и Caddy падает на старте ВМЕСТО молчаливого сервинга
+# localhost. Эшелон 2 для пути `make docker-up` в обход scripts/run.sh (эшелон 1 —
+# проверка DOMAIN в run.sh prod). Dev-путь не затронут: Caddyfile.dev имеет
+# собственный дефолт {$DOMAIN:localhost}.
+{$DOMAIN} {
     reverse_proxy app:8080
 
     header {

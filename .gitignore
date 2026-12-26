@@ -38,3 +38,6 @@ certs/*.srl
 
 # Логи
 *.log
+
+# Бэкапы БД (scripts/backup.sh) — шифрованные дампы, НЕ коммитить
+backups/

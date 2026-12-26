@@ -46,6 +46,7 @@ endif
         build-dev build-prod test clean \
         run-dev run-prod run-prod-host dev-db-up dev-db-down \
         docker-build docker-up docker-down docker-logs docker-ps \
+        backup backup-restore-test \
         ci-build ci-test ci-run ci-docker
 
 # --------------------- Справка ---------------------
@@ -106,6 +107,17 @@ docker-logs: ## Логи контейнера app
 
 docker-ps: ## Статус контейнеров стека
 	docker compose ps
+
+# --------------------- Бэкапы ---------------------
+# Шифрованные дампы PostgreSQL (PLAN §5 M6 / §13.12): retention 14–30 дней,
+# тест восстановления в scratch-БД без касания боевых данных.
+# Нужна BACKUP_ENCRYPTION_KEY в .env (генерация: openssl rand -base64 32).
+
+backup: ## Зашифрованный бэкап PostgreSQL в ./backups (+ retention старых копий)
+	scripts/backup.sh backup
+
+backup-restore-test: ## Проверка бэкапа: восстановление в временную scratch-БД + читаемость (боевые данные не трогаются)
+	scripts/backup.sh restore-test
 
 # --------------------- CI/CD ---------------------
 # Рекомендуемый порядок: ci-setup (опционально) -> ci-build (quality gate) -> ci-test -> ci-run.

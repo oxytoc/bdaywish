@@ -9,3 +9,15 @@ build/
 PLAN.md
 README.md
 docker-compose.yml
+
+# --- M6b2: инфра-гигиена ---
+# Dev TLS-сертификаты/ключи: НЕ должны попадать в контекст сборки (и тем более в слои образа).
+certs/
+# Локально установленный JDK (scripts/jdk.sh) и служебные каталоги тулинга —
+# не часть артефакта приложения.
+.tools/
+.opencode/
+.playwright-mcp/
+opencode.json
+# Каталог бэкапов (scripts/backup.sh) — дампы БД не должны ехать в образ.
+backups/

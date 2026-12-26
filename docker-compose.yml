@@ -1,7 +1,12 @@
 # Модульный монолит: Caddy (HTTPS) + Spring Boot App (внутренний HTTP) + PostgreSQL (внутренняя сеть)
+#
+# Сети (M6b2): frontend — caddy+app (внешний трафик), backend — app+postgres (данные).
+# Приложение в обеих сетях: принимает запросы от Caddy и ходит в БД; БД и Caddy
+# друг с другом не видят.
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-birthday}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -14,13 +19,14 @@ services:
       timeout: 5s
       retries: 10
     networks:
-      - internal
+      - backend
     # Порт на хост НЕ пробрасываем — БД доступна только приложению внутри Docker-сети
 
   app:
     build:
       context: .
       dockerfile: docker/Dockerfile
+    restart: unless-stopped
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-birthday}
       DATABASE_USER: ${POSTGRES_USER:-postgres}
@@ -29,30 +35,55 @@ services:
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      # TLS-опции SMTP (env-имена из application.yml, коммит 1503b77). Дефолты продублированы
+      # ЯВНО (не пустая строка): пустое значение переопределило бы дефолт application.yml
+      # и выключило бы STARTTLS (порт 587 — Gmail и т.п.).
+      MAIL_SSL_ENABLE: ${MAIL_SSL_ENABLE:-false}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
       # Биндинг через явные placeholder'ы в application.yml (relaxed-binding APP_BASE_URL →
       # app.notification.base-url НЕ мапит): app.notification.base-url=${APP_BASE_URL:...},
       # app.email.provider=${APP_EMAIL_PROVIDER:stub}, app.email.from=${MAIL_FROM:} (ревью M4, MINOR-3).
       APP_BASE_URL: ${APP_BASE_URL:-https://${DOMAIN:-localhost}}
       APP_EMAIL_PROVIDER: ${APP_EMAIL_PROVIDER:-stub}
       MAIL_FROM: ${MAIL_FROM:-}
+      # Шифрование реквизитов at-rest (M6a): пусто в dev — шифрование выключено,
+      # под prod-профилем fail-fast на старте приложения.
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
       VK_COMMUNITY_TOKEN: ${VK_COMMUNITY_TOKEN:-}
       DOMAIN: ${DOMAIN:-localhost}
+      # За Caddy/HTTPS — Secure-куки (дефолт application.yml уже true; явно — для наглядности)
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
     depends_on:
       postgres:
         condition: service_healthy
     networks:
-      - internal
+      - frontend
+      - backend
     expose:
       - "8080"
     # Порт на хост НЕ пробрасываем — к приложению проксирует Caddy
+    # Healthcheck (M6b2): actuator /actuator/health через curl (рантайм-образ, docker/Dockerfile).
+    # start_period — время JVM-старта (Spring Boot + Flyway); до него проверки не считаются
+    # отказом (стартуем с --wait: caddy ждёт app healthy).
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   caddy:
     image: caddy:2-alpine
+    restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:-localhost}
+      # БЕЗ дефолта localhost (M6b2): пустой DOMAIN → пустой site-address → Caddy падает
+      # на старте (fail-fast, эшелон 2 для `make docker-up` в обход run.sh; эшелон 1 —
+      # проверка DOMAIN в scripts/run.sh prod). Caddyfile.dev имеет собственный дефолт
+      # {$DOMAIN:localhost} — dev-путь не затронут.
+      DOMAIN: ${DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL:-}
       # Пути к сертификатам внутри контейнера (использует Caddyfile.dev)
       TLS_CERT_FILE: ${TLS_CERT_FILE:-/certs/dev-cert.pem}
@@ -66,12 +97,15 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     networks:
-      - internal
+      - frontend
 
 networks:
-  internal:
+  frontend:
+    driver: bridge
+  backend:
     driver: bridge
 
 volumes:

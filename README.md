@@ -77,6 +77,9 @@ POSTGRES_PASSWORD=change-me
 # Домен для Caddy/Let's Encrypt (локально можно не задавать → localhost)
 DOMAIN=localhost
 ACME_EMAIL=you@example.com
+# ACME_EMAIL ОБЯЗАТЕЛЕН для реального prod-домена (Let's Encrypt шлёт
+# уведомления об истечении сертификата; scripts/run.sh prod fail-fast при пустом
+# ACME_EMAIL для не-localhost домена); для localhost не нужен (local CA).
 
 # Сессии (false для локального bootRun по HTTP, true за Caddy/HTTPS)
 SESSION_COOKIE_SECURE=true
@@ -125,6 +128,44 @@ curl http://localhost:8080/actuator/health
 > Gradle-демон через `gradle/gradle-daemon-jvm.properties`). Голый `./gradlew` работает
 > с любой системной Java 17–27 (включая 25/26): демон сам стартует на JDK 21, а foojay
 > при отсутствии авто-скачает Temurin 21 в `~/.gradle/jdks/...`.
+
+## Бэкапы
+
+Шифрованные дампы PostgreSQL (`scripts/backup.sh`, PLAN §5 M6 / §13.12):
+`pg_dump -Fc` → `openssl enc -aes-256-cbc -pbkdf2` → `backups/birthday-<timestamp>.dump.enc`.
+Retention — авто-удаление копий старше `BACKUP_RETENTION_DAYS` дней (default 30;
+диапазон 14–30 — Политика конфиденциальности, 152-ФЗ).
+
+```bash
+# 1. Ключ шифрования — ОБЯЗАТЕЛЕН (без него скрипт падает). Сгенерируйте и добавьте в .env:
+openssl rand -base64 32   # → BACKUP_ENCRYPTION_KEY=... в .env
+
+# 2. Бэкап (дамп + шифрование + retention старых копий)
+make backup               # = scripts/backup.sh backup
+
+# 3. Проверка восстановления: дешифровка → восстановление во ВРЕМЕННУЮ scratch-БД
+#    → проверка читаемости → удаление scratch. Боевые данные НЕ затрагиваются.
+make backup-restore-test  # = scripts/backup.sh restore-test
+```
+
+**Регулярность (cron):** настройте сами, например ежедневно в 03:00:
+
+```cron
+0 3 * * * cd /opt/birthday-app && scripts/backup.sh backup >> backups/backup.log 2>&1
+```
+
+(`BACKUP_ENCRYPTION_KEY` подхватывается из `.env`; каталог `backups/` — в `.gitignore`.)
+
+**Аварийное восстановление** (перетирает целевую БД `POSTGRES_DB`):
+
+```bash
+scripts/backup.sh restore backups/birthday-<timestamp>.dump.enc
+```
+
+Переопределения (env или `.env`): `BACKUP_DIR` (default `./backups`),
+`BACKUP_RETENTION_DAYS` (default 30), `BACKUP_PG_CONTAINER` — контейнер PostgreSQL,
+если стек работает не через основной `docker-compose.yml` (например, dev-db compose).
+Внутри контейнера PostgreSQL соединение идёт по локальному сокету — пароль не нужен.
 
 ## Дальше
 

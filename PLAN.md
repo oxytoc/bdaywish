@@ -504,10 +504,10 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 - [x] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
 - [x] **SRI (subresource integrity)** для CDN-ресурсов — M6b1: sha384 + crossorigin для DaisyUI/HTMX (cdn.jsdelivr.net, отдаёт ACAO *); Tailwind — пин versioned URL `/3.4.17` БЕЗ SRI (cdn.tailwindcss.com не отдаёт ACAO, SRI требует CORS-режим — недостижим, доказано в браузере; долг: сборка Tailwind на билде) (см. примечания M6b1).
 - [x] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
-- [ ] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления.
+- [x] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления. (M6b2: `scripts/backup.sh` — backup/restore/restore-test; см. примечания M6b2.)
 - [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
 - [ ] Политику конфиденциальности + условия использования; **РФ-хостинг** (локализация ПДн, §12).
-- [ ] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`.
+- [x] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`. (M6b2: см. примечания M6b2.)
 - [x] **CSP-заголовок** — на уровне приложения (SecurityConfig headers), а не Caddy — тестуемо MockMvc (M6b1; см. примечания M6b1).
 - [ ] Нагрузочное/интеграционное тестирование ключевых сценариев.
 
@@ -620,6 +620,91 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   DaisyUI/HTMX + reverse-guard для Tailwind: src=`/3.4.17`, integrity/crossorigin отсутствуют,
 >   регрессия «нет inline-`<script>`/on*-обработчиков»); HtmxCsrfTest — без изменений
 >   (поведение HTMX/CSRF не менялось).
+
+> **Примечания реализации (M6b2 — инфра-гигиена Docker + бэкапы):**
+> - **Dockerfile non-root:** рантайм-база `eclipse-temurin:21-jre` (Ubuntu) — минимальный
+>   риск против alpine/musl. curl УЖЕ присутствует в базовом образе (эмпирически проверено:
+>   `/usr/bin/curl` в temurin:21-jre из коробки, базовый слой сам ставит curl/wget/gnupg)
+>   — healthcheck в compose работает без доустановки. Первичная доустановка curl через
+>   apt-get была избыточной и УДАЛЕНА по ревью (минус ~10 МБ и минута сборки).
+>   Непивилегированный пользователь `app` (system, nologin), `COPY --chown`, `USER app`.
+>   Живая проверка: `docker compose exec app id` → `uid=999(app)`; после удаления apt-слоя —
+>   `docker run --rm --entrypoint sh <образ> -c 'command -v curl && id'` → curl найден,
+>   uid=999(app). Build-стадия и кэширование слоёв зависимостей не тронуты.
+> - **compose:** `restart: unless-stopped` всем трём сервисам; split сетей
+>   `frontend` (caddy+app) / `backend` (app+postgres) — БД и Caddy не видят друг друга;
+>   healthcheck app — `curl -fsS /actuator/health` (interval 10s, timeout 5s, retries 10,
+>   start_period 60s — JVM-старт); caddy `depends_on: app: condition: service_healthy`
+>   (было просто `- app`). Пробросы env добавлены: `APP_ENCRYPTION_KEY` (M6a),
+>   `MAIL_SSL_ENABLE`/`MAIL_STARTTLS` (SMTP-TLS, коммит 1503b77), `SESSION_COOKIE_SECURE`
+>   (дефолт true — за Caddy/HTTPS). **Отклонение от ТЗ:** MAIL_* проброшены с явными
+>   дефолтами `false`/`true`, а НЕ пустой строкой — пустое значение переопределило бы
+>   дефолт application.yml и выключило бы STARTTLS (порт 587 — Gmail и т.п.).
+> - **.dockerignore:** добавлены `certs/` (КРИТИЧНО — dev-сертификаты/ключи не должны
+>   ехать в контекст и слои образа), `.tools/`, `.opencode/`, `.playwright-mcp/`,
+>   `opencode.json`, `backups/`; существующие записи сохранены.
+> - **Fail-fast DOMAIN (2 эшелона):** (1) `scripts/run.sh` prod — ОБЕ ветки (стек и
+>   `--host`): `require_domain()` после загрузки `.env`, пусто → понятная ошибка + exit 1
+>   (проверено: exit=1 в обоих вариантах; dev не тронут). (2) `docker/Caddyfile` (prod) —
+>   site-address `{$DOMAIN}` БЕЗ дефолта `:localhost` + в compose DOMAIN для caddy
+>   `${DOMAIN:-}` (без дефолта): пустой DOMAIN → пустой site-address → Caddy падает на
+>   старте (живая проверка: контейнер ушёл в Restarting; после восстановления — 200).
+>   Caddyfile.dev имеет собственный дефолт `{$DOMAIN:localhost}` — dev-путь не затронут.
+>   Нюанс: ошибка Caddy при пустом DOMAIN звучит как «unrecognized global option»
+>   (парсинг-артефакт пустого site-address) — важно сам факт падения, а не формулировка.
+> - **ACME-хаpденинг (M6b2, доработка по ревью):** (1) `docker/Caddyfile` —
+>   `email {$ACME_EMAIL:admin@localhost}`: раньше `{$ACME_EMAIL:}` при пустой
+>   ACME_EMAIL ронял ПАРСЕР Caddy («wrong argument count after 'email'») ещё до
+>   site-блоков — ломался даже localhost-старт; fallback лишь защищает парсер.
+>   (2) `scripts/run.sh` prod-СТЕК — `require_acme_email()`: DOMAIN задан, НЕ
+>   localhost, ACME_EMAIL пуста → fail-fast с понятным сообщением (по образцу
+>   require_domain); для localhost local CA — email не нужен; prod --host не
+>   тронут (Caddy не запускает). Проверено: `caddy validate` с пустым ACME_EMAIL
+>   для DOMAIN=localhost и DOMAIN=example.com → Valid configuration; harness
+>   ветки require_acme_email (4 кейса). Caddyfile.dev НЕ тронут.
+> - **Бэкапы (`scripts/backup.sh`):** режимы `backup` / `restore <file>` /
+>   `restore-test [file]`. Шифрование: `openssl enc -aes-256-cbc -pbkdf2 -salt -md sha256
+>   -iter 20000` — явные `-md`/`-iter`, т.к. дефолты различаются у реализаций openssl
+>   (LibreSSL/OpenSSL 1.x/3.x); `-pbkdf2` эмпирически проверен на macOS (LibreSSL 3.3.6 —
+>   поддерживается). Доступ к PG: контейнер резолвится через `docker compose ps -q
+>   postgres`, переопределение `BACKUP_PG_CONTAINER` (smoke-тесты, dev-db compose).
+>   Retention: `find -mtime +BACKUP_RETENTION_DAYS` (дефолт 30; вне 14–30 — warning;
+>   PLAN §13.12). Файлы: `backups/birthday-<timestamp>.dump.enc`; запись через `.part`
+>   (перенос только при успехе пайплайна). `restore-test`: scratch-БД
+>   (`birthday_restore_test`) — drop/create/restore/проверка читаемости (таблицы в public
+>   схеме)/drop — боевые данные не затрагиваются. `.env` загружается с приоритетом
+>   явного env (иначе нельзя переопределить POSTGRES_DB/контейнер без правки .env).
+>   Доработки по ревью (MINOR): (a) guard `BACKUP_SCRATCH_DB != POSTGRES_DB` СРАЗУ
+>   после резолва переменных, до любых обращений к БД — опечатка в .env (scratch =
+>   боевая БД) больше не снесёт боевые данные DROP'ом; (b) `.part`-обрубки: trap EXIT
+>   в do_backup удаляет временный файл при любом выходе (ошибка/SIGINT/SIGTERM),
+>   retention дополнительно матчит `*.dump.enc.part` — страховка от SIGKILL (не
+>   ловится ничем); (c) trap EXIT в do_restore_test — best-effort `drop_scratch_db`
+>   при любом выходе из функции (падение psql-проверки под set -e раньше осиротело бы
+>   scratch-БД); explicit drop happy path сохранён для точности сообщения.
+>   Makefile: цели `backup` / `backup-restore-test` (секция «Бэкапы»); README — раздел
+>   «Бэкапы» (пользование, пример cron — сам cron НЕ устанавливается, retention,
+>   восстановление); `.env.example` — BACKUP_ENCRYPTION_KEY/BACKUP_DIR/BACKUP_RETENTION_DAYS;
+>   `.gitignore` — `backups/`.
+> - **Smoke бэкапов (эмпирически, изолированно):** временный контейнер
+>   `bday-backup-smoke` (postgres:17-alpine, БЕЗ host-портов): таблица+строки → backup →
+>   маркер НЕ найден в шифртексте (`grep -a`) → дешифровка = валидный PGDMP
+>   (`pg_restore --list`) → неверный ключ → ошибка дешифровки → retention удалил фейковый
+>   «старый» файл (touch -t, mtime 45 дн.) → restore-test (scratch восстановлена, 1
+>   таблица, удалена; боевая БД не тронута) → restore в боевую (строка с маркером
+>   восстановлена). Дополнительно: backup дефолтного пути на живом стеке (compose-резолв +
+>   `.env`): 8 таблиц реальной схемы, restore-test OK. Контейнер и артефакты удалены.
+> - **Живой стек (Colima):** `docker compose build` OK (build-стадия закэширована,
+>   runtime пересобран); `up -d --build --wait` → все healthy; app `uid=999(app)`;
+>   split сетей подтверждён `docker network inspect` (frontend: caddy+app; backend:
+>   app+postgres); postgres без host-портов (`docker port` пусто); `curl -sk
+>   https://localhost/login` → 200 (+ HTTP→HTTPS 308, edge-заголовки HSTS/nosniff/XFO/
+>   Referrer-Policy); в конце `docker compose down` БЕЗ `-v` (тома сохранены).
+> - **Исправлено по итогам верификации:** в backup.sh был двойной `dirname`
+>   (`SCRIPT_DIR` уже содержал путь к корню проекта, `PROJECT_DIR` поднимался на уровень
+>   выше) → `.env` и compose-проект не находились; исправлено на канонический паттерн
+>   (`generate-dev-certs.sh`). Smoke-тест изначально проходил только благодаря явным
+>   env-переопределениям — после исправления перепрогон зелёный.
 
 ---
 
