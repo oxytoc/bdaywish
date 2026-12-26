@@ -1,5 +1,6 @@
 package com.birthday.app.notification
 
+import com.birthday.app.config.PgAdvisoryLock
 import com.birthday.app.config.SchedulerProperties
 import com.birthday.app.notification.config.NotificationProperties
 import com.birthday.app.notification.model.NotificationChannelType
@@ -30,8 +31,10 @@ import java.time.Instant
  *
  * **Защита от двойной отправки:** перед доставкой — условный [claimForProcessing]
  * (атомарный `attempts++` + lock-окно `next_retry_at`), возвращающий 0, если запись уже захвачена
- * другим poll'ом. Это best-effort при **single-instance** assumption; при нескольких инстансах
- * (M6) нужен распределённый лок — **M6: ShedLock** (см. также dedup-карту крона).
+ * другим poll'ом. Дополнительная защита при **нескольких инстансах** (M6, PLAN.md §5 M6): весь
+ * poll-цикл — под PostgreSQL session-level advisory-локом ([PgAdvisoryLock], ключ
+ * [PgAdvisoryLock.SENDER_LOCK_KEY]) — параллельный poll второго инстанса пропускается (try-lock →
+ * null); claim-окно остаётся second-line-of-defence внутри одного инстанса.
  *
  * **Тестируемость:** [sendDue] вызывается вручную в тестах с инжектным [Clock] (без sleep);
  * авто-триггер [scheduledPoll] гасится `app.scheduler.enabled=false` в тестах.
@@ -44,6 +47,7 @@ class NotificationSender(
     private val properties: NotificationProperties,
     private val schedulerProperties: SchedulerProperties,
     private val clock: Clock,
+    private val advisoryLock: PgAdvisoryLock,
 ) {
 
     private val log = LoggerFactory.getLogger(NotificationSender::class.java)
@@ -59,8 +63,18 @@ class NotificationSender(
         sendDue()
     }
 
-    /** Забирает готовые к доставке записи и обрабатывает каждую (публично для тестов). */
+    /**
+     * Забирает готовые к доставке записи и обрабатывает каждую (публично для тестов).
+     *
+     * Весь poll-цикл — под advisory-локом [PgAdvisoryLock.SENDER_LOCK_KEY] (M6, PLAN.md §5 M6):
+     * при нескольких инстансах параллельный poll пропускается (try-lock → null).
+     */
     fun sendDue() {
+        advisoryLock.withTryLock(PgAdvisoryLock.SENDER_LOCK_KEY) { processDue() }
+    }
+
+    /** Тело poll-цикла (вызывается под локом [sendDue]). */
+    private fun processDue() {
         val now = clock.instant()
         val due = repository.findDue(now)
         for (record in due) {

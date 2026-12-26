@@ -1,6 +1,8 @@
 package com.birthday.app.birthday.model
 
+import com.birthday.app.common.EncryptedPaymentDetailsConverter
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -62,11 +64,12 @@ class BirthdayEvent {
      * Формат jsonb (маппинг M5, `SqlTypes.JSON`): `{method: "PHONE_SBP"|"CARD", account: String,
      * bank: String}` — все ключи опциональны, отсутствие ключа → fallback на реквизит workspace
      * (эффективные реквизиты разрешает `com.birthday.app.payment.service.PaymentDetailsResolver`).
-     * Чувствительные ПДн (PAN не храним — только маска/телефон, §4.2/§7); хранятся открытым
-     * текстом — шифрование at-rest на уровне приложения — задача M6 (PLAN.md §5 M6, MINOR-5
-     * ревью M5).
+     * Чувствительные ПДн (PAN не храним — только маска/телефон, §4.2/§7); шифруются at-rest
+     * (AES-256-GCM) через [EncryptedPaymentDetailsConverter] — jsonb-конверт `{"__enc": "ENC:v1:…"}`,
+     * dual-read legacy plaintext (M6, PLAN.md §5 M6, MINOR-5 ревью M5).
      */
     @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = EncryptedPaymentDetailsConverter::class)
     @Column(name = "custom_payment_details")
     var customPaymentDetails: Map<String, Any>? = null
 

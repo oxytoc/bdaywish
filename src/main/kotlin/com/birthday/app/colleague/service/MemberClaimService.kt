@@ -90,10 +90,17 @@ class MemberClaimService(
      * Поиск — с pessimistic-локом строки ([WorkspaceMemberRepository.findByInviteTokenForUpdate],
      * MINOR-3): параллельные claim'ы одного токена сериализуются, второй видит уже погашенный
      * токен (после READ COMMITTED-повторного чтения под локом invite_token = null).
+     *
+     * TTL (M6, §13.13, V9): истёкший `invite_token_expires_at` → [InviteExpiredException]
+     * (подкласс [InvalidInviteException] — понятное сообщение «приглашение истекло» в UI).
+     * `inviteTokenExpiresAt == null` (legacy-строка до V9 без токена / defensive) — не считается
+     * истёкшим: backfill V9 выставляет expiry всем строкам с токеном, новые токены всегда с TTL.
      */
     private fun requireActiveInvite(rawToken: String): WorkspaceMember {
         val member = workspaceMemberRepository.findByInviteTokenForUpdate(rawToken) ?: throw InvalidInviteException()
         if (member.userId != null || member.inviteToken == null) throw InvalidInviteException()
+        val expiresAt = member.inviteTokenExpiresAt
+        if (expiresAt != null && expiresAt.isBefore(Instant.now())) throw InviteExpiredException()
         return member
     }
 

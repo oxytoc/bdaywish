@@ -96,6 +96,19 @@ class ProfileController(
         return "redirect:/profile"
     }
 
+    /**
+     * Удаление аккаунта (M6, PLAN.md §5 M6/§13.12 — кнопка «Удалить аккаунт» в профиле).
+     * [UserService.deleteAccount]: учётка + auth_tokens удаляются (каскад V4), членства в
+     * командах остаются как данные коллег (workspace_members.user_id → NULL, V3 SET NULL);
+     * все живые сессии гасятся (включая текущую) → следующий запрос анонимный → /login.
+     * Форма с JS-подтверждением (profile.html); CSRF — th:action (правило 3 AGENTS.md).
+     */
+    @PostMapping("/profile/delete")
+    fun deleteAccount(authentication: Authentication): String {
+        userService.deleteAccount(currentUserId(authentication))
+        return "redirect:/login?account-deleted"
+    }
+
     private fun currentUserId(authentication: Authentication): Long =
         userRepository.findByEmail(authentication.name)?.id
             ?: throw AccessDeniedException("Пользователь не найден: ${authentication.name}")

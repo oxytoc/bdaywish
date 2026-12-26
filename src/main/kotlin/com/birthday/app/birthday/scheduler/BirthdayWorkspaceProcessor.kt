@@ -24,7 +24,7 @@ import java.time.temporal.ChronoUnit
  * Обработка одной команды кроном дней рождения (PLAN.md §5 M4–M5, §10) — **в транзакции**
  * (вызывается [BirthdayCron.run] как отдельный бин, чтобы `@Transactional`-прокси сработал).
  *
- * Три шага:
+ * Четыре шага:
  * 1. **Автосоздание событий** — для каждого member'а вычисляется БЛИЖАЙШИЙ ДР (этот год, если
  *    `event_date` не в прошлом, иначе следующий год); если события на этот год нет — создаётся
  *    (UPCOMING) через [EventService.createEventInternal] (системный актор, без admin-контекста).
@@ -39,21 +39,31 @@ import java.time.temporal.ChronoUnit
  *      [FundraisingStartResult.SKIPPED_NO_TREASURER] (нет treasurer'а, §4.4) — переход НЕ
  *      выполнен: skip + log.warn (НЕ исключение — не роняем обработку остальных событий/команд);
  *      админ назначает treasurer'а на странице события (предупреждение в UI).
- * 3. **Напоминания о сборах (M5, §5):** для событий в FUNDRAISING с `days_until >= 0` — плательщикам
+ * 3. **Завершение прошедших событий (M6, §5/§13.2):** события с `event_date < localToday`
+ *    (любой статус) → COMPLETED ([EventService.completeEventInternal]). Покрывает и события, не
+ *    дошедшие до FUNDRAISING (например, без treasurer'а — §4.4): после даты событие закрывается,
+ *    а не «висит» активным. COMPLETED видно имениннику (anti-spoiler: скрыты только активные —
+ *    [com.birthday.app.birthday.service.EventSpoilerGuard]); напоминания для него прекращаются.
+ *    Событие на следующий год создаёт шаг 1 (ближайший ДР: дата этого года прошла → следующий год).
+ * 4. **Напоминания о сборах (M5, §5):** для событий в FUNDRAISING с `days_until >= 0` — плательщикам
  *    со статусом взноса PENDING enqueue PAYMENT_REMINDER с `remind_no = 1 + count(PAYMENT_REMINDER
  *    пары (event, member))`. Частота — ежедневно до event_date (команда обрабатывается один раз
- *    за локальный день — дедуп-карта [BirthdayCron]; дубли внутри дня отсекаются уникатом outbox'а
- *    `(event, member, type, remind_no)`). События, перешедшие в FUNDRAISING В ЭТОМ прогоне,
+ *    за локальный день — дедуп-карта [BirthdayCron]). Уникат outbox'а `(event, member, type,
+ *    remind_no)` отсекает дубли ОДНОГО remind_no, но не дедуплицирует напоминания кросс-инстанс
+ *    в пределах дня (второй инстанс инкрементит remind_no) — известный долг, MINOR-1 ревью M6a,
+ *    примечания M6a PLAN.md. События, перешедшие в FUNDRAISING В ЭТОМ прогоне,
  *    из напоминаний ИСКЛЮЧЕНЫ (MINOR-3 ревью M5: в день перехода плательщик уже получил
  *    FUNDRAISING_START — «вы ещё не отметили перевод» был бы сбивающим дублем). Останов — взнос
- *    SENT/CONFIRMED или событие COMPLETED ((COMPLETED-очистка — M6)). Решение задокументировано
+ *    SENT/CONFIRMED или событие COMPLETED (завершающий шаг 3 выше). Решение задокументировано
  *    в примечаниях M5 PLAN.md.
  *
  * **Идемпотентность:** повторный прогон в тот же день / при сбое не даёт дублей — уникаты БД
  * `(member, event_date)` (события), `(event_id, payer_member_id)` (взносы, V6) и
  * `(event_id, member_id, type, remind_no)` (outbox) + переходы гейтятся текущим статусом
  * ([EventService] internal-методы бросают [com.birthday.app.birthday.service.InvalidEventTransitionException]
- * на недопустимом переходе, здесь он ловится и пропускается).
+ * на недопустимом переходе, здесь он ловится и пропускается). Исключение — PAYMENT_REMINDER
+ * кросс-инстанс в пределах одного дня (remind_no инкрементится; см. шаг 4 и примечания M6a
+ * PLAN.md, MINOR-1 ревью M6a).
  *
  * Переходы внутри одного прогона взаимно исключены (`else if`): событие не «перепрыгивает» из
  * UPCOMING сразу в FUNDRAISING, минуя окно запроса вишлиста — сначала WISH_REQUESTED (именинник
@@ -87,6 +97,7 @@ class BirthdayWorkspaceProcessor(
         val workspaceId = workspace.id ?: return
         autoCreateEvents(workspace, localToday)
         val startedFundraising = applyWindowTransitions(workspace, localToday)
+        completePastEvents(workspace, localToday)
         applyPaymentReminders(workspace, localToday, startedFundraising)
     }
 
@@ -124,7 +135,7 @@ class BirthdayWorkspaceProcessor(
             if (event.status == BirthdayEventStatus.COMPLETED) continue
             val eventId = event.id ?: continue
             val daysUntil = ChronoUnit.DAYS.between(localToday, event.eventDate)
-            if (daysUntil < 0) continue // день рождения уже прошёл — COMPLETED/очистка это M6 (§5)
+            if (daysUntil < 0) continue // день рождения уже прошёл — завершает completePastEvents (M6, шаг 3)
             try {
                 if (applyTransitionForEvent(workspace, event, eventId, daysUntil)) {
                     startedFundraising += eventId
@@ -197,12 +208,37 @@ class BirthdayWorkspaceProcessor(
     }
 
     /**
-     * Шаг 3 (M5, §5): напоминания о неоплаченных взносах. Для каждого события в FUNDRAISING с
+     * Шаг 3 (M6, §5/§13.2): завершение прошедших событий. Все события с `event_date < localToday`
+     * в любом статусе, кроме COMPLETED, переводятся в COMPLETED
+     * ([EventService.completeEventInternal] — идемпотентен, допустим из любого статуса): событие,
+     * не дошедшее до FUNDRAISING (например, без treasurer'а — §4.4), после даты закрывается, а не
+     * «висит» активным. COMPLETED-событие видно имениннику (anti-spoiler: скрыты только активные —
+     * [com.birthday.app.birthday.service.EventSpoilerGuard]); напоминания о сборах для него
+     * прекращаются (гейт статуса в [applyPaymentReminders]). Событие на следующий год уже создано
+     * шагом 1 ([autoCreateEvents]: ближайший ДР — если дата этого года прошла, следующий год).
+     */
+    private fun completePastEvents(workspace: Workspace, localToday: LocalDate) {
+        val workspaceId = workspace.id!!
+        for (event in birthdayEventRepository.findByWorkspaceId(workspaceId)) {
+            if (event.status == BirthdayEventStatus.COMPLETED) continue
+            val eventId = event.id ?: continue
+            if (event.eventDate.isBefore(localToday)) {
+                eventService.completeEventInternal(eventId, workspaceId)
+            }
+        }
+    }
+
+    /**
+     * Шаг 4 (M5, §5): напоминания о неоплаченных взносах. Для каждого события в FUNDRAISING с
      * `days_until >= 0` (event_date ещё не наступил; COMPLETED отсеивается статусом) — плательщикам
      * со статусом взноса PENDING enqueue PAYMENT_REMINDER:
      * `remind_no = 1 + count(PAYMENT_REMINDER пары (event, member))` — серия напоминаний через
      * разные remind_no не блокируется уникатом outbox'а; дедуп «того же локального дня» — дедуп-карта
      * [BirthdayCron] (команда обрабатывается один раз за день) + уникат `(event, member, type, remind_no)`.
+     * **Ограничение униката (MINOR-1 ревью M6a):** он отсекает дубли ОДНОГО remind_no (TOCTOU-гонка,
+     * повторный enqueue), но НЕ дедуплицирует PAYMENT_REMINDER кросс-инстанс в пределах дня — второй
+     * инстанс, выигравший лок позже, инкрементит remind_no и ставит дубль (долг single-instance MVP,
+     * примечания M6a PLAN.md).
      * Останов: взнос SENT/CONFIRMED (не PENDING — не попадает в выборку) или событие COMPLETED.
      * Частота — ежедневно до event_date (решение задокументировано в примечаниях M5 PLAN.md).
      *
@@ -218,7 +254,7 @@ class BirthdayWorkspaceProcessor(
             val eventId = event.id ?: continue
             if (eventId in startedToday) continue // переход этим прогоном — FUNDRAISING_START уже поставлен (MINOR-3)
             val daysUntil = ChronoUnit.DAYS.between(localToday, event.eventDate)
-            if (daysUntil < 0) continue // ДР уже прошёл — COMPLETED/очистка это M6 (§5)
+            if (daysUntil < 0) continue // ДР уже прошёл — событие завершает completePastEvents (M6, шаг 3)
             for (contribution in contributionRepository.findByEventIdAndStatus(eventId, PaymentStatus.PENDING)) {
                 val payer = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, contribution.payerMemberId!!)
                 if (payer == null) continue // defensive: каскады V6/V3 не должны допускать

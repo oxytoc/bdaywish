@@ -176,6 +176,32 @@ class WorkspaceService(
         workspaceMemberRepository.findByWorkspaceId(workspaceId).size
 
     /**
+     * Удаляет workspace ВМЕСТЕ со всеми данными команды (M6, PLAN.md §5 M6/§13.12, §4.7
+     * каскады): `workspaces → workspace_members → birthday_events → contributions /
+     * notification_logs` — `ON DELETE CASCADE` на уровне БД (V2/V3/V5/V6/V7), один DELETE
+     * сносит всё дерево. Только **ADMIN** этого workspace (изоляция: не-member / MEMBER →
+     * [AccessDeniedException] → 403).
+     *
+     * `users` НЕ удаляются (решение §13.12 — мультикомандность): учётки остаются, членства
+     * снимаются каскадом; `users.last_active_workspace_id`, указывающий на удалённый workspace,
+     * чистится ([com.birthday.app.user.repository.UserRepository.clearLastActiveWorkspace]);
+     * dangling-ключ сессии активного пользователя подменяется fallback'ом
+     * [getActiveWorkspace] при следующем запросе.
+     *
+     * @throws AccessDeniedException если acting не ADMIN workspace (или не member).
+     */
+    @Transactional
+    fun deleteWorkspace(workspaceId: Long, actorUserId: Long) {
+        val role = roleInWorkspace(workspaceId, actorUserId)
+            ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        if (role != WorkspaceMemberRole.ADMIN) {
+            throw AccessDeniedException("Удаление команды доступно только администратору команды")
+        }
+        userRepository.clearLastActiveWorkspace(workspaceId)
+        workspaceRepository.deleteById(workspaceId)
+    }
+
+    /**
      * Роль пользователя в workspace (null — не member). Для дашборда: invite_code
      * рендерится только ADMIN'ам (ревью M1.3, MINOR-6).
      *

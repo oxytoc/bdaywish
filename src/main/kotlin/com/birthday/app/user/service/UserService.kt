@@ -26,6 +26,7 @@ class UserService(
     private val passwordEncoder: PasswordEncoder,
     private val emailSender: EmailSender,
     private val authLinkBuilder: AuthLinkBuilder,
+    private val userSessionRegistry: UserSessionRegistry,
 ) {
 
     /**
@@ -104,6 +105,23 @@ class UserService(
         authTokenRepository.invalidateUnusedByUser(user.id!!, AuthTokenType.EMAIL_VERIFY, Instant.now())
         issueEmailVerifyToken(user)
         return true
+    }
+
+    /**
+     * Удаляет учётную запись пользователя (M6, PLAN.md §5 M6/§13.12 — кнопка «Удалить аккаунт»
+     * в профиле). Каскады БД (схема §4): `auth_tokens` — ON DELETE CASCADE (V4);
+     * `workspace_members.user_id` — ON DELETE SET NULL (V3): записи-коллеги в командах
+     * ОСТАЮТСЯ как данные команды (имя/ДР/email), привязка к аккаунту снимается — решение
+     * §13.12: удаление аккаунта не сносит данные команд (для этого — удаление workspace,
+     * workspace, [com.birthday.app.tenant.service.WorkspaceService.deleteWorkspace]).
+     *
+     * Все живые сессии пользователя гасятся ([UserSessionRegistry.invalidateAllForUser]) —
+     * включая сессию, выполнившую удаление (дальнейшие запросы — анонимные → /login).
+     */
+    @Transactional
+    fun deleteAccount(userId: Long) {
+        userRepository.deleteById(userId)
+        userSessionRegistry.invalidateAllForUser(userId)
     }
 
     /** Выдаёт новый токен EMAIL_VERIFY: хэш в БД, открытый токен — только в письме. TTL 24ч. */

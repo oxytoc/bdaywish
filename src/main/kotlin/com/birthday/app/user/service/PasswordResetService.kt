@@ -17,8 +17,10 @@ import java.time.temporal.ChronoUnit
  * requestReset всегда даёт одинаковый ответ (защита от user enumeration);
  * resetPassword валидирует токен и меняет пароль на BCrypt-хэш.
  *
- * ОГРАНИЧЕНИЕ (M1.2): живые сессии пользователя после сброса пароля НЕ инвалидируются —
- * см. отчёт; вынесено в отдельную задачу (M6/бэклог безопасности).
+ * **Инвалидация живых сессий (M6, PLAN.md §5 M6):** после успешной смены пароля все живые
+ * сессии пользователя гасятся ([UserSessionRegistry.invalidateAllForUser]) — сессию, угнанную
+ * до сброса, больше нельзя использовать. Ограничение M1.2 («сессии после сброса НЕ
+ * инвалидируются») закрыто.
  */
 @Service
 class PasswordResetService(
@@ -27,6 +29,7 @@ class PasswordResetService(
     private val passwordEncoder: PasswordEncoder,
     private val emailSender: EmailSender,
     private val authLinkBuilder: AuthLinkBuilder,
+    private val userSessionRegistry: UserSessionRegistry,
 ) {
 
     /**
@@ -89,6 +92,9 @@ class PasswordResetService(
             throw InvalidAuthTokenException()
         }
         user.passwordHash = passwordEncoder.encode(newPassword)
+        // M6 (PLAN.md §5 M6): гасим ВСЕ живые сессии пользователя — угнанная до сброса сессия
+        // должна стать невалидной (иначе атакующий сохраняет доступ при уже новом пароле).
+        userSessionRegistry.invalidateAllForUser(user.id!!)
     }
 
     /**

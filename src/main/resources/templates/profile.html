@@ -71,6 +71,23 @@
         </div>
     </div>
 
+    <!-- Удаление аккаунта (M6, PLAN.md §5 M6/§13.12): учётка + токены удаляются; записи-коллеги
+         в командах остаются (данные команды), сессии гасятся. JS-подтверждение (необратимо). -->
+    <div class="card bg-base-100 shadow-xl border border-error/30">
+        <div class="card-body">
+            <h2 class="card-title text-lg text-error">Опасная зона</h2>
+            <p class="text-sm opacity-70">
+                Удаление аккаунта необратимо: учётная запись и токены подтверждения/сброса
+                будут удалены. Записи о вас как о коллеге в командах останутся (данные команд);
+                для удаления команды целиком — «Удалить команду» на дашборде (только для ADMIN).
+            </p>
+            <form th:action="@{/profile/delete}" method="post" class="mt-2"
+                  onsubmit="return confirm('Удалить аккаунт? Это действие необратимо.');">
+                <button type="submit" class="btn btn-error btn-sm">Удалить аккаунт</button>
+            </form>
+        </div>
+    </div>
+
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 

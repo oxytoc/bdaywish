@@ -1,5 +1,6 @@
 package com.birthday.app.birthday.scheduler
 
+import com.birthday.app.config.PgAdvisoryLock
 import com.birthday.app.config.SchedulerProperties
 import com.birthday.app.tenant.repository.WorkspaceRepository
 import org.slf4j.LoggerFactory
@@ -23,10 +24,20 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * **Дедупликация «утра»:** cron запускается ежечасно, но каждое утро (10:00, 11:00, … — все часы
  * `>= morning-hour`) команда должна обработаться ОДИН раз за локальный день. In-memory карта
- * `workspaceId → LocalDate` последней успешной обработки (single-instance assumption; при
- * нескольких инстансах — **M6: ShedLock**, см. KDoc [com.birthday.app.config.SchedulerConfig]).
- * После рестарта карта пуста → повторная обработка в это же утро безопасна (идемпотентность БД:
- * уникаты событий/outbox + гейт статусов — см. [BirthdayWorkspaceProcessor]).
+ * `workspaceId → LocalDate` последней успешной обработки (single-instance). После рестарта карта
+ * пуста → повторная обработка в это же утро безопасна (идемпотентность БД: уникаты событий/outbox
+ * + гейт статусов — см. [BirthdayWorkspaceProcessor]).
+ *
+ * **Несколько инстансов (M6, PLAN.md §5 M6):** весь проход защищён PostgreSQL session-level
+ * advisory-локом ([PgAdvisoryLock], ключ [PgAdvisoryLock.CRON_LOCK_KEY]) — параллельный прогон
+ * второго инстанса в тот же момент пропускается (try-lock → null). Дедуп-карта при этом остаётся
+ * per-instance: повторный прогон ПОСЛЕ освобождения лока (другой час/инстанс) идемпотентен на
+ * уровне БД для событий/переходов/взносов (уникаты + гейты статусов). **Исключение —
+ * PAYMENT_REMINDER (MINOR-1 ревью M6a):** `remind_no = 1 + count(...)` инкрементится каждым
+ * прогоном, поэтому второй инстанс, выигравший лок позже в ТОТ ЖЕ локальный день, поставит дубль
+ * напоминания (уникат `(event, member, type, remind_no)` не коллидирует — remind_no различается).
+ * Известный долг single-instance MVP (примечания M6a PLAN.md); в одноинстансной сборке недостижим
+ * (дедуп-карта закрывает повтор того же дня, advisory-лок — параллельный прогон).
  *
  * Обработка каждой команды — в отдельной транзакции ([BirthdayWorkspaceProcessor.processWorkspace]);
  * сбой одной команды не блокирует остальные (исключение логируется, команда повторится в следующий час).
@@ -41,6 +52,7 @@ class BirthdayCron(
     private val processor: BirthdayWorkspaceProcessor,
     private val clock: Clock,
     private val schedulerProperties: SchedulerProperties,
+    private val advisoryLock: PgAdvisoryLock,
 ) {
 
     private val log = LoggerFactory.getLogger(BirthdayCron::class.java)
@@ -64,8 +76,16 @@ class BirthdayCron(
      * Проходит по всем командам и обрабатывает те, у которых наступило локальное утро
      * (`hour >= morning-hour`) и которые ещё не обработаны сегодня (dedup-карта). Публичный метод
      * для тестов (вызывается с управляемыми часами напрямую).
+     *
+     * Весь проход — под advisory-локом [PgAdvisoryLock.CRON_LOCK_KEY] (M6, PLAN.md §5 M6): при
+     * нескольких инстансах параллельный прогон пропускается (try-lock → null, лог debug).
      */
     fun run() {
+        advisoryLock.withTryLock(PgAdvisoryLock.CRON_LOCK_KEY) { processAllWorkspaces() }
+    }
+
+    /** Тело прогона (вызывается под локом [run]). */
+    private fun processAllWorkspaces() {
         for (workspace in workspaceRepository.findAll()) {
             val workspaceId = workspace.id ?: continue
             val localNow = try {

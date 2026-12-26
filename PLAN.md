@@ -496,19 +496,91 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   `#temporals` (thymeleaf-extras-java8time) в проекте не подключён (зависимости не расширяли).
 
 ### M6 — Циклы, надёжность, удаление, деплой
-- [ ] После `event_date` → COMPLETED; новый event (UPCOMING) на следующий год.
-- [ ] `invite_token`: `invite_token_expires_at` (~7 дней, resend обновляет) и/или хранение хэша — миграция V9 (§13.13, долг M2/MINOR-4 ревью M5).
-- [ ] Шифрование реквизитов at-rest (workspace `payment_account`/`payment_bank_name` + event `custom_payment_details`) — единая задача (§4.2/§7, MINOR-5 ревью M5).
-- [ ] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
-- [ ] `spring-session-jdbc` (или осознанный отказ от persistence сессий).
-- [ ] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
+- [x] После `event_date` → COMPLETED; новый event (UPCOMING) на следующий год.
+- [x] `invite_token`: `invite_token_expires_at` (~7 дней, resend обновляет) и/или хранение хэша — миграция V9 (§13.13, долг M2/MINOR-4 ревью M5).
+- [x] Шифрование реквизитов at-rest (workspace `payment_account`/`payment_bank_name` + event `custom_payment_details`) — единая задача (§4.2/§7, MINOR-5 ревью M5).
+- [x] **ShedLock / advisory lock** (или явный single-instance) — иначе гонки при нескольких инстансах.
+- [x] `spring-session-jdbc` (или осознанный отказ от persistence сессий) — **осознанный отказ** (см. примечания M6).
+- [x] **Инвалидация живых сессий после смены/сброса пароля** (через session registry spring-session-jdbc — см. пункт выше; в M1.2 сессии после сброса НЕ инвалидируются).
 - [ ] **SRI (subresource integrity)** для CDN-ресурсов (Tailwind/DaisyUI/HTMX в layout/base.html).
-- [ ] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
+- [x] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
 - [ ] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления.
 - [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
 - [ ] Политику конфиденциальности + условия использования; **РФ-хостинг** (локализация ПДн, §12).
 - [ ] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`, CSP-заголовок.
 - [ ] Нагрузочное/интеграционное тестирование ключевых сценариев.
+
+> **Примечания реализации (M6a — backend/безопасность):**
+> - **Жизненный цикл:** `EventService.completeEventInternal` — любой статус кроме COMPLETED →
+>   COMPLETED, идемпотентен (повторный вызов — no-op; cron мог отработать событие дважды); системный
+>   актор (admin-путь не нужен). Шаг крона `completePastEvents` (`eventDate < localToday`) — ПОСЛЕ
+>   оконных переходов, ДО напоминаний: завершённые события не получают PAYMENT_REMINDER. Событие
+>   следующего года уже покрывает существующий `autoCreateEvents` (UPCOMING, ближайший ДР).
+>   Anti-spoiler: COMPLETED больше не «активно» → видно имениннику (списки/детали).
+> - **TTL инвайт-токена (V9):** решение по §13.13 «TTL и/или хэш» — **TTL на RAW-токене, без хэша**
+>   (одноразовость + короткий TTL + rate-limit + ручной отзыв resend'ом — той же модели, что у
+>   magic_token/payment_token; хэш добавил бы lookup-flow без выигрыша в модели угроз).
+>   `invite_token_expires_at` timestamptz NULLABLE (у погашенных инвайтов `invite_token = null` —
+>   TTL не нужен; V9 backfill выставляет expiry строкам с токеном). TTL ≈ 7 дней ставится при
+>   создании member'а / CSV-импорте / resend'е (resend обновляет токен И TTL). TTL-гейт — в
+>   `MemberClaimService.claim` (до мутаций: отказ без погашения токена) + pre-check в
+>   `InviteController` (GET/POST → понятное сообщение `EXPIRED_INVITE_MESSAGE`, а не общее
+>   «не найден или устарел»); `InviteExpiredException : InvalidInviteException` (база `open` —
+>   общие catch-блоки не ломаются). Legacy-строки без expiry (null) claim не блокируют (defensive).
+> - **Шифрование реквизитов at-rest:** AES-256-GCM (`FieldEncryption`; ключ — 32 байта base64,
+>   `openssl rand -base64 32`); формат `ENC:v1:` + base64url(iv12||ct||tag16). Конвертеры:
+>   `EncryptedStringConverter` (workspace `payment_account`/`payment_bank_name`),
+>   `EncryptedPaymentDetailsConverter` (event `custom_payment_details` — **схема jsonb сохранена**,
+>   конверт `{"__enc": "ENC:v1:…"}`, миграция не потребовалась). Dual-read: legacy plaintext
+>   читается как есть; конвертер шифрует ВСЕГДА, поэтому строка мигрирует на шифртекст при первом
+>   РЕАЛЬНОМ UPDATE — при неизменном атрибуте dirty-check UPDATE не выполняет, и plaintext
+>   останется в БД до первого реального изменения поля (функционально безопасно: dual-read
+>   покрывает чтение; нюанс ревью M6a). Ключ — env `APP_ENCRYPTION_KEY`
+>   (`.env.example`/README): prod — fail-fast на пустом/невалидном ключе; dev/test — пустой ключ =
+>   passthrough + `log.warn` (шифрование выключено); невалидный ключ (не base64 / не 32 байта) —
+>   fail-fast в любом профиле. Статический holder `FieldEncryption.active` — для Hibernate-конвертеров
+>   (создаются вне Spring-контекста). Тестовый ключ — в test application.yml.
+> - **Advisory lock:** `PgAdvisoryLock` — PostgreSQL session-level `pg_try_advisory_lock` на
+>   выделенном соединении пула (удерживается на время блока, освобождение в finally); фиксированные
+>   ключи CRON=815401 / SENDER=815402. Try-lock: лок занят другим инстансом — цикл пропускается
+>   (без ожидания/очереди). Интегрирован в `BirthdayCron.run()` и `NotificationSender.sendDue()`
+>   (claim-окно outbox'а остаётся second-line-of-defence внутри инстанса). ShedLock не принят —
+>   новая зависимость не нужна (PG уже есть), семантика для одного лока на цикл эквивалентна.
+>   `pg_advisory_unlock` проверяет boolean-результат (false = лок не принадлежал сессии — warn);
+>   при SQLException на unlock соединение прерывается (`Connection.abort`), чтобы лок не «уехал»
+>   в пул вместе с сессией (MINOR-3 ревью M6a).
+> - **Долг: PAYMENT_REMINDER кросс-инстанс (MINOR-1 ревью M6a).** Уникат outbox'а
+>   `(event_id, member_id, type, remind_no)` закрывает дубли ОДНОГО remind_no, но `remind_no =
+>   1 + count(...)` инкрементится каждым прогоном: второй инстанс, выигравший advisory-лок позже
+>   в тот же локальный день, поставит дубль PAYMENT_REMINDER (уникат не коллидирует). БД-дедуп по
+>   `created_at >= начало локального дня` НЕ введён: `created_at` пишется `@CreationTimestamp`
+>   (реальное время JVM), а тесты крона используют backdated `MutableClock` (июнь 2026) — любой
+>   «created today»-гейт либо всегда срабатывает (ломает ежедневный инкремент remind_no в
+>   ContributionFlowTest — проверено экспериментально), либо никогда (регресс-тест на два прогона
+>   в один день становится невыразимым). Для single-node MVP (advisory-лок + dedup-карта) сценарий
+>   недостижим; при переходе на несколько нод — либо clock-driven `created_at` в outbox, либо
+>   ShedLock-стиль дедупа по `(key, day)` в отдельной таблице.
+> - **spring-session-jdbc — осознанный отказ:** персистентность сессий между рестартами не является
+>   продуктовым требованием (single-instance, advisory lock); таблица + сериализация сессий — оверхед
+>   без выгоды. In-memory реестр `UserSessionRegistry` (userId → сессии) закрывает требование M6 —
+>   инвалидацию живых сессий при смене/сбросе пароля и удалении аккаунта.
+> - **Инвалидация сессий:** `UserSessionTrackingFilter` (order `DEFAULT_FILTER_ORDER+10` — после
+>   security-цепи) регистрирует сессии на аутентифицированных запросах; очистка реестра —
+>   `HttpSessionEventPublisher`-бин + слушатель `HttpSessionDestroyedEvent` (нет утечек при
+>   истечении/инвалидации сессии). `PasswordResetService.resetPassword` и `UserService.deleteAccount`
+>   гасят ВСЕ сессии пользователя (изоляция: чужие сессии не затрагиваются).
+> - **Удаление (§13.12):** workspace — только ADMIN (иначе `AccessDenied`):
+>   `WorkspaceService.deleteWorkspace` чистит `users.last_active_workspace_id` (указывает на удалённый
+>   ws) → `deleteById` (каскады БД: members → events → contributions/notification_logs); `users` НЕ
+>   удаляются (мультикомандность). Аккаунт — `UserService.deleteAccount`: учётка + `auth_tokens`
+>   (CASCADE), `workspace_members.user_id → NULL` (SET NULL — запись-коллега остаётся данными
+>   команды), сессии гасятся. Роуты: POST `/workspaces/{id}/delete` (→ `/dashboard`), POST
+>   `/profile/delete` (→ `/login?account-deleted`); кнопки в dashboard.html (ADMIN-gated через
+>   `activeRole`) и profile.html, с JS-confirm.
+> - **Тесты:** EventLifecycleTest, AdvisoryLockTest, InviteTokenTtlTest, PaymentEncryptionTest,
+>   SessionInvalidationTest, WorkspaceDeletionTest, AccountDeletionTest; FlywaySchemaTest дополнен
+>   проверкой V9 (9 миграций, `invite_token_expires_at` timestamptz nullable); BirthdayCronTest —
+>   обновлённое ожидание: прошедшее событие теперь COMPLETED (изменение поведения M6).
 
 ---
 
@@ -667,6 +739,9 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
      публичный `/invite/{token}` под rate-limit — имеющихся мер достаточно для MVP; `invite_token_expires_at` —
      это schema-миграция, группируем с M6 (V9). В следующей миграции добавить `invite_token_expires_at`
      (~7 дней, resend обновляет) и/или хранение хэша по образцу `auth_tokens` (§4.7) — см. чек-лист M6.
+     **РЕШЕНО В M6 (V9):** добавлен `invite_token_expires_at` (timestamptz, NULLABLE, ~7 дней,
+     resend обновляет); **хранение хэша НЕ принято** — RAW-токен + TTL закрывают риск (одноразовость,
+     короткий срок жизни, rate-limit, ручной отзыв resend'ом); см. примечания M6.
 
 Дополнительно зафиксировано ранее: каналы MVP — Email + VK (вебхук отложен); CSRF — `X-XSRF-TOKEN`;
 anti-spoiler для обоих путей; `magic_token` — обязательный TTL + rate-limit; крон — оконная логика;

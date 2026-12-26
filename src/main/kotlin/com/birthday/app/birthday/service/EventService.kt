@@ -215,6 +215,33 @@ class EventService(
     }
 
     /**
+     * Внутренний (системный) переход в COMPLETED — выполняет cron после того, как `event_date`
+     * наступил/прошёл (PLAN.md §5 M6, §13.2: … → FUNDRAISING → COMPLETED). Допустим из ЛЮБОГО
+     * статуса, кроме COMPLETED: событие закрывается и если не дошло до FUNDRAISING (например,
+     * не было treasurer'а — §4.4; после даты событие не должно «висеть» активным). Идемпотентен:
+     * повторный вызов для COMPLETED — no-op.
+     *
+     * COMPLETED-событие становится видимым имениннику (anti-spoiler §7: скрыты только АКТИВНЫЕ
+     * события — [EventSpoilerGuard.isOwnActiveEvent]); напоминания о сборах для него прекращаются
+     * (гейт статуса в [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]).
+     *
+     * Событие на СЛЕДУЮЩИЙ год создаёт [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor.autoCreateEvents]
+     * (ближайший ДР: дата этого года уже прошла → следующий год), уникат `(member, event_date)` V5
+     * исключает дубли.
+     *
+     * @throws AccessDeniedException событие не найдено в workspace.
+     */
+    @Transactional
+    fun completeEventInternal(eventId: Long, workspaceId: Long): BirthdayEvent {
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        if (event.status != BirthdayEventStatus.COMPLETED) {
+            event.status = BirthdayEventStatus.COMPLETED
+        }
+        return event
+    }
+
+    /**
      * Настройки события (только ADMIN; «страница события», PLAN.md §5 M5, §3 п.3, §6 сценарий 1):
      * treasurer сбора + кастомные реквизиты `custom_payment_details` (per-field override реквизитов
      * workspace — формат `{method, account, bank}`, см. [BirthdayEvent.customPaymentDetails]).

@@ -1,6 +1,8 @@
 package com.birthday.app.tenant.model
 
+import com.birthday.app.common.EncryptedStringConverter
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -15,7 +17,8 @@ import java.time.Instant
  * Команда (таблица `workspaces`, PLAN.md §4.2, миграция V2).
  *
  * Реквизиты ([paymentAccount] — телефон СБП или маска карты без PAN, [paymentBankName]) —
- * чувствительные ПДн; шифрование at-rest — на уровне приложения (§4.2, §7).
+ * чувствительные ПДн; шифрование at-rest — на уровне приложения (AES-256-GCM,
+ * [EncryptedStringConverter]; PLAN.md §4.2/§7, реализовано в M6, MINOR-5 ревью M5).
  * [defaultTreasurerMemberId] — bigint БЕЗ FK в маппинге: циклический FK
  * (колонка создана в V2 без FK, сам FK добавлен ALTER TABLE в конце V3 — PLAN.md §4).
  */
@@ -53,9 +56,12 @@ class Workspace {
     @Column(name = "payment_method_type", nullable = false, columnDefinition = "payment_method_type")
     lateinit var paymentMethodType: PaymentMethodType
 
+    // Реквизиты — чувствительные ПДн: шифрование at-rest (AES-256-GCM, M6; §4.2/§7).
+    @Convert(converter = EncryptedStringConverter::class)
     @Column(name = "payment_account")
     var paymentAccount: String? = null
 
+    @Convert(converter = EncryptedStringConverter::class)
     @Column(name = "payment_bank_name")
     var paymentBankName: String? = null
 

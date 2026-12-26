@@ -52,6 +52,17 @@ class WorkspaceMember {
     @Column(name = "invite_token", unique = true)
     var inviteToken: String? = null
 
+    /**
+     * TTL инвайт-токена (PLAN.md §5 M6, §13.13, миграция V9; §7 «TTL обязателен»). Выставляется
+     * при генерации токена (создание member'а / CSV-импорт / resend) = now + 7 дней; claim по
+     * истёкшему токену отклоняется ([com.birthday.app.colleague.service.MemberClaimService]).
+     * Nullable: у погашенных инвайтов (после claim `inviteToken = null`) TTL не нужен.
+     * Хранение — ОТКРЫТЫЙ токен (решение M6, задокументировано в PLAN.md §13.13): одноразовость
+     * гашением после claim + resend-замена + rate-limit /invite — хэш не вводится.
+     */
+    @Column(name = "invite_token_expires_at")
+    var inviteTokenExpiresAt: Instant? = null
+
     @Column(name = "invite_sent_at")
     var inviteSentAt: Instant? = null
 

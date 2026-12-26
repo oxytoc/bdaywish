@@ -2,6 +2,7 @@ package com.birthday.app.colleague.controller
 
 import com.birthday.app.colleague.dto.ClaimForm
 import com.birthday.app.colleague.service.InvalidInviteException
+import com.birthday.app.colleague.service.InviteExpiredException
 import com.birthday.app.colleague.service.MemberClaimService
 import com.birthday.app.common.EmailNormalizer
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
@@ -9,6 +10,7 @@ import com.birthday.app.user.repository.UserRepository
 import com.birthday.app.user.service.DuplicateEmailException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import java.time.Instant
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.core.Authentication
@@ -71,6 +73,11 @@ class InviteController(
             model.addAttribute("alreadyMember", true)
             return "invite"
         }
+        // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение (не общее «не найден»).
+        if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
+            model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
+            return "invite"
+        }
 
         val memberEmail = member.email?.let { EmailNormalizer.normalize(it) }
         val existingUser = memberEmail?.let { userRepository.findByEmail(it) }
@@ -115,6 +122,11 @@ class InviteController(
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
             return "invite"
         }
+        // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение до любых прочих проверок.
+        if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
+            model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
+            return "invite"
+        }
         val memberEmail = member.email?.let { EmailNormalizer.normalize(it) }
         val auth = currentAuthentication()
 
@@ -155,6 +167,10 @@ class InviteController(
         return try {
             memberClaimService.claim(token, form)
             model.addAttribute("success", true)
+            "invite"
+        } catch (e: InviteExpiredException) {
+            // Гонка TTL (M6): токен истёк между pre-check'ом и claim'ом — то же понятное сообщение.
+            model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
             "invite"
         } catch (e: InvalidInviteException) {
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
@@ -214,6 +230,10 @@ class InviteController(
 
     companion object {
         const val INVALID_INVITE_MESSAGE = "Инвайт не найден или устарел."
+
+        /** Понятное сообщение для истёкшего по TTL инвайта (M6, §13.13, V9). */
+        const val EXPIRED_INVITE_MESSAGE = "Приглашение истекло, попросите администратора отправить заново"
+
         const val CONSENT_MESSAGE = "Необходимо согласие на обработку ПДн"
         const val MIN_PASSWORD_LENGTH = 8
         const val MAX_PASSWORD_BYTES = 72

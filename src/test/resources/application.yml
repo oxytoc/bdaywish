@@ -134,6 +134,11 @@ app:
     poll-seconds: 60                                     # интервал опроса outbox'а sender'ом (§4.6)
     max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback, §8)
     base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (§6: https://{domain}/wish/{token})
+  security:
+    # ТЕСТОВЫЙ ключ шифрования реквизитов at-rest (M6) — НЕ секрет: сгенерирован для тестов,
+    # шифрование ВКЛЮЧЕНО во всех тест-контекстах (round-trip конвертеров + at-rest-проверки
+    # raw-JDBC в PaymentEncryptionTest). В проде задаётся через APP_ENCRYPTION_KEY (fail-fast).
+    encryption-key: S3XK2lBxpzD+uTqTQ/xo+agLVkAq7SKc5OB3N4fGICw=
 
 # Интеграция VK (задаётся через окружение)
 vk:

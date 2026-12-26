@@ -92,6 +92,10 @@ MAIL_FROM=
 
 # VK (токен сообщества)
 VK_COMMUNITY_TOKEN=
+
+# Шифрование реквизитов at-rest (M6): ключ AES-256-GCM, openssl rand -base64 32.
+# Обязателен под prod (fail-fast на старте); в dev пусто — шифрование выключено.
+APP_ENCRYPTION_KEY=
 ```
 
 ## Проверка работоспособности каркаса

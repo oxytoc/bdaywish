@@ -76,6 +76,18 @@ class WorkspaceController(
     }
 
     /**
+     * Удаление команды (M6, PLAN.md §5 M6/§13.12): только ADMIN (role-gating в
+     * [WorkspaceService.deleteWorkspace] — MEMBER/не-member → 403); каскад всех данных
+     * команды — на уровне БД. Кнопка на дашборде (dashboard.html) с JS-подтверждением.
+     * После удаления дашборд покажет fallback (следующая команда или CTA создания).
+     */
+    @PostMapping("/{id}/delete")
+    fun delete(@PathVariable id: Long, authentication: Authentication): String {
+        workspaceService.deleteWorkspace(id, currentUserId(authentication))
+        return "redirect:/dashboard"
+    }
+
+    /**
      * Возрастная граница ДР создателя (~120 лет): ДР раньше, чем today − 120 лет, — ошибка.
      * Стандартной jakarta-валидации на «не старше N лет» нет, поэтому вручную.
      */

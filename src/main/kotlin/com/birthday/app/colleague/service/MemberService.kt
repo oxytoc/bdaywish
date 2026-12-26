@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Base64
 
 /**
@@ -79,6 +80,8 @@ class MemberService(
                     notifyChannels = form.notifyChannels.filter { it in NOTIFY_CHANNELS }
                     inviteToken = generateUniqueInviteToken()
                     inviteSentAt = Instant.now()
+                    // TTL инвайт-токена (M6, §13.13, V9): ~7 дней — истёкший claim отклоняется.
+                    inviteTokenExpiresAt = newInviteTokenExpiry()
                 }
             )
         } catch (e: DataIntegrityViolationException) {
@@ -157,6 +160,8 @@ class MemberService(
         val token = generateUniqueInviteToken()
         member.inviteToken = token
         member.inviteSentAt = Instant.now()
+        // TTL обновляется вместе с токеном (M6, §13.13): у resend'нутого инвайта свежих 7 дней.
+        member.inviteTokenExpiresAt = newInviteTokenExpiry()
         member.email?.let { emailSender.sendMemberInvite(it, memberLinkBuilder.inviteLink(token)) }
         return member
     }
@@ -310,6 +315,7 @@ class MemberService(
                     if (vkUserId != null) this.vkUserId = vkUserId
                     inviteToken = generateUniqueInviteToken()
                     inviteSentAt = Instant.now()
+                    inviteTokenExpiresAt = newInviteTokenExpiry() // TTL (M6, §13.13, V9)
                 }
             )
         } catch (e: DataIntegrityViolationException) {
@@ -382,8 +388,19 @@ class MemberService(
         throw IllegalStateException("Не удалось сгенерировать уникальный invite_token")
     }
 
+    /**
+     * Expiry нового инвайт-токена: now + [INVITE_TOKEN_TTL_DAYS] дней (M6, §13.13, V9).
+     * Выставляется при каждой генерации токена (создание member'а, CSV-импорт, resend).
+     */
+    private fun newInviteTokenExpiry(): Instant =
+        Instant.now().plus(INVITE_TOKEN_TTL_DAYS, ChronoUnit.DAYS)
+
     companion object {
         private const val INVITE_TOKEN_BYTES = 16 // 128 бит
+
+        /** TTL инвайт-токена — 7 дней (PLAN.md §5 M6, §13.13: «~7 дней, resend обновляет»). */
+        internal const val INVITE_TOKEN_TTL_DAYS = 7L
+
         private const val MAX_TOKEN_ATTEMPTS = 10
         private const val MAX_AGE_YEARS = 120L
         private const val MAX_DISPLAY_NAME_LENGTH = 100

@@ -124,6 +124,13 @@ app:
     poll-seconds: 60                                     # интервал опроса outbox'а sender'ом (§4.6)
     max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback, §8)
     base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (§6: https://{domain}/wish/{token})
+  security:
+    # Шифрование реквизитов at-rest (M6, PLAN §5 M6/§7): AES-256-GCM ключ (32 байта base64) для
+    # workspaces.payment_account/payment_bank_name + birthday_events.custom_payment_details.
+    # Генерация: openssl rand -base64 32. ОБЯЗАТЕЛЕН под профилем prod (fail-fast на старте —
+    # FieldEncryption); пусто в dev — шифрование выключено (plaintext, log.warn). Невалидный
+    # ключ — fail-fast в любом профиле. См. KDoc FieldEncryption/SecurityProperties.
+    encryption-key: ${APP_ENCRYPTION_KEY:}
 
 # Интеграция VK (задаётся через окружение)
 vk:

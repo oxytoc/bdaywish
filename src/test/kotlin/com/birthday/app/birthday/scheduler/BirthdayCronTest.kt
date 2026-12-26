@@ -284,18 +284,19 @@ class BirthdayCronTest {
     }
 
     @Test
-    fun `COMPLETED-событие не трогается, прошлое событие (days_until меньше 0) пропускается`() {
+    fun `COMPLETED-событие в будущем не трогается, прошедшее событие (days_until меньше 0) → COMPLETED (M6)`() {
         val ws = createWorkspace()
         val member = createMember(ws.id!!, month = 6, day = 20)
-        val completed = createEvent(ws.id!!, member.id!!, 2026)
+        val completed = createEvent(ws.id!!, member.id!!, 2026) // 2026-06-20 — в БУДУЩЕМ (days_until=5)
         setEventStatus(completed.id!!, BirthdayEventStatus.COMPLETED)
         val past = createEvent(ws.id!!, member.id!!, 2025) // 2025-06-20 — в прошлом (days_until < 0)
         setClockMoscow(LOCAL_TODAY, hour = 10)
 
         cron.run()
 
-        assertThat(reload(completed.id!!).status).isEqualTo(BirthdayEventStatus.COMPLETED) // не тронуто
-        assertThat(reload(past.id!!).status).isEqualTo(BirthdayEventStatus.UPCOMING) // прошлое — пропущено (COMPLETED/очистка = M6)
+        assertThat(reload(completed.id!!).status).isEqualTo(BirthdayEventStatus.COMPLETED) // будущее + уже COMPLETED — не тронуто
+        // M6 (§5/§13.2): event_date прошёл → COMPLETED (ранее — «пропущено, очистка = M6»)
+        assertThat(reload(past.id!!).status).isEqualTo(BirthdayEventStatus.COMPLETED)
     }
 
     // ------------------------------------------------------------------
