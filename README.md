@@ -8,7 +8,7 @@
 
 ## Стек
 
-- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.3 · Gradle 9.9.4 (wrapper)
+- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.16 · Gradle 9.9.4 (wrapper)
 - PostgreSQL 17 · Flyway
 - Spring Security (сессии + CSRF) · Thymeleaf · HTMX · Tailwind/DaisyUI
 - Docker Compose: Caddy (HTTPS) + app + PostgreSQL
@@ -128,6 +128,70 @@ curl http://localhost:8080/actuator/health
 > Gradle-демон через `gradle/gradle-daemon-jvm.properties`). Голый `./gradlew` работает
 > с любой системной Java 17–27 (включая 25/26): демон сам стартует на JDK 21, а foojay
 > при отсутствии авто-скачает Temurin 21 в `~/.gradle/jdks/...`.
+
+## Нагрузочное тестирование
+
+**Назначение:** smoke ключевых HTTP-сценариев (PLAN §5 M6) — короткая проверка
+отзывчивости живого приложения с умеренными дефолтами (N=100 запросов, C=5
+воркеров). Это НЕ полноценное нагрузочное тестирование и НЕ ddos.
+
+Скрипт `scripts/load-test.py` — только stdlib Python 3 (без зависимостей).
+Фазы:
+
+- **anonymous** (по умолчанию): GET `/login`, `/js/csrf-htmx.js`,
+  `/js/confirm-forms.js`, `/verify-email` (без токена — страница ошибки, HTTP 200);
+- **authenticated** (`--authenticated --email … --password …`): ОДИН `POST /login`
+  с CSRF из формы, затем N× `GET /dashboard` с сессией (POST не повторяется —
+  на нём rate-limit);
+- **token-страницы** (`--wish-token` / `--pay-token` или env `LOAD_WISH_TOKEN` /
+  `LOAD_PAY_TOKEN`): GET `/wish/{token}` и `/pay/{token}` с бюджетом 8 запросов
+  на эндпоинт — в пределах rate-limit 10/мин на IP. Без токенов фаза
+  пропускается с пометкой.
+
+Запуск (приложение должно быть поднято, например `make run-dev`):
+
+```bash
+make load-test                          # anonymous, N=100 C=5 (URL/REQUESTS/CONCURRENCY переопределяются)
+python3 scripts/load-test.py --url http://localhost:8080 --requests 200 --concurrency 10
+python3 scripts/load-test.py --authenticated --skip-anonymous \
+    --email admin@example.com --password 'secret'
+LOAD_WISH_TOKEN=… LOAD_PAY_TOKEN=… python3 scripts/load-test.py
+```
+
+Пример вывода (smoke N=100, C=5, `--authenticated`, токен-страница `--wish-token`;
+реальный прогон 26.12.2026, localhost + Colima):
+
+```
+health: GET http://localhost:8080/actuator/health → 200
+
+--- Фаза: anonymous (4 эндпоинтов) ---
+  /login                             n=25   ok=25   err=0   min/avg/p95 = 2/16/110 мс
+  /js/csrf-htmx.js                   n=25   ok=25   err=0   min/avg/p95 = 1/2/2 мс
+  /js/confirm-forms.js               n=25   ok=25   err=0   min/avg/p95 = 1/2/2 мс
+  /verify-email                      n=25   ok=25   err=0   min/avg/p95 = 2/11/103 мс
+  Итого фазы: total=100 ok=100 errors=0 (0.0%) | elapsed=0.2s | rps=644.3 | min/avg/p95 = 1/8/5 мс
+
+--- Фаза: authenticated (POST /login ×1 → GET /dashboard ×N) ---
+  login: POST /login → 302 за 183 мс (сессия установлена)
+  GET /dashboard                    n=100  ok=100  err=0   min/avg/p95 = 8/15/19 мс
+  Итого фазы: total=100 ok=100 errors=0 | elapsed=0.3s | rps=336.8
+
+--- Фаза: token-страницы (/wish/<magic_token>) ---
+  /wish/<magic_token>               n=8    ok=8    err=0   min/avg/p95 = 4/9/13 мс
+  Итого фазы: total=8 ok=8 errors=0 (0.0%) | elapsed=0.0s | rps=451.2 | min/avg/p95 = 4/9/13 мс
+
+ИТОГ: total=208 ok=208 errors=0 error-rate=0.0% (порог 5%) → PASS
+```
+
+> Хвосты p95 (~100 мс) на /login и /verify-email — артефакт холодного старта
+> Thymeleaf на первых запросах, не деградация под нагрузкой.
+
+Выход: 0 — error-rate ≤ порога (`--max-error-rate`, default 5%); 1 — выше порога;
+2 — ошибка запуска (приложение недоступно / логин не прошёл).
+
+> **Вне scope MVP:** полноценное нагрузочное тестирование (k6/JMeter, длительные
+> прогоны, profiling, деградация под нагрузкой) — возможный следующий шаг после
+> MVP; smoke-скрипт покрывает только проверку ключевых сценариев.
 
 ## Бэкапы
 

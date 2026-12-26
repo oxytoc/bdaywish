@@ -9,6 +9,8 @@ build/
 # CodeGraph (локальный индекс тулинга)
 .codegraph/
 opencode.json
+# Рабочие артефакты opencode (todo.md и пр.)
+.opencode/
 
 # Playwright MCP (артефакты проверок)
 .playwright-mcp/

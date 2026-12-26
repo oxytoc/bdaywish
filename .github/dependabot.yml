@@ -1,0 +1,25 @@
+# ============================================================
+# Dependabot — еженедельные обновления зависимостей (PLAN.md §5 M6).
+#
+# Почему БЕЗ renovate: для MVP достаточно dependabot — два ecosystems
+# (gradle + github-actions) покрывают все зависимости проекта, расписание
+# weekly и лимит PR разумны по умолчанию. Renovate добавляет group-режимы
+# и dashboard-MR, которые окупаются на больших репозиториях; при росте
+# числа зависимостей — вернуться к вопросу (пометка в PLAN.md, M6b3a).
+# ВНИМАНИЕ: активируется только после пуша репозитория на GitHub
+# (сейчас remote пуст — см. .github/workflows/ci.yml).
+# ============================================================
+version: 2
+updates:
+  # Зависимости сборки (Spring Boot BOM, Kotlin, Testcontainers, ...).
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Версии GitHub Actions в .github/workflows/.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

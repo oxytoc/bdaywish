@@ -64,7 +64,8 @@
 | Инфраструктура | Docker Compose: Caddy + app + PostgreSQL |
 
 > **Версии:** зафиксировать актуальный патч Spring Boot 3.5.z на старте и спланировать миграцию на
-> 4.0.x; добавить CI (compile+test) и dependabot/renovate — см. §5 M6 и §11.
+> 4.0.x; добавить CI (compile+test) и dependabot (renovate осознанно исключён для MVP —
+> см. примечания M6b3a) — см. §5 M6 и §11.
 
 ---
 
@@ -505,11 +506,11 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 - [x] **SRI (subresource integrity)** для CDN-ресурсов — M6b1: sha384 + crossorigin для DaisyUI/HTMX (cdn.jsdelivr.net, отдаёт ACAO *); Tailwind — пин versioned URL `/3.4.17` БЕЗ SRI (cdn.tailwindcss.com не отдаёт ACAO, SRI требует CORS-режим — недостижим, доказано в браузере; долг: сборка Tailwind на билде) (см. примечания M6b1).
 - [x] **Удаление (решение §13.12):** удаление workspace → cascade всех данных команды; `users` остаются; кнопка **«Удалить аккаунт»** в профиле для полного удаления себя.
 - [x] **Бэкапы:** шифрованные, авто-удаление старых копий через 14–30 дней (срок в Политике конфиденциальности); тест восстановления. (M6b2: `scripts/backup.sh` — backup/restore/restore-test; см. примечания M6b2.)
-- [ ] **CI** (compile+test на PR) + dependabot/renovate; обновить Boot до актуального патча, план на 4.0.x.
+- [x] **CI** (compile+test на PR) + dependabot; обновить Boot до актуального патча, план на 4.0.x. (M6b3a: `.github/workflows/ci.yml` + `.github/dependabot.yml` подготовлены — **активация при пуше на GitHub remote** (сейчас репозиторий локальный, remote пуст); Boot 3.5.3 → **3.5.16** (suite 313/313 зелёный); план на 4.0.x — долг ниже, см. примечания M6b3a.)
 - [ ] Политику конфиденциальности + условия использования; **РФ-хостинг** (локализация ПДн, §12).
 - [x] Инфра-гигиена: non-root в Dockerfile, `restart: unless-stopped`, split сетей (frontend/backend), healthcheck app, `certs/` в `.dockerignore`, fail-fast на пустой `DOMAIN`. (M6b2: см. примечания M6b2.)
 - [x] **CSP-заголовок** — на уровне приложения (SecurityConfig headers), а не Caddy — тестуемо MockMvc (M6b1; см. примечания M6b1).
-- [ ] Нагрузочное/интеграционное тестирование ключевых сценариев.
+- [x] Нагрузочное/интеграционное тестирование ключевых сценариев. (M6b3a: **smoke-уровень** — `scripts/load-test.py` (stdlib, без зависимостей), живой прогон на demo-БД: anonymous N=100 C=5 — 100/100 ok, rps≈630; authenticated (POST /login ×1 с CSRF → 100× GET /dashboard) — 100/100 ok, p95≈23 мс; token-страница /wish/{token} — 8/8 ok (бюджет в пределах rate-limit 10/мин); /pay — пропущена (в demo-БД нет взносов). Полноценное нагрузочное тестирование (k6/JMeter, длительные прогоны, profiling) — **вне scope MVP**, возможный следующий шаг; README «Нагрузочное тестирование».)
 
 > **Примечания реализации (M6a — backend/безопасность):**
 > - **Жизненный цикл:** `EventService.completeEventInternal` — любой статус кроме COMPLETED →
@@ -706,6 +707,92 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
 >   (`generate-dev-certs.sh`). Smoke-тест изначально проходил только благодаря явным
 >   env-переопределениям — после исправления перепрогон зелёный.
 
+> **Примечания реализации (M6b3a — CI/dependabot + Boot-патч + нагрузочный smoke):**
+> - **CI (`.github/workflows/ci.yml`):** триггеры `pull_request` (branches: main) +
+>   `push` (main); раннер ubuntu-latest (Docker для Testcontainers из коробки —
+>   env-костыли Colima НЕ нужны); JDK 21 Temurin через setup-java — совпадает с
+>   toolchain build.gradle.kts и `gradle/gradle-daemon-jvm.properties` (toolchainVersion=21):
+>   демон стартует сразу на 21, foojay-скачивание на раннере не требуется. Кэш
+>   `~/.gradle/caches` + `~/.gradle/wrapper` (actions/cache, ключ по хэшу
+>   *.gradle.kts + wrapper/daemon-пропертей, restore-keys по префиксу ОС). Команда —
+>   **`./gradlew build`** (обоснование: build = assemble + check, check включает test —
+>   одна команда покрывает «compile+test» из плана И проверку упаковки bootJar;
+>   тесты — обязательная часть quality gate). concurrency: group per ref,
+>   cancel-in-progress только для PR; `permissions: contents: read`; timeout 20 мин.
+>   **ВАЖНО: репозиторий пока ЛОКАЛЬНЫЙ (git remote пуст) — workflow/dependabot НЕ
+>   активны; активируются автоматически при первом пуше на GitHub** (шапка workflow
+>   дублирует это предупреждение). Реальная валидация workflow возможна только на
+>   раннере GitHub — до первого пуша файл остаётся заделом.
+> - **Dependabot (`.github/dependabot.yml`):** ecosystems `gradle` (directory /,
+>   weekly, open-pull-requests-limit 5) + `github-actions` (weekly). **Без renovate** —
+>   для MVP достаточно dependabot (пометка: renovate окупается group-режимами/dashboard
+>   на больших репозиториях — вернуться к вопросу при росте зависимостей).
+> - **Boot-патч 3.5.3 → 3.5.16:** источник — Maven Central metadata
+>   (`spring-boot-starter-parent/maven-metadata.xml`, lastUpdated 2026-12-17):
+>   последний патч ветки 3.5.x — **3.5.16**; ветки 3.6.x в metadata НЕТ (сразу после
+>   3.5.16 идут 4.0.0-M1+), т.е. «3.5.x EOL + есть 3.6.x» — не подтвердилось, переход
+>   на 4.x не выполнялся (по ТЗ — unilateral-прыжок запрещён). Разрешённые версии после
+>   апгрейда (проверено `gradlew dependencies`): spring-boot 3.5.16, spring-framework
+>   6.2.19. **Полный suite: 313 тестов, 0 failures/0 errors — зелёный** (Testcontainers,
+>   `./gradlew test --rerun`, ~2м40с). Testcontainers-пины 1.21.4 в build.gradle.kts
+>   не тронуты (комментарий про Docker Engine 29 актуален). src/main и src/test НЕ
+>   менялись — патч биндинги не сломали.
+> - **План на Spring Boot 4.x (изначально — 4.0.x) — ДОЛГ (НЕ реализован):**
+>   *Целевая версия:* metadata на 26.12.2026 уже содержит 4.1.x/4.2.x (latest 4.2.1) —
+>   при наступлении триггеров пересмотреть цель перед миграцией (не целиться слепо в 4.0.x).
+>   *Триггеры для миграции:* (1) выход 3.5.x из OSS-поддержки (дальше — платная
+>   коммерческая поддержка VMware Tanzu, для MVP не нужна); (2) 4.0.x стабилен ≥6 мес
+>   и принят экосистемой (Thymeleaf/Testcontainers/Kotlin-плагины); (3) потребность в
+>   virtual threads/Jakarta EE 11-фичах.
+>   *Шаги миграции:* (1) мажор-апгрейд плагина `org.springframework.boot` +
+>   `io.spring.dependency-management` (проверить совместимость с Gradle 9.x);
+>   (2) **Spring Framework 7 / Jakarta EE 11** — javax→jakarta уже выполнен в 3.x,
+>   смотреть: удалённые deprecated API (deprecated в Spring 6.x удалены в 7), смену
+>   дефолтов (e.g. `server.forward-headers-strategy`, поведение CSRF-обработчиков);
+>   (3) **Spring Security 7** — пересмотреть SecurityConfig (lambda DSL уже используется;
+>   проверить CookieCsrfTokenRepository/XorCsrfTokenRequestAttributeHandler, formLogin-
+>   дефолты, интеграцию UserSessionRegistry); (4) **Thymeleaf** — совместимость шаблонов
+>   (extras java8time не подключён — не затронут); (5) **Testcontainers** — минор-апгрейд
+>   под BOM 4.0.x (пины 1.21.4 пересмотреть); (6) Hibernate 7.x (Boot 4) — проверить
+>   native-queries (enum-касты), конвертеры шифрования (FieldEncryption), ddl-auto=validate;
+>   (7) Kotlin-плагины 2.2.x — совместимость с Boot 4 BOM; (8) полный suite + smoke
+>   (load-test.py) на живой БД; (9) бамп зафиксированных версий в docs.
+>   Ориентир: 4.0.x уже GA (4.0.11 в metadata на 2026-12) — миграция выполнима, но это
+>   отдельный раунд с ревью, не патч.
+> - **Нагрузочный smoke (`scripts/load-test.py`):** stdlib-only (urllib +
+>   concurrent.futures + statistics — без numpy/внешних зависимостей). Фазы: anonymous
+>   (дефолтный микс /login, /js/csrf-htmx.js, /js/confirm-forms.js, /verify-email — без
+>   токена рендерит страницу ошибки, HTTP 200 = успех; свой микс через --endpoints);
+>   authenticated (--authenticated: ОДИН POST /login с CSRF — masked-значение из скрытого
+>   поля _csrf формы, fallback meta[name="_csrf"]; сессия из cookie jar; затем N×
+>   GET /dashboard с session-cookie; POST НЕ повторяется — rate-limit 10/мин);
+>   token-страницы (--wish-token/--pay-token или env LOAD_WISH_TOKEN/LOAD_PAY_TOKEN —
+>   бюджет --token-requests default 8 НА эндпоинт, в пределах rate-limit 10/мин на IP;
+>   без токенов фаза пропускается с пометкой). Метрики: total/ok/errors по фазе и
+>   эндпоинту, rps, min/avg/p95 (nearest-rank). Quality gate: exit 1 при error-rate >
+>   --max-error-rate (default 5%); exit 2 — ошибка запуска (health не отвечает/логин не
+>   прошёл). Дефолты умеренные: N=100, C=5, duration-cap 120с. Makefile-цель `load-test`
+>   (URL/REQUESTS/CONCURRENCY переопределяются); README — раздел «Нагрузочное
+>   тестирование» (назначение, запуск, пример вывода, честная пометка про k6/JMeter —
+>   вне scope MVP).
+> - **Живой smoke (demo-БД bday-pg :5433, bootRun, планировщик APP_SCHEDULER_ENABLED=false):**
+>   anonymous N=100 C=5 — **100/100 ok, errors=0, rps≈630, min/avg/p95 ≈ 1/8/6 мс**
+>   (хвосты по /login и /verify-email ~100+ мс — холодный старт: первая рендер-итерация
+>   Thymeleaf); token /wish/{magic_token} (валидный токен UPCOMING-события, страница
+>   «приём закрыт», GET — только чтение) — **8/8 ok, p95≈70 мс**; authenticated
+>   (admin@live-test.ru) — **POST /login → 302 (138 мс, сессия установлена), 100/100
+>   GET /dashboard ok, rps≈330, min/avg/p95 = 7/15/23 мс**. Итог: 208/208 ok,
+>   error-rate 0% → PASS (exit 0). /pay-фаза пропущена — в demo-БД 0 взносов
+>   (payment-токенов нет). Демо-БД НЕ мутирована (счётчики до/после: users=1,
+>   events=4, contributions=0, notification_logs=0; Flyway: «Schema is up to date,
+>   no migration necessary»). bootRun убит после smoke (порт 8080 освобождён,
+>   graceful shutdown).
+> - **Сопутствующее:** README — раздел «Нагрузочное тестирование» + стек-строка
+>   3.5.3→3.5.16; Makefile — цель `load-test` (+.PHONY); остальной Makefile/скрипты
+>   (run.sh/setup.sh/jdk.sh/backup.sh), docker/, Caddyfile*, compose, .env.example —
+>   НЕ тронуты. AGENTS.md stack-строка (3.5.3) оставлена как исторический снимок M0
+>   (вне объёма раунда — синхронизировать при следующем контакте с документом).
+
 ---
 
 ## 6. Ключевые сценарии (data flows)
@@ -813,7 +900,7 @@ application-проверка `existsByWorkspaceIdAndEmail` не закрывае
   **изоляция workspace (без RLS — подтверждается именно этими тестами)**: доступ к чужим данным → 403/пусто.
 - **E2E ключевых сценариев**: claim-flow → опрос именинника → сбор → «Я перевёл» по `/pay` → подтверждение.
 - Безопасность: anti-spoiler (залогиненный именинник), CSRF (X-XSRF-TOKEN), истечение токенов, rate-limit публичных форм.
-- **CI**: compile + test на PR; dependabot/renovate.
+- **CI**: compile + test на PR; dependabot (renovate осознанно исключён — см. примечания M6b3a).
 - Smoke-тест `contextLoads()` — в M0.
 
 ---

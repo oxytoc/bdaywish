@@ -46,7 +46,7 @@ endif
         build-dev build-prod test clean \
         run-dev run-prod run-prod-host dev-db-up dev-db-down \
         docker-build docker-up docker-down docker-logs docker-ps \
-        backup backup-restore-test \
+        backup backup-restore-test load-test \
         ci-build ci-test ci-run ci-docker
 
 # --------------------- Справка ---------------------
@@ -118,6 +118,18 @@ backup: ## Зашифрованный бэкап PostgreSQL в ./backups (+ rete
 
 backup-restore-test: ## Проверка бэкапа: восстановление в временную scratch-БД + читаемость (боевые данные не трогаются)
 	scripts/backup.sh restore-test
+
+# --------------------- Нагрузочный smoke ---------------------
+# Короткая проверка отзывчивости ключевых HTTP-сценариев на живом приложении
+# (PLAN §5 M6; см. README «Нагрузочное тестирование»). По умолчанию — anonymous
+# сценарии (N=100, C=5); authenticated/токен-страницы — аргументами скрипта.
+
+LOAD_URL ?= http://localhost:8080
+LOAD_REQUESTS ?= 100
+LOAD_CONCURRENCY ?= 5
+
+load-test: ## Нагрузочный smoke: python3 scripts/load-test.py (URL/REQUESTS/CONCURRENCY переопределяются)
+	python3 scripts/load-test.py --url $(LOAD_URL) --requests $(LOAD_REQUESTS) --concurrency $(LOAD_CONCURRENCY)
 
 # --------------------- CI/CD ---------------------
 # Рекомендуемый порядок: ci-setup (опционально) -> ci-build (quality gate) -> ci-test -> ci-run.

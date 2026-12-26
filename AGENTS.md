@@ -21,7 +21,7 @@
 
 ## Технологический стек
 
-- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.3 · Gradle 9.9.4 (wrapper)
+- Kotlin 2.2.0 · Java 21 (LTS) · Spring Boot 3.5.16 · Gradle 9.9.4 (wrapper)
 - PostgreSQL 17 · Flyway (SQL-миграции в `src/main/resources/db/migration/`)
 - Spring Security: **серверные сессии + CSRF** (без JWT, без CORS)
 - Thymeleaf · HTMX · Tailwind CSS + DaisyUI (через CDN)

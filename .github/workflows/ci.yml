@@ -1,0 +1,68 @@
+# ============================================================
+# CI — quality gate: compile + test (PLAN.md §5 M6, §11).
+#
+# ВНИМАНИЕ: репозиторий пока ЛОКАЛЬНЫЙ (git remote пуст) — workflow
+# НЕ активен. Он заработает автоматически при первом пуше на GitHub
+# (ветка main + PR в main): GitHub Actions подхватит файл из .github/.
+# До этого момента файл — задел на будущее (см. также PLAN.md, M6b3a).
+#
+# Что делает:
+#   * JDK 21 (Temurin) — совпадает с toolchain build.gradle.kts и
+#     gradle/gradle-daemon-jvm.properties (toolchainVersion=21): демон
+#     стартует сразу на 21, foojay-скачивание JDK на раннере не нужно.
+#   * Кэш Gradle (~/.gradle/caches + ~/.gradle/wrapper) по хэшу build-скриптов
+#     и wrapper-пропертей — ускорение повторных прогонов.
+#   * ./gradlew build —compile+test+упаковка bootJar одной командой
+#     (build = assemble + check, check включает test): тесты — обязательная
+#     часть quality gate; упаковка проверяется там же, без отдельного шага.
+#   * Testcontainers: на ubuntu-latest Docker уже установлен — дополнительные
+#     env-костыли (DOCKER_HOST и т.п., см. AGENTS.md для Colima) НЕ нужны.
+# ============================================================
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Минимальные разрешения: только чтение содержимого репозитория.
+permissions:
+  contents: read
+
+# Для PR — отменять предыдущий прогон той же ветки/PR (экономия раннера);
+# для push в main — не отменять (группируем по ref, но без cancel).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Compile + test (JDK 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle (caches + wrapper)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # Quality gate: компиляция (main+test) + весь suite (313 тестов,
+      # Testcontainers на живом PostgreSQL) + bootJar.
+      - name: Build (compile + test + bootJar)
+        run: ./gradlew build
