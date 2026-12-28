@@ -35,7 +35,8 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="row : ${collections}">
+                    <tr th:each="row : ${collections}"
+                        th:classappend="${row.status.name() == 'SENT'} ? 'bg-blue-50' : ''">
                         <td th:text="${row.payerName}">Коллега</td>
                         <td th:text="${row.amount}">500</td>
                         <td>
@@ -44,6 +45,10 @@
                                 <span th:case="'SENT'" class="badge badge-info badge-sm">Перевёл</span>
                                 <span th:case="'CONFIRMED'" class="badge badge-success badge-sm">Сдал</span>
                             </span>
+                            <!-- M7.5 (§0.2 дефект 6): пояснение для PENDING — раньше строка была
+                                 «Не сдал» без объяснений и действий -->
+                            <span th:if="${row.status.name() == 'PENDING'}"
+                                  class="block text-xs opacity-70 mt-1">Ждём, пока коллега отметит перевод</span>
                         </td>
                         <td th:text="${row.sentAtText != null ? row.sentAtText : '—'}">—</td>
                         <td>
@@ -54,6 +59,14 @@
                             <span th:unless="${row.confirmedAtText != null}">—</span>
                         </td>
                         <td class="space-y-2">
+                            <!-- M7.5 (§0.2 дефект 6): «Напомнить» — только для PENDING
+                                  (внеочередной PAYMENT_REMINDER, remind_no++; дедуп одного
+                                  номера — уникат V7). Права — как у таблицы (§13.7). -->
+                            <form th:if="${row.status.name() == 'PENDING'}"
+                                  th:action="@{/workspaces/{id}/events/{eid}/collections/{cid}/remind(id=${workspaceId}, eid=${eventId}, cid=${row.contributionId})}"
+                                  method="post" class="inline">
+                                <button type="submit" class="btn btn-warning btn-xs">Напомнить</button>
+                            </form>
                             <!-- Подтверждение: только для SENT (PENDING — «платёж не отмечен»,
                                   CONFIRMED — повторный confirm no-op с сообщением; §5 M5) -->
                             <form th:if="${row.status.name() == 'SENT'}"

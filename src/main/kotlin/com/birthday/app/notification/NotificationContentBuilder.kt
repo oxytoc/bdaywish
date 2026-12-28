@@ -35,6 +35,11 @@ import java.time.temporal.ChronoUnit
  * PAYMENT_REMINDER — то же + «вы ещё не отметили перевод» (отправляется только плательщикам
  * со статусом взноса PENDING — кроном, §5 M5).
  *
+ * Для [NotificationType.TRANSFER_SENT] (M7.5, §0.2 п.6): treasurer'у сообщено, что плательщик
+ * отметил перевод. Взнос реконструируется по ключу идемпотентности `remind_no = contribution_id`
+ * (PK взноса — payload-колонки в outbox'е нет), получатель — treasurer; ссылка — таблица сбора
+ * события (`/workspaces/{id}/events/{id}/collections`).
+ *
  * Загрузка event/member по id — «глобальная» (без workspace-фильтра): sender — системный актор,
  * а outbox-запись уже привязана к событию/члену (создана кроном в контексте workspace);
  * каскады V7 гарантируют, что удалённое событие/член уносят и запись (PATтерн публичного
@@ -61,6 +66,7 @@ class NotificationContentBuilder(
         NotificationType.WISH_REQUEST -> prepareWishRequest(log)
         NotificationType.FUNDRAISING_START -> prepareFundraising(log, reminder = false)
         NotificationType.PAYMENT_REMINDER -> prepareFundraising(log, reminder = true)
+        NotificationType.TRANSFER_SENT -> prepareTransferSent(log)
     }
 
     private fun prepareWishRequest(log: NotificationLog): PreparedNotification {
@@ -128,6 +134,48 @@ class NotificationContentBuilder(
             link = payLink,
         )
         val recipient = NotificationRecipient(member.email, member.vkUserId, member.displayName)
+        return PreparedNotification(recipient, content)
+    }
+
+    /**
+     * Контент TRANSFER_SENT (M7.5, §0.2 п.6): treasurer'у сообщено, что плательщик отметил
+     * перевод — «{плательщик} отметил перевод N ₽ на ДР {имя} — подтвердите в таблице сбора»
+     * + ссылка на collections события.
+     *
+     * **Реконструкция взноса без payload-колонки:** ключ идемпотентности TRANSFER_SENT —
+     * `remind_no = contribution_id` (фиксация решения — отчёт M7.5, KDoc
+     * [com.birthday.app.notification.NotificationDispatcher.enqueueTransferSent]), поэтому
+     * взнос находится по PK (`findById(remindNo)`) — плательщик и сумма берутся оттуда.
+     * Получатель — treasurer (member из `log.memberId`); загрузка event/member по id —
+     * «глобальная» (паттерн KDoc класса: sender — системный актор, каскады V7 уносят запись).
+     * Ссылка на collections требует логина treasurer'а с правами §13.7 (иначе — редирект на
+     * вход/403; это нормально: подтверждение — авторизованное действие).
+     */
+    private fun prepareTransferSent(log: NotificationLog): PreparedNotification {
+        val event = eventRepository.findById(log.eventId!!)
+            .orElseThrow { IllegalStateException("Событие ${log.eventId} не найдено для TRANSFER_SENT-уведомления") }
+        val treasurer = memberRepository.findById(log.memberId!!)
+            .orElseThrow { IllegalStateException("Member ${log.memberId} не найден для TRANSFER_SENT-уведомления") }
+        val contribution = contributionRepository.findById(TransferSentKey.contributionIdOf(log.remindNo))
+            .orElseThrow {
+                IllegalStateException("Взнос не найден для TRANSFER_SENT-уведомления (remind_no=${log.remindNo})")
+            }
+        val payerName = memberRepository.findById(contribution.payerMemberId!!)
+            .map { it.displayName }.orElse(FALLBACK_MEMBER_NAME)
+        val birthdayName = event.birthdayMemberId?.let { bdayId ->
+            event.workspaceId?.let { wsId ->
+                memberRepository.findByWorkspaceIdAndId(wsId, bdayId)?.displayName
+            }
+        } ?: FALLBACK_MEMBER_NAME
+        val workspaceId = event.workspaceId
+            ?: throw IllegalStateException("Событие ${event.id} без workspace_id — ссылка на таблицу сбора невозможна")
+        val content = NotificationContent(
+            subject = "Взнос отмечен — $payerName",
+            text = "$payerName отметил перевод ${contribution.amount} ₽ на ДР $birthdayName — " +
+                "подтвердите в таблице сбора",
+            link = "${properties.baseUrl.trimEnd('/')}/workspaces/$workspaceId/events/${event.id}/collections",
+        )
+        val recipient = NotificationRecipient(treasurer.email, treasurer.vkUserId, treasurer.displayName)
         return PreparedNotification(recipient, content)
     }
 

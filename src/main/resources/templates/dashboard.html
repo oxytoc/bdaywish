@@ -105,6 +105,33 @@
         </div>
     </div>
 
+    <!-- M7.5 (§0.2 п.6, §5 M7.5): «Мои взносы» — плательщик видит, что и когда ему платить,
+         по ВСЕМ своим командам (не только активной); ссылка /pay/{token} — только для PENDING
+         (одноразовость после SENT/CONFIRMED, §13.10). Плательщик никогда не именинник — свой
+         активный сбор блок не раскрывает (anti-spoiler (b)); wish-текст не рендерится. -->
+    <div th:if="${myContributions != null and !myContributions.isEmpty()}" class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Мои взносы</h2>
+            <div th:each="c : ${myContributions}" class="mt-3 border-t pt-3 first:mt-0 first:border-t-0 first:pt-0">
+                <p class="font-medium">
+                    ДР <span th:text="${c.birthdayMemberName}">Имя именинника</span>
+                    — <span th:text="${c.eventDate}">2026-05-15</span>
+                </p>
+                <p class="text-sm opacity-70">Сумма: <span th:text="${c.amount}">500</span> ₽</p>
+                <p class="mt-1">
+                    <span th:switch="${c.status.name()}">
+                        <span th:case="'PENDING'" class="badge badge-warning badge-sm">Не сдан</span>
+                        <span th:case="'SENT'" class="badge badge-info badge-sm">Перевёл — ожидает подтверждения</span>
+                        <span th:case="'CONFIRMED'" class="badge badge-success badge-sm">Сдан</span>
+                    </span>
+                </p>
+                <!-- «Отметить перевод» — только PENDING; для SENT/CONFIRMED статус без действия (§13.10) -->
+                <a th:if="${c.canMarkSent}" th:href="@{/pay/{token}(token=${c.paymentToken})}"
+                   class="btn btn-primary btn-sm mt-2">Отметить перевод</a>
+            </div>
+        </div>
+    </div>
+
     <!-- Выход дублируется в navbar; кнопка оставлена для наглядности -->
     <form th:action="@{/logout}" method="post">
         <button type="submit" class="btn btn-primary">Выйти</button>

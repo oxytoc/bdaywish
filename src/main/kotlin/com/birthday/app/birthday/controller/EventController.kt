@@ -11,6 +11,7 @@ import com.birthday.app.birthday.service.EventService
 import com.birthday.app.birthday.service.InvalidEventTransitionException
 import com.birthday.app.colleague.service.MemberService
 import com.birthday.app.payment.service.PaymentDetailsResolver
+import com.birthday.app.payment.service.PaymentService
 import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
@@ -54,6 +55,7 @@ class EventController(
     private val workspaceService: WorkspaceService,
     private val memberService: MemberService,
     private val userRepository: UserRepository,
+    private val paymentService: PaymentService,
 ) {
 
     /** Список событий — всем членам workspace (чужой → 403 в сервисе; anti-spoiler — в сервисе). */
@@ -275,6 +277,13 @@ class EventController(
             "canManageCollections",
             detail.hasCollections && (isAdmin || (myMemberId != null && detail.treasurerMemberId == myMemberId)),
         )
+        // M7.5 (§0.2 п.6): карточка «Ваш взнос» — ТОЛЬКО у плательщика этого события (у кого
+        // ЕСТЬ взнос; у member'а без взноса — null, карточка не рендерится). Anti-spoiler не
+        // ломается: плательщик ≠ именинник (взносы создаются для всех КРОМЕ него), а своё
+        // активное событие именинник и так не видит — 403 выше в getEventDetail.
+        paymentService.getMyEventContribution(workspaceId, eventId, userId)?.let {
+            model.addAttribute("myContribution", it)
+        }
         return "events/detail"
     }
 
@@ -345,6 +354,10 @@ class EventController(
             memberService.listMembers(workspaceId, userId).filter { it.id != detail.birthdayMemberId },
         )
         model.addAttribute("isAdmin", true) // requireAdmin уже пройден
+        // M7.5: как в [detail] — карточка «Ваш взнос» ADMIN'а-плательщика (если он платил).
+        paymentService.getMyEventContribution(workspaceId, eventId, userId)?.let {
+            model.addAttribute("myContribution", it)
+        }
         return "events/detail"
     }
 

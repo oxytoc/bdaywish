@@ -1,6 +1,7 @@
 package com.birthday.app.user.controller
 
 import com.birthday.app.birthday.service.EventService
+import com.birthday.app.payment.service.PaymentService
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
@@ -26,6 +27,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
  *
  * M2-примечание (MINOR-6): когда invite_code станет join-секретом — оценить ротацию
  * кода и строгий role-gating на всех экранах (см. KDoc WorkspaceService).
+ *
+ * M7.5 (§0.2 п.6, §5 M7.5): блок «Мои взносы» — взносы пользователя как плательщика ПО ВСЕМ
+ * его командам (не только активному workspace), событие не COMPLETED; ссылка `/pay/{token}`
+ * только для PENDING ([PaymentService.listMyContributions], anti-spoiler: плательщик ≠
+ * именинник, wish-текст не раскрывается).
  */
 @Controller
 class DashboardController(
@@ -33,6 +39,7 @@ class DashboardController(
     private val workspaceService: WorkspaceService,
     private val userRepository: UserRepository,
     private val eventService: EventService,
+    private val paymentService: PaymentService,
 ) {
 
     @GetMapping("/dashboard")
@@ -63,6 +70,14 @@ class DashboardController(
                     model.addAttribute("ownTreasurer", it)
                 }
             }
+        }
+
+        // M7.5 (§0.2 п.6): «Мои взносы» — по ВСЕМ командам пользователя (не только активной),
+        // событие не COMPLETED; ссылка /pay/{token} — только для PENDING (одноразовость §13.10).
+        // Плательщик никогда не именинник — свой активный сбор блок не раскрывает (anti-spoiler (b)).
+        val myContributions = paymentService.listMyContributions(userId)
+        if (myContributions.isNotEmpty()) {
+            model.addAttribute("myContributions", myContributions)
         }
         return "dashboard"
     }

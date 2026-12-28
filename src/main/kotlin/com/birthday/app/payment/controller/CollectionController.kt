@@ -3,6 +3,7 @@ package com.birthday.app.payment.controller
 import com.birthday.app.payment.dto.AmountForm
 import com.birthday.app.payment.service.ConfirmResult
 import com.birthday.app.payment.service.PaymentService
+import com.birthday.app.payment.service.RemindResult
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
@@ -84,6 +85,36 @@ class CollectionController(
             ConfirmResult.STATUS_CONFLICT -> "Статус уже изменился, обновите страницу"
         }
         val isError = result == ConfirmResult.NOT_SENT_YET || result == ConfirmResult.STATUS_CONFLICT
+        redirectAttributes.addFlashAttribute(if (isError) "collectionError" else "collectionSuccess", message)
+        return "redirect:/workspaces/$workspaceId/events/$eventId/collections"
+    }
+
+    /**
+     * Внеочередное напоминание плательщику (M7.5, §0.2 п.6): кнопка «Напомнить» в строке PENDING
+     * таблицы сбора. `PAYMENT_REMINDER` с remind_no = 1 + число существующих напоминаний пары
+     * (event, payer) — серия увеличивается повторными кликами; дедуп одного номера — уникат V7.
+     * Права §13.7 (treasurer события / ADMIN workspace; MEMBER / treasurer чужого сбора /
+     * именинник своего активного события → 403 в сервисе — раньше рендера). Не-PENDING взнос —
+     * сообщение об ошибке на таблице (статус не меняется).
+     */
+    @PostMapping("/{contributionId}/remind")
+    fun remind(
+        @PathVariable workspaceId: Long,
+        @PathVariable eventId: Long,
+        @PathVariable contributionId: Long,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        val result = paymentService.remindPayer(workspaceId, eventId, contributionId, userId)
+        val message = when (result) {
+            RemindResult.REMINDED -> "Напоминание отправлено плательщику"
+            // MINOR-1 ревью M7.5: номер серии был занят (гонка с кроном/кликом) и повтор со
+            // сдвинутым номером тоже — честное сообщение вместо ложного «отправлено».
+            RemindResult.DUPLICATE -> "Напоминание с этим номером уже в очереди"
+            RemindResult.NOT_PENDING -> "Напомнить можно только взнос со статусом «Не сдан»"
+        }
+        val isError = result != RemindResult.REMINDED
         redirectAttributes.addFlashAttribute(if (isError) "collectionError" else "collectionSuccess", message)
         return "redirect:/workspaces/$workspaceId/events/$eventId/collections"
     }

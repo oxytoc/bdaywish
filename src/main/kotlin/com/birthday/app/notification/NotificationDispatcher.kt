@@ -4,6 +4,7 @@ import com.birthday.app.birthday.model.BirthdayEvent
 import com.birthday.app.notification.model.NotificationChannelType
 import com.birthday.app.notification.model.NotificationLog
 import com.birthday.app.notification.model.NotificationType
+import com.birthday.app.payment.model.Contribution
 import com.birthday.app.tenant.model.WorkspaceMember
 import org.springframework.stereotype.Component
 
@@ -79,5 +80,34 @@ class NotificationDispatcher(
             type = NotificationType.PAYMENT_REMINDER,
             channel = chooseChannel(payer),
             remindNo = remindNo,
+        )
+
+    /**
+     * Уведомление treasurer'у [NotificationType.TRANSFER_SENT], что плательщик [contribution]
+     * отметил перевод (M7.5, §0.2 п.6): «{плательщик} отметил перевод N ₽ на ДР {имя} —
+     * подтвердите в таблице сбора» + ссылка на collections события. Контент реконструируется
+     * [NotificationContentBuilder.prepareTransferSent] по взносу.
+     *
+     * **Ключ идемпотентности:** `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`
+     * (фиксация решения — отчёт M7.5). Обоснование: все плательщики одного события уведомляют
+     * ОДНОГО treasurer'а, поэтому ключ обязан различать взносы — `contribution_id` (PK, стабилен,
+     * уникален) даёт детерминированный дедуп: повторный markSent того же взноса отклоняется уникатом
+     * V7, разные взносы — разные записи. Фиксированный `remind_no=0` схлопнул бы все взносы сбора
+     * в одну запись; счётчик «max+1» проиграл бы гонку (lost notification). Схема ключа выражена
+     * в коде — [TransferSentKey] (сужение Long → INT fail-loud, NIT-1 ревью M7.5).
+     *
+     * @return созданная запись или `null` (уведомление уже в outbox'е).
+     */
+    fun enqueueTransferSent(
+        event: BirthdayEvent,
+        treasurer: WorkspaceMember,
+        contribution: Contribution,
+    ): NotificationLog? =
+        outbox.enqueue(
+            eventId = event.id!!,
+            memberId = treasurer.id!!,
+            type = NotificationType.TRANSFER_SENT,
+            channel = chooseChannel(treasurer),
+            remindNo = TransferSentKey.remindNoOf(contribution.id!!),
         )
 }

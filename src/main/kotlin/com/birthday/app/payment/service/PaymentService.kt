@@ -1,9 +1,14 @@
 package com.birthday.app.payment.service
 
 import com.birthday.app.birthday.model.BirthdayEvent
+import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.repository.BirthdayEventRepository
 import com.birthday.app.birthday.service.EventSpoilerGuard
+import com.birthday.app.notification.NotificationDispatcher
+import com.birthday.app.notification.model.NotificationType
+import com.birthday.app.notification.repository.NotificationLogRepository
 import com.birthday.app.payment.dto.CollectionRow
+import com.birthday.app.payment.dto.MyContributionRow
 import com.birthday.app.payment.dto.PayPageData
 import com.birthday.app.payment.model.Contribution
 import com.birthday.app.payment.model.PaymentStatus
@@ -12,6 +17,7 @@ import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
 import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
+import org.slf4j.LoggerFactory
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -54,6 +60,18 @@ import java.util.Base64
  * UPDATE ([ContributionRepository.confirmIfSent] / [ContributionRepository.updateAmount] по
  * образцу [ContributionRepository.markSentIfPending]), а не запись всей строки из устаревшего
  * чтения Hibernate — параллельная правка суммы не откатывается подтверждением.
+ *
+ * **M7.5 (§0.2 п.6, §5 M7.5) — видимость взносов плательщику + уведомление treasurer'а:**
+ * - [markSent] при успешном переходе PENDING → SENT ставит в outbox (В ТОЙ ЖЕ транзакции)
+ *   `TRANSFER_SENT` treasurer'у события (ключ идемпотентности —
+ *   `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`, см. KDoc
+ *   [NotificationDispatcher.enqueueTransferSent]); treasurer не назначен / не найден —
+ *   enqueue пропускается, markSent НЕ падает;
+ * - [listMyContributions] — блок «Мои взносы» дашборда (взносы плательщика по ВСЕМ его
+ *   командам, событие не COMPLETED);
+ * - [getMyEventContribution] — карточка «Ваш взнос» на детали события (только плательщику);
+ * - [remindPayer] — внеочередной `PAYMENT_REMINDER` из таблицы сбора (кнопка «Напомнить»,
+ *   серия remind_no — та же формула, что у крона).
  */
 @Service
 class PaymentService(
@@ -63,7 +81,11 @@ class PaymentService(
     private val workspaceMemberRepository: WorkspaceMemberRepository,
     private val workspaceService: WorkspaceService,
     private val detailsResolver: PaymentDetailsResolver,
+    private val dispatcher: NotificationDispatcher,
+    private val notificationLogRepository: NotificationLogRepository,
 ) {
+
+    private val log = LoggerFactory.getLogger(PaymentService::class.java)
 
     /**
      * Создаёт взносы события для всех членов workspace КРОМЕ именинника (§6 сценарий 3).
@@ -136,12 +158,28 @@ class PaymentService(
      * POST'ов. Повторный POST на SENT — идемпотентный no-op БЕЗ изменения `sent_at`;
      * CONFIRMED — «уже подтверждено» (treasurer не отменяет подтверждение через `/pay`, §13.10).
      *
+     * **M7.5 (§0.2 п.6):** при успешном переходе В ТОЙ ЖЕ транзакции ставится outbox-запись
+     * `TRANSFER_SENT` treasurer'у события («отметил перевод — подтвердите»); ключ
+     * идемпотентности `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)` —
+     * повторный markSent дедуплицируется уникатом V7 (и доenqueue-дедупа не доходит: переход
+     * одноразовый). Treasurer не назначен / member-запись не найдена — enqueue пропускается.
+     *
      * @throws InvalidPayTokenException токен не найден.
      */
     @Transactional
     fun markSent(paymentToken: String): MarkSentResult {
         val updated = contributionRepository.markSentIfPending(paymentToken, Instant.now())
-        if (updated == 1) return MarkSentResult.MARKED
+        if (updated == 1) {
+            // M7.5: уведомление treasurer'у об отметке перевода — outbox-паттерн §4.6
+            // (PENDING-запись в той же транзакции, что и бизнес-переход). Перечитываем взнос
+            // (native UPDATE не синхронизирует persistence context; в этой транзакции сущность
+            // ранее не загружалась → SELECT видит актуальную строку).
+            val contribution = contributionRepository.findByPaymentToken(paymentToken)
+            if (contribution != null) {
+                enqueueTransferSentToTreasurer(contribution)
+            }
+            return MarkSentResult.MARKED
+        }
         val contribution = contributionRepository.findByPaymentToken(paymentToken)
             ?: throw InvalidPayTokenException()
         // 0 строк — статус на момент UPDATE уже не PENDING: SENT (идемпотентный повтор/гонка)
@@ -152,6 +190,34 @@ class PaymentService(
         } else {
             MarkSentResult.ALREADY_SENT
         }
+    }
+
+    /**
+     * M7.5 (§0.2 п.6): `TRANSFER_SENT` treasurer'у об отметке перевода плательщиком — В ТОЙ ЖЕ
+     * транзакции, что и переход PENDING → SENT ([markSent]). Пропускает enqueue без падения,
+     * если treasurer не назначен (`treasurer_member_id` null — взносы при этом теоретически
+     * могли создаться до назначения/отмены) или его member-запись не найдена (defensive:
+     * каскады V6 не допускают сирот, но markSent публичный и не должен падать из-за данных).
+     */
+    private fun enqueueTransferSentToTreasurer(contribution: Contribution) {
+        val event = birthdayEventRepository.findById(contribution.eventId!!).orElse(null)
+            ?: return // defensive: FK ON DELETE CASCADE (V6)
+        val treasurerMemberId = event.treasurerMemberId
+        if (treasurerMemberId == null) {
+            log.warn("markSent: событие {} без treasurer'а — TRANSFER_SENT не поставлен", event.id)
+            return
+        }
+        val treasurer = event.workspaceId?.let { wsId ->
+            workspaceMemberRepository.findByWorkspaceIdAndId(wsId, treasurerMemberId)
+        }
+        if (treasurer == null) {
+            log.warn(
+                "markSent: treasurer member={} события {} не найден — TRANSFER_SENT не поставлен",
+                treasurerMemberId, event.id,
+            )
+            return
+        }
+        dispatcher.enqueueTransferSent(event, treasurer, contribution)
     }
 
     /**
@@ -246,6 +312,100 @@ class PaymentService(
         contributionRepository.updateAmount(contributionId, amount, Instant.now())
     }
 
+    /**
+     * Внеочередное напоминание плательщику (M7.5, §0.2 п.6): кнопка «Напомнить» в строке PENDING
+     * таблицы сбора. `PAYMENT_REMINDER` с `remind_no = 1 + число существующих PAYMENT_REMINDER
+     * пары (event, payer)` — та же формула серии, что у крона
+     * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor.applyPaymentReminders]):
+     * повторные клики увеличивают серию (1, 2, 3...), а дедуп одного номера обеспечивает уникат
+     * V7 `(event, member, type, remind_no)` — параллельный клик с тем же remind_no → no-op
+     * enqueue без дублей. Если первый номер серии занят (гонка с кроном/вторым кликом между
+     * `count` и `enqueue` — enqueue вернёт null), один повтор со сдвинутым номером
+     * (`remind_no+1`); если занят и он — честный [RemindResult.DUPLICATE] (MINOR-1 ревью M7.5).
+     *
+     * Права §13.7 ([requireCollectionManager]): treasurer ЭТОГО события или ADMIN workspace;
+     * MEMBER / treasurer чужого сбора / именинник своего активного события → 403.
+     *
+     * @throws AccessDeniedException нет прав.
+     * @throws IllegalStateException Defensive: плательщик не найден (FK NOT NULL + CASCADE V6
+     *         не допускают сирот; fail loud, паттерн [com.birthday.app.notification.NotificationContentBuilder]).
+     */
+    @Transactional
+    fun remindPayer(
+        workspaceId: Long,
+        eventId: Long,
+        contributionId: Long,
+        actingUserId: Long,
+    ): RemindResult {
+        val (event, _) = requireCollectionManager(workspaceId, eventId, actingUserId)
+        val contribution = requireContributionInEvent(contributionId, eventId)
+        if (contribution.status != PaymentStatus.PENDING) return RemindResult.NOT_PENDING
+        val payer = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, contribution.payerMemberId!!)
+            ?: throw IllegalStateException(
+                "Плательщик member=${contribution.payerMemberId} взноса $contributionId не найден " +
+                    "в workspace $workspaceId"
+            )
+        val remindNo = 1 + notificationLogRepository.countByEventIdAndMemberIdAndType(
+            eventId, payer.id!!, NotificationType.PAYMENT_REMINDER,
+        ).toInt()
+        // Гонка (крон/второй клик между count и enqueue): первый номер серии мог быть занят —
+        // enqueue вернёт null (дедуп униката V7). Один повтор со сдвинутым номером.
+        if (dispatcher.enqueuePaymentReminder(event, payer, remindNo) != null) {
+            return RemindResult.REMINDED
+        }
+        if (dispatcher.enqueuePaymentReminder(event, payer, remindNo + 1) != null) {
+            return RemindResult.REMINDED
+        }
+        // Оба номера серии заняты — честный результат: дубль в outbox НЕ создан (MINOR-1).
+        return RemindResult.DUPLICATE
+    }
+
+    /**
+     * Блок «Мои взносы» дашборда (M7.5, §0.2 п.6, §0.2 дефект 6): взносы пользователя как
+     * ПЛАТЕЛЬЩИКА по ВСЕМ его командам (не только активному workspace), события НЕ COMPLETED.
+     * Сортировка — по дате события, затем id взноса (детерминированный порядок).
+     *
+     * Anti-spoiler (§7): плательщик никогда не именинник (взносы создаются для всех КРОМЕ него),
+     * wish-текст в [MyContributionRow] не включается. Изоляция: memberIds — записи самого
+     * пользователя (`findByUserId`), «чужие» взносы выборке не попадают.
+     */
+    @Transactional(readOnly = true)
+    fun listMyContributions(userId: Long): List<MyContributionRow> {
+        val myMemberIds = workspaceMemberRepository.findByUserId(userId).mapNotNull { it.id }
+        if (myMemberIds.isEmpty()) return emptyList()
+        val contributions = contributionRepository.findByPayerMemberIdIn(myMemberIds)
+        if (contributions.isEmpty()) return emptyList()
+        val activeEvents = birthdayEventRepository
+            .findAllById(contributions.map { it.eventId!! }.distinct())
+            .filter { it.status != BirthdayEventStatus.COMPLETED } // завершённое событие — не «мои взносы»
+            .associateBy { it.id }
+        return contributions.mapNotNull { contribution ->
+            val event = activeEvents[contribution.eventId] ?: return@mapNotNull null
+            toMyContributionRow(contribution, event)
+        }.sortedWith(compareBy({ it.eventDate }, { it.contributionId }))
+    }
+
+    /**
+     * Карточка «Ваш взнос» на детали события (M7.5, §0.2 п.6): взнос действующего пользователя
+     * по ЭТОМУ событию, если он у него есть. `null` — взноса нет (member без взноса / нет
+     * member-записи) — карточка не рендерится.
+     *
+     * Изоляция (правило 1 AGENTS.md): не member workspace → [AccessDeniedException] (тот же
+     * гейт, что у EventService.getEventDetail — страница и так стоит за ним). Anti-spoiler не
+     * ломается: плательщик ≠ именинник (взносы создаются для всех КРОМЕ него), а своё активное
+     * событие именинник и так не видит (403 в [com.birthday.app.birthday.service.EventService.getEventDetail]).
+     */
+    @Transactional(readOnly = true)
+    fun getMyEventContribution(workspaceId: Long, eventId: Long, actingUserId: Long): MyContributionRow? {
+        workspaceService.roleInWorkspace(workspaceId, actingUserId)
+            ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        val myMemberId = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, actingUserId)?.id
+            ?: return null
+        val contribution = contributionRepository.findByEventIdAndPayerMemberId(eventId, myMemberId) ?: return null
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId) ?: return null
+        return toMyContributionRow(contribution, event)
+    }
+
     // ------------------------------------------------------------------
     // Внутреннее
     // ------------------------------------------------------------------
@@ -287,6 +447,24 @@ class PaymentService(
     private fun requireContributionInEvent(contributionId: Long, eventId: Long): Contribution =
         contributionRepository.findByIdAndEventId(contributionId, eventId)
             ?: throw AccessDeniedException("Взнос не найден в этом сборе")
+
+    /**
+     * View-DTO «Мои взносы» из взноса + события (M7.5). [paymentToken] попадает в DTO ТОЛЬКО
+     * для самого плательщика (дашборд / карточка «Ваш взнос») — JPA-сущность в шаблон не
+     * отдаётся; inviteToken/magicToken сюда не входят никогда.
+     */
+    private fun toMyContributionRow(contribution: Contribution, event: BirthdayEvent): MyContributionRow =
+        MyContributionRow(
+            contributionId = contribution.id!!,
+            workspaceId = event.workspaceId!!, // NOT NULL в БД (V5)
+            eventId = event.id!!,
+            birthdayMemberName = resolveMemberName(event.workspaceId, event.birthdayMemberId),
+            eventDate = event.eventDate,
+            amount = contribution.amount,
+            status = contribution.status,
+            paymentToken = contribution.paymentToken,
+            canMarkSent = contribution.status == PaymentStatus.PENDING,
+        )
 
     private fun resolveMemberName(workspaceId: Long?, memberId: Long?): String =
         workspaceId?.let { wsId ->

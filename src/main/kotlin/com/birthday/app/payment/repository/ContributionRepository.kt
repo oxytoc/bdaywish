@@ -53,6 +53,16 @@ interface ContributionRepository : JpaRepository<Contribution, Long> {
     /** Prelim-проверка идемпотентности создания взносов (финальный guard — уникат V6). */
     fun existsByEventIdAndPayerMemberId(eventId: Long, payerMemberId: Long): Boolean
 
+    /**
+     * Взносы, где плательщик — один из member'ов (блок «Мои взносы» дашборда, M7.5 §0.2 п.6).
+     * Выборка БЕЗ workspace-фильтра легальна только так: `payerMemberIds` принадлежат
+     * ЗАЛОГИНЕННОМУ пользователю (`WorkspaceMemberRepository.findByUserId`) — изоляция
+     * мультитенантности обеспечивается сервисным слоем (паттерн «глобального» поиска по
+     * payment_token/magic_token, см. KDoc интерфейса). Пустой список вызывает вызывающий код
+     * (IN-пустышка некорректна в нативном PG).
+     */
+    fun findByPayerMemberIdIn(payerMemberIds: List<Long>): List<Contribution>
+
     /** Prelim-проверка коллизии payment_token при генерации (финальный guard — UNIQUE, V6). */
     fun existsByPaymentToken(paymentToken: String): Boolean
 
