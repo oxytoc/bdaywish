@@ -460,7 +460,10 @@ com.birthday.app
   fallback `/dashboard`. Централизовать navbar-модель (`@ControllerAdvice` `@ModelAttribute`:
   `isAuthenticated`, `workspaces`, `activeWorkspace` для аутентифицированных; публичные страницы не трогаем)
   — убрать дублирование `addNavbarModel` по контроллерам. Dropdown: закрытие по клику вне, aria-атрибуты
-  (скрипт — `static/js`, CSP).
+  (скрипт — `static/js`, CSP). **Вместе с централизацией заменить `Workspace`-сущность в navbar-модели на
+  view-DTO `NavbarWorkspaceRow(id, name)`** (находка аудита M8.4/N1: сущность в памяти содержит `inviteCode`
+  и расшифрованные `paymentAccount`/`paymentBankName`; экспозиция в HTML сейчас нулевая — navbar рендерит
+  только name/id, inviteCode — только dashboard под ADMIN-гейтом, но модель не должна содержать лишнего).
 - **Тесты:** переключение с любой страницы возвращает в контекст; navbar на всех auth-страницах;
   переключение в чужой workspace → 403.
 
