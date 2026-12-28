@@ -14,33 +14,27 @@
             <form th:action="@{/workspaces/{id}/events/new(id=${workspaceId})}"
                   th:object="${form}" method="post" class="space-y-4">
 
-                <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
-                    <span>Исправьте ошибки в форме:</span>
-                </div>
+                <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Именинник</span>
-                    <select th:field="*{birthdayMemberId}" class="select select-bordered w-full" required>
-                        <option value="">— выберите коллегу —</option>
-                        <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Имя</option>
-                    </select>
-                    <span th:if="${#fields.hasErrors('birthdayMemberId')}" th:errors="*{birthdayMemberId}"
-                          class="text-error text-sm mt-1"></span>
+                <!-- M8.3: поля через shared/forms/field (slot — select с th:each-опциями / input) -->
+                <label th:replace="~{shared/forms/field :: field('Именинник', 'birthdayMemberId', ~{:: birthdayMemberControl}, null, null)}">
+                    <th:block th:fragment="birthdayMemberControl">
+                        <select th:field="*{birthdayMemberId}" class="select select-bordered w-full" required>
+                            <option value="">— выберите коллегу —</option>
+                            <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Имя</option>
+                        </select>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Год</span>
-                    <input type="number" th:field="*{year}" class="input input-bordered w-full"
-                           min="2000" max="2100" required>
-                    <span th:if="${#fields.hasErrors('year')}" th:errors="*{year}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt">
-                        Дата ДР считается из дня рождения коллеги; 29 февраля → 28 февраля
-                        в невисокосный год. Событие создаётся в статусе «Предстоит» (UPCOMING).
-                    </span>
+                <label th:replace="~{shared/forms/field :: field('Год', 'year', ~{:: yearControl}, 'Дата ДР считается из дня рождения коллеги; 29 февраля → 28 февраля в невисокосный год. Событие создаётся в статусе «Предстоит» (UPCOMING).', 'label-text-alt')}">
+                    <th:block th:fragment="yearControl">
+                        <input type="number" th:field="*{year}" class="input input-bordered w-full"
+                               min="2000" max="2100" required>
+                    </th:block>
                 </label>
 
-                <button type="submit" class="btn btn-primary w-full">Создать событие</button>
+                <th:block th:replace="~{shared/forms/submit :: submit('Создать событие', null)}"></th:block>
             </form>
 
             <a class="link link-primary mt-4 text-sm"

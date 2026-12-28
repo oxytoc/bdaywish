@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--
+  Общий блок ошибок валидации формы (M8.3, PLAN §5 п.8.3).
+
+  Рендерится ТОЛЬКО внутри <form th:object="..."> (#fields требует контекст выбранного
+  объекта). Условие `#fields.hasErrors('*')` эквивалентно перечислению всех валидируемых
+  полей формы (BindStatus для "*" → BindingResult.getAllErrors(); глобальных reject() в
+  коде нет — только rejectValue, см. PLAN §8.4 аудит), поэтому один фрагмент заменяет
+  и `hasErrors('*')`, и явные перечисления полей в шаблон-вызывателях.
+-->
+<th:block th:fragment="formErrors">
+    <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
+        <span>Исправьте ошибки в форме:</span>
+    </div>
+</th:block>
+</html>

@@ -9,11 +9,11 @@
         <div class="card-body">
             <h1 class="card-title text-xl">Импорт коллег из CSV</h1>
 
-            <div th:if="${importError}" class="alert alert-error">
-                <span th:text="${importError}">Ошибка</span>
-            </div>
+            <!-- M8.3: shared/alerts (model-driven, без role — как было) -->
+            <th:block th:replace="~{shared/alerts :: alert('error', ${importError}, null, null)}"></th:block>
 
-            <!-- Multipart-форма: скрытый _csrf добавляет Spring Security (th:action). -->
+            <!-- Multipart-форма: скрытый _csrf добавляет Spring Security (th:action).
+                 Поле file БЕЗ th:object (plain name=) — не переведено на shared/forms/field. -->
             <form th:action="@{/workspaces/{id}/members/import(id=${workspaceId})}"
                   method="post" enctype="multipart/form-data" class="space-y-4">
                 <label class="form-control w-full">
@@ -37,7 +37,7 @@
 Анна,1985-01-01,anna@example.com,123456789</pre>
                 </div>
 
-                <button type="submit" class="btn btn-primary w-full">Импортировать</button>
+                <th:block th:replace="~{shared/forms/submit :: submit('Импортировать', null)}"></th:block>
             </form>
 
             <a class="link link-primary mt-4 text-sm"

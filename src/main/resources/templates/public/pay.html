@@ -18,10 +18,9 @@
     <div th:fragment="content" id="pay-content" class="card bg-base-100 shadow-xl">
         <div class="card-body space-y-4">
 
-            <!-- Ошибка: ссылка недействительна (токен не найден — единое сообщение, §7) -->
-            <div th:if="${error != null}" class="alert alert-error" role="alert">
-                <span th:text="${error}">Ссылка недействительна</span>
-            </div>
+            <!-- Ошибка: ссылка недействительна (токен не найден — единое сообщение, §7)
+                 — M8.3: shared/alerts (model-driven) -->
+            <th:block th:replace="~{shared/alerts :: alert('error', ${error}, null, 'alert')}"></th:block>
 
             <div th:if="${data != null}">
                 <h1 class="card-title text-xl">
@@ -75,7 +74,7 @@
                       hx-target="#pay-content"
                       hx-swap="outerHTML"
                       class="mt-4">
-                    <button type="submit" class="btn btn-primary w-full">Я перевёл</button>
+                    <th:block th:replace="~{shared/forms/submit :: submit('Я перевёл', null)}"></th:block>
                 </form>
             </div>
 

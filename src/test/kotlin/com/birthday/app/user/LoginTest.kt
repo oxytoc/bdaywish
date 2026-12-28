@@ -154,6 +154,19 @@ class LoginTest {
     }
 
     @Test
+    fun `доступ - login с query-параметрами flash рендерит алерты shared-фрагмента`() {
+        mockMvc.perform(get("/login").param("registered", "1").param("logout", "1"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("auth/login"))
+            .andExpect(content().string(containsString("alert alert-success")))
+            .andExpect(content().string(
+                containsString("Регистрация прошла успешно. Проверьте почту и подтвердите email, затем войдите.")
+            ))
+            .andExpect(content().string(containsString("alert alert-info")))
+            .andExpect(content().string(containsString("Вы вышли из системы.")))
+    }
+
+    @Test
     fun `csrf - POST register без CSRF токена даёт 403`() {
         mockMvc.perform(
             post("/register")

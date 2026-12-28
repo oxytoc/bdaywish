@@ -237,6 +237,17 @@ class PasswordResetTest {
     }
 
     @Test
+    fun `GET forgot-password с param sent показывает info-алерт shared-фрагмента`() {
+        mockMvc.perform(get("/forgot-password").param("sent", "1"))
+            .andExpect(status().isOk())
+            .andExpect(view().name("auth/forgot-password"))
+            .andExpect(content().string(containsString("alert alert-info")))
+            .andExpect(content().string(
+                containsString("Если этот адрес есть в системе, мы отправили письмо со ссылкой для сброса пароля.")
+            ))
+    }
+
+    @Test
     fun `сброс - пароль длиннее 72 байт отклоняется с ошибкой поля, а не 500`() {
         // M2: 37 кириллических символов = 74 байта UTF-8 > лимита BCrypt (72 байта).
         val userId = createUser("longpw-reset-${UUID.randomUUID()}@example.com", "password123")

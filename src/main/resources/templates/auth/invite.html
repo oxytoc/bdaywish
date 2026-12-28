@@ -24,9 +24,8 @@
 
             <!-- Ошибка: инвайт не найден / устарел / не для этого аккаунта -->
             <div th:if="${error != null}" class="space-y-3">
-                <div class="alert alert-error">
-                    <span th:text="${error}">Инвайт не найден или устарел.</span>
-                </div>
+                <!-- M8.3: shared/alerts (model-driven: message=${error}) -->
+                <th:block th:replace="~{shared/alerts :: alert('error', ${error}, null, null)}"></th:block>
                 <div class="text-center">
                     <a class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
                 </div>
@@ -40,65 +39,59 @@
                 </p>
 
                 <form th:action="@{/invite/{token}(token=${token})}" th:object="${form}" method="post" class="space-y-4">
-                    <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
-                        <span>Исправьте ошибки в форме:</span>
-                    </div>
+                    <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                    <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
                     <!-- Поля пароля — только в публичном режиме активации -->
                     <th:block th:if="${consentMode != true}">
-                        <label class="form-control w-full">
-                            <span class="label-text mb-1">Пароль</span>
-                            <input type="password" th:field="*{password}" class="input input-bordered w-full"
-                                   autocomplete="new-password" required>
-                            <span th:if="${#fields.hasErrors('password')}" th:errors="*{password}"
-                                  class="text-error text-sm mt-1"></span>
-                            <span class="label-text-alt">Минимум 8 символов</span>
+                        <!-- M8.3: поля через shared/forms/field -->
+                        <label th:replace="~{shared/forms/field :: field('Пароль', 'password', ~{:: passwordControl}, 'Минимум 8 символов', 'label-text-alt')}">
+                            <th:block th:fragment="passwordControl">
+                                <input type="password" th:field="*{password}" class="input input-bordered w-full"
+                                       autocomplete="new-password" required>
+                            </th:block>
                         </label>
 
-                        <label class="form-control w-full">
-                            <span class="label-text mb-1">Повторите пароль</span>
-                            <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
-                                   autocomplete="new-password" required>
-                            <span th:if="${#fields.hasErrors('passwordConfirm')}" th:errors="*{passwordConfirm}"
-                                  class="text-error text-sm mt-1"></span>
+                        <label th:replace="~{shared/forms/field :: field('Повторите пароль', 'passwordConfirm', ~{:: passwordConfirmControl}, null, null)}">
+                            <th:block th:fragment="passwordConfirmControl">
+                                <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
+                                       autocomplete="new-password" required>
+                            </th:block>
                         </label>
 
-                        <label class="form-control w-full">
-                            <span class="label-text mb-1">Имя (опционально)</span>
-                            <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
-                                   autocomplete="name">
+                        <label th:replace="~{shared/forms/field :: field('Имя (опционально)', 'fullName', ~{:: fullNameControl}, null, null)}">
+                            <th:block th:fragment="fullNameControl">
+                                <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
+                                       autocomplete="name">
+                            </th:block>
                         </label>
                     </th:block>
 
-                    <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное -->
-                    <label class="label cursor-pointer justify-start gap-3">
-                        <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
-                        <span class="label-text">
-                            Я даю согласие на обработку персональных данных в соответствии
-                            с Федеральным законом №152-ФЗ «О персональных данных»
-                        </span>
-                    </label>
-                    <span th:if="${#fields.hasErrors('consent')}" th:errors="*{consent}"
-                          class="text-error text-sm"></span>
+                    <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное.
+                         M8.3: shared/forms/field :: checkField (label + span ошибок после). -->
+                    <th:block th:replace="~{shared/forms/field :: checkField('consent', ~{:: consentCheck}, 'Я даю согласие на обработку персональных данных в соответствии с Федеральным законом №152-ФЗ «О персональных данных»')}">
+                        <th:block th:fragment="consentCheck">
+                            <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
+                        </th:block>
+                    </th:block>
 
                     <!-- VK-стаб (до M4: реальный VK ID OAuth + разрешение боту — PLAN §8) -->
                     <div class="border-t border-base-300 pt-3 space-y-2">
                         <p class="text-sm font-semibold">Подключить VK (опционально)</p>
-                        <label class="form-control w-full">
-                            <span class="label-text mb-1">VK ID</span>
-                            <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
-                                   min="1" placeholder="Например, 123456789">
-                            <span th:if="${#fields.hasErrors('vkUserId')}" th:errors="*{vkUserId}"
-                                  class="text-error text-sm mt-1"></span>
+                        <label th:replace="~{shared/forms/field :: field('VK ID', 'vkUserId', ~{:: vkUserIdControl}, null, null)}">
+                            <th:block th:fragment="vkUserIdControl">
+                                <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
+                                       min="1" placeholder="Например, 123456789">
+                            </th:block>
                         </label>
-                        <label class="label cursor-pointer justify-start gap-3">
-                            <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
-                            <span class="label-text">Разрешаю сообщения от сообщества сервиса</span>
-                        </label>
+                        <th:block th:replace="~{shared/forms/field :: checkField('vkMessagesAllowed', ~{:: vkMessagesCheck}, 'Разрешаю сообщения от сообщества сервиса')}">
+                            <th:block th:fragment="vkMessagesCheck">
+                                <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
+                            </th:block>
+                        </th:block>
                     </div>
 
-                    <button type="submit" class="btn btn-primary w-full"
-                            th:text="${consentMode == true} ? 'Подтвердить и присоединиться' : 'Активировать'">Активировать</button>
+                    <th:block th:replace="~{shared/forms/submit :: submit(${consentMode == true} ? 'Подтвердить и присоединиться' : 'Активировать', null)}"></th:block>
                 </form>
             </div>
 

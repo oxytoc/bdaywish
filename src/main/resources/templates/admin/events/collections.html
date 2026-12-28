@@ -5,13 +5,9 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-5xl p-4 space-y-4">
-    <!-- Flash-сообщения (подтверждение / изменение суммы) -->
-    <div th:if="${collectionSuccess}" class="alert alert-success" role="alert">
-        <span th:text="${collectionSuccess}">Успех</span>
-    </div>
-    <div th:if="${collectionError}" class="alert alert-error" role="alert">
-        <span th:text="${collectionError}">Ошибка</span>
-    </div>
+    <!-- Flash-сообщения (подтверждение / изменение суммы) — M8.3: shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${collectionSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${collectionError}, null, 'alert')}"></th:block>
 
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">

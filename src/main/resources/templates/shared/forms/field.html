@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--
+  Обёртки полей формы (M8.3, PLAN §5 п.8.3).
+
+  ВАЖНО (механика slot): контрол (input/textarea/select с th:field) передаётся параметром
+  `control` как fragment-выражение (`~{:: someControl}`), определённое НА СТРАНИЦЕ внутри
+  элемента-хоста с th:replace (хост заменяется фрагментом, поэтому контрол не рендерится
+  дважды). th:field/th:errors внутри slot резолвятся против выбранного объекта (th:object)
+  формы-вызывателя — контекст выбора сохраняется при вставке фрагмента.
+
+  Имя поля для привязки ошибок (`fieldName`) передаётся через препроцессор `__${fieldName}__`
+  в #fields.hasErrors / th:errors (Thymeleaf препроцессит выражения до разбора — см.
+  StandardExpressionParser.parseExpression(preprocess=true), который используют field-теги).
+
+  field(label, fieldName, control, hint, hintClass) — стандартное поле:
+    <label class="form-control w-full"> + label-text + slot контрола + span ошибок + hint.
+    span ошибок рендерится ТОЛЬКО при наличии ошибки поля (классы фиксированы:
+    text-error text-sm mt-1 — как в текущих шаблонах). hint опционален (null → нет span);
+    hintClass — полный класс hint-span (label-text-alt | label-text-alt mt-1).
+
+  checkField(fieldName, control, text) — поле checkbox/radio:
+    <label class="label cursor-pointer justify-start gap-3"> (slot контрола + label-text)
+    + span ошибок ПОСЛЕ label (класс text-error text-sm — как в текущих шаблонах).
+    Для групп (несколько контролов на одно поле: notifyChannels, wishType) fragment НЕ
+    использовать — группа рендерится на странице целиком (иначе ошибка задублируется).
+-->
+<th:block th:fragment="field(label, fieldName, control, hint, hintClass)">
+    <label class="form-control w-full">
+        <span class="label-text mb-1" th:text="${label}">Поле</span>
+        <th:block th:replace="${control}"></th:block>
+        <span th:if="${#fields.hasErrors('__${fieldName}__')}" th:errors="*{__${fieldName}__}"
+              class="text-error text-sm mt-1"></span>
+        <span th:if="${hint != null}" th:class="${hintClass}" th:text="${hint}">Подсказка</span>
+    </label>
+</th:block>
+
+<th:block th:fragment="checkField(fieldName, control, text)">
+    <label class="label cursor-pointer justify-start gap-3">
+        <th:block th:replace="${control}"></th:block>
+        <span class="label-text" th:text="${text}">Текст</span>
+    </label>
+    <span th:if="${#fields.hasErrors('__${fieldName}__')}" th:errors="*{__${fieldName}__}"
+          class="text-error text-sm"></span>
+</th:block>
+</html>

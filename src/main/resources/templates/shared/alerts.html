@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!--
+  Flash-сообщения success/error/info/warning (M8.3, PLAN §5 п.8.3).
+
+  alert(type, message, cssClass, role):
+    type     — вариант DaisyUI: success | error | info | warning (итоговый класс alert alert-<type>);
+    message  — текст; блок рендерится ТОЛЬКО если message != null (пустая/отсутствующая
+               рассылка → алерт не рендерится). Для model-driven flash передаётся сам атрибут
+               модели (null, когда flash нет); для флагных (query-параметры) — выражение
+               `${param.x != null ? 'текст' : null}`;
+    cssClass — доп. классы (напр. "mt-2"); null → только alert alert-<type>;
+    role     — ARIA-роль (напр. "alert"); null → атрибут НЕ добавляется (th:attr при null
+               удаляет атрибут — см. AbstractStandardMultipleAttributeModifierTagProcessor).
+
+  Алерты со сложной внутренней структурой (кнопки/ссылки внутри), динамическим классом
+  (classappend по результату импорта) или булевой логикой нескольких флагов намеренно
+  НЕ переводятся на fragment — see отчёт M8.3.
+-->
+<div th:fragment="alert(type, message, cssClass, role)"
+     th:if="${message != null}"
+     th:class="${'alert alert-' + type + (cssClass != null ? ' ' + cssClass : '')}"
+     th:attr="role=${role}">
+    <span th:text="${message}">Сообщение</span>
+</div>
+</html>

@@ -16,24 +16,23 @@
                     : @{/workspaces/{id}/members/{mid}/edit(id=${workspaceId}, mid=${memberId})}"
                   th:object="${form}" method="post" class="space-y-4">
 
-                <div th:if="${#fields.hasErrors('*')}" class="alert alert-error">
-                    <span>Исправьте ошибки в форме:</span>
-                </div>
+                <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Имя коллеги</span>
-                    <input type="text" th:field="*{displayName}" class="input input-bordered w-full"
-                           maxlength="100" required>
-                    <span th:if="${#fields.hasErrors('displayName')}" th:errors="*{displayName}"
-                          class="text-error text-sm mt-1"></span>
+                <!-- M8.3: поля через shared/forms/field. Email НЕ переведён: его hint содержит
+                     inline-разметку (<span class="font-mono">/invite/…</span>), а hint фрагмента —
+                     th:text (экранирование); th:utext запрещён аудитом §8.4. -->
+                <label th:replace="~{shared/forms/field :: field('Имя коллеги', 'displayName', ~{:: displayNameControl}, null, null)}">
+                    <th:block th:fragment="displayNameControl">
+                        <input type="text" th:field="*{displayName}" class="input input-bordered w-full"
+                               maxlength="100" required>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">День рождения</span>
-                    <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
-                    <span th:if="${#fields.hasErrors('birthDate')}" th:errors="*{birthDate}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt">Дата не в будущем и не старше 120 лет.</span>
+                <label th:replace="~{shared/forms/field :: field('День рождения', 'birthDate', ~{:: birthDateControl}, 'Дата не в будущем и не старше 120 лет.', 'label-text-alt')}">
+                    <th:block th:fragment="birthDateControl">
+                        <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
+                    </th:block>
                 </label>
 
                 <label class="form-control w-full">
@@ -60,21 +59,17 @@
 
                 <!-- Аттестация админа «коллега не против быть добавленным» (152-ФЗ / §13.1).
                      Только при СОЗДАНИИ: поле БД отсутствует, это аттестация уровня UI/сервиса.
-                     Само согласие коллега даёт при активации по /invite/{token}. -->
+                     Само согласие коллега даёт при активации по /invite/{token}.
+                     M8.3: checkField (label + span ошибок после). -->
                 <div th:if="${isCreate}">
-                    <label class="label cursor-pointer justify-start gap-3">
-                        <input type="checkbox" th:field="*{attested}" class="checkbox checkbox-primary">
-                        <span class="label-text">
-                            Я подтверждаю, что коллега не против быть добавленным
-                            (основание обработки ПДн, 152-ФЗ)
-                        </span>
-                    </label>
-                    <span th:if="${#fields.hasErrors('attested')}" th:errors="*{attested}"
-                          class="text-error text-sm"></span>
+                    <th:block th:replace="~{shared/forms/field :: checkField('attested', ~{:: attestedCheck}, 'Я подтверждаю, что коллега не против быть добавленным (основание обработки ПДн, 152-ФЗ)')}">
+                        <th:block th:fragment="attestedCheck">
+                            <input type="checkbox" th:field="*{attested}" class="checkbox checkbox-primary">
+                        </th:block>
+                    </th:block>
                 </div>
 
-                <button type="submit" class="btn btn-primary w-full"
-                        th:text="${isCreate} ? 'Добавить и отправить инвайт' : 'Сохранить'">Сохранить</button>
+                <th:block th:replace="~{shared/forms/submit :: submit(${isCreate} ? 'Добавить и отправить инвайт' : 'Сохранить', null)}"></th:block>
             </form>
 
             <!-- «Отправить инвайт заново» (только правка): новый invite_token, старый гасится

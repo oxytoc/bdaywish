@@ -10,47 +10,45 @@
             <h1 class="card-title text-xl">Регистрация</h1>
 
             <form th:action="@{/register}" th:object="${form}" method="post" class="space-y-4">
-                <!-- Общие ошибки (серверная валидация, PLAN §7). alert внутри <form th:object>,
-                     т.к. #fields.hasErrors требует контекст выбранного объекта (th:object). -->
-                <div th:if="${#fields.hasErrors('email') or #fields.hasErrors('password') or #fields.hasErrors('passwordConfirm') or #fields.hasErrors('consent')}"
-                     class="alert alert-error">
-                    <span>Исправьте ошибки в форме:</span>
-                </div>
+                <!-- M8.3: общий блок ошибок (shared/forms/errors). Перечисление полей в прежнем
+                     условии эквивалентно #fields.hasErrors('*') — fullName не валидируется,
+                     глобальных reject() нет (PLAN §8.4). alert внутри <form th:object>. -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Email</span>
-                    <input type="email" th:field="*{email}" class="input input-bordered w-full"
-                           autocomplete="username" required>
-                    <span th:if="${#fields.hasErrors('email')}" th:errors="*{email}"
-                          class="text-error text-sm mt-1"></span>
+                <!-- M8.3: поля через shared/forms/field (slot контрола + span ошибок + hint) -->
+                <label th:replace="~{shared/forms/field :: field('Email', 'email', ~{:: emailControl}, null, null)}">
+                    <th:block th:fragment="emailControl">
+                        <input type="email" th:field="*{email}" class="input input-bordered w-full"
+                               autocomplete="username" required>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Имя (опционально)</span>
-                    <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
-                           autocomplete="name">
+                <label th:replace="~{shared/forms/field :: field('Имя (опционально)', 'fullName', ~{:: fullNameControl}, null, null)}">
+                    <th:block th:fragment="fullNameControl">
+                        <input type="text" th:field="*{fullName}" class="input input-bordered w-full"
+                               autocomplete="name">
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Пароль</span>
-                    <input type="password" th:field="*{password}" class="input input-bordered w-full"
-                           autocomplete="new-password" required>
-                    <span th:if="${#fields.hasErrors('password')}" th:errors="*{password}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt">Минимум 8 символов</span>
+                <label th:replace="~{shared/forms/field :: field('Пароль', 'password', ~{:: passwordControl}, 'Минимум 8 символов', 'label-text-alt')}">
+                    <th:block th:fragment="passwordControl">
+                        <input type="password" th:field="*{password}" class="input input-bordered w-full"
+                               autocomplete="new-password" required>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Повторите пароль</span>
-                    <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
-                           autocomplete="new-password" required>
-                    <span th:if="${#fields.hasErrors('passwordConfirm')}" th:errors="*{passwordConfirm}"
-                          class="text-error text-sm mt-1"></span>
+                <label th:replace="~{shared/forms/field :: field('Повторите пароль', 'passwordConfirm', ~{:: passwordConfirmControl}, null, null)}">
+                    <th:block th:fragment="passwordConfirmControl">
+                        <input type="password" th:field="*{passwordConfirm}" class="input input-bordered w-full"
+                               autocomplete="new-password" required>
+                    </th:block>
                 </label>
 
                 <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное поле.
                      M6b3b: ссылка на политику конфиденциальности — рядом с чекбоксом,
-                     вне <label> (клик по ссылке внутри label переключал бы чекбокс). -->
+                     вне <label> (клик по ссылке внутри label переключал бы чекбокс).
+                     НЕ переведено на checkField: между чекбоксом и span ошибок находится <p> со
+                     ссылкой — checkField рендерит label+ошибку подряд, структура иная. -->
                 <label class="label cursor-pointer justify-start gap-3">
                     <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
                     <span class="label-text">
@@ -66,7 +64,7 @@
                 <span th:if="${#fields.hasErrors('consent')}" th:errors="*{consent}"
                       class="text-error text-sm"></span>
 
-                <button type="submit" class="btn btn-primary w-full">Зарегистрироваться</button>
+                <th:block th:replace="~{shared/forms/submit :: submit('Зарегистрироваться', null)}"></th:block>
             </form>
 
             <a class="link link-primary mt-4 text-sm" th:href="@{/login}">Уже есть аккаунт? Войти</a>

@@ -5,13 +5,9 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-5xl p-4 space-y-4">
-    <!-- Flash-сообщения (создание события / запрос вишлиста / ошибки переходов) -->
-    <div th:if="${eventSuccess}" class="alert alert-success" role="alert">
-        <span th:text="${eventSuccess}">Успех</span>
-    </div>
-    <div th:if="${eventError}" class="alert alert-error" role="alert">
-        <span th:text="${eventError}">Ошибка</span>
-    </div>
+    <!-- Flash-сообщения (создание события / запрос вишлиста / ошибки переходов) — M8.3: shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${eventSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${eventError}, null, 'alert')}"></th:block>
 
     <!-- M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
          treasurer'а своего события, НЕ раскрывая его детали (anti-spoiler (b) сохраняется:

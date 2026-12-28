@@ -96,9 +96,8 @@
                 </h1>
                 <p class="text-sm opacity-70" th:text="${eventDate}">2026-05-15</p>
 
-                <div th:if="${formError != null}" class="alert alert-error mt-2" role="alert">
-                    <span th:text="${formError}">Ошибка</span>
-                </div>
+                <!-- M8.3: shared/alerts (model-driven formError, mt-2, role=alert) -->
+                <th:block th:replace="~{shared/alerts :: alert('error', ${formError}, 'mt-2', 'alert')}"></th:block>
 
                 <form th:object="${form}"
                       th:action="@{/wish/{token}(token=${token})}"
@@ -123,14 +122,18 @@
                         </span>
                     </div>
 
-                    <label class="form-control w-full">
-                        <span class="label-text mb-1">Опишите подарок или укажите ссылку</span>
-                        <textarea th:field="*{wishText}" class="textarea textarea-bordered w-full" rows="4"
-                                  placeholder="Например: конкретная модель или ссылка на вишлист"></textarea>
-                        <span class="label-text-alt mt-1">Обязательно для «Подарок», опционально для «Деньги».</span>
+                    <!-- M8.3: wishText через shared/forms/field (textarea в slot; hint mt-1).
+                         wishText не валидируется (WishForm без констрейнтов) → span ошибок
+                         фрагмента не рендерится, как и раньше. Radio-группа wishType выше —
+                         НЕ checkField: два контрола на одно поле + групповой label/ошибка. -->
+                    <label th:replace="~{shared/forms/field :: field('Опишите подарок или укажите ссылку', 'wishText', ~{:: wishTextControl}, 'Обязательно для «Подарок», опционально для «Деньги».', 'label-text-alt mt-1')}">
+                        <th:block th:fragment="wishTextControl">
+                            <textarea th:field="*{wishText}" class="textarea textarea-bordered w-full" rows="4"
+                                      placeholder="Например: конкретная модель или ссылка на вишлист"></textarea>
+                        </th:block>
                     </label>
 
-                    <button type="submit" class="btn btn-primary w-full">Сохранить пожелание</button>
+                    <th:block th:replace="~{shared/forms/submit :: submit('Сохранить пожелание', null)}"></th:block>
                 </form>
             </div>
 

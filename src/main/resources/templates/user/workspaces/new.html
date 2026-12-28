@@ -12,32 +12,30 @@
             <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action).
                  Ошибки — серверная валидация (alert + per-field, как в register). -->
             <form th:action="@{/workspaces/new}" th:object="${form}" method="post" class="space-y-4">
-                <div th:if="${#fields.hasErrors('name') or #fields.hasErrors('birthDate')}"
-                     class="alert alert-error">
-                    <span>Исправьте ошибки в форме:</span>
-                </div>
+                <!-- M8.3: общий блок ошибок валидации (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Название команды</span>
-                    <input type="text" th:field="*{name}" class="input input-bordered w-full"
-                           maxlength="100" required>
-                    <span th:if="${#fields.hasErrors('name')}" th:errors="*{name}"
-                          class="text-error text-sm mt-1"></span>
+                <!-- M8.3: обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint.
+                     Контроль (input с th:field) определён fragment-блоком ВНУТРИ элемента-хоста
+                     с th:replace: хост заменяется фрагментом field, поэтому input рендерится
+                     ОДИН раз (вставленным внутрь label фрагмента), th:field резолвится против
+                     th:object формы. -->
+                <label th:replace="~{shared/forms/field :: field('Название команды', 'name', ~{:: nameControl}, null, null)}">
+                    <th:block th:fragment="nameControl">
+                        <input type="text" th:field="*{name}" class="input input-bordered w-full"
+                               maxlength="100" required>
+                    </th:block>
                 </label>
 
                 <!-- ДР создателя обязателен: он же первый member команды,
                      workspace_members.birth_date NOT NULL (PLAN §4.3) -->
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Ваш день рождения</span>
-                    <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
-                    <span th:if="${#fields.hasErrors('birthDate')}" th:errors="*{birthDate}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt">
-                        Вы станете администратором (ADMIN) команды. Дата не в будущем и не старше 120 лет.
-                    </span>
+                <label th:replace="~{shared/forms/field :: field('Ваш день рождения', 'birthDate', ~{:: birthDateControl}, 'Вы станете администратором (ADMIN) команды. Дата не в будущем и не старше 120 лет.', 'label-text-alt')}">
+                    <th:block th:fragment="birthDateControl">
+                        <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
+                    </th:block>
                 </label>
 
-                <button type="submit" class="btn btn-primary w-full">Создать команду</button>
+                <th:block th:replace="~{shared/forms/submit :: submit('Создать команду', null)}"></th:block>
             </form>
 
             <a class="link link-primary mt-4 text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>

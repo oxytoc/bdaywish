@@ -5,13 +5,9 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-3xl p-4 space-y-4">
-    <!-- Flash-сообщения (сохранение настроек события) -->
-    <div th:if="${eventSuccess}" class="alert alert-success" role="alert">
-        <span th:text="${eventSuccess}">Успех</span>
-    </div>
-    <div th:if="${eventError}" class="alert alert-error" role="alert">
-        <span th:text="${eventError}">Ошибка</span>
-    </div>
+    <!-- Flash-сообщения (сохранение настроек события) — M8.3: shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${eventSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${eventError}, null, 'alert')}"></th:block>
 
     <!-- Информация о событии (PLAN §5 M5, §3 п.3) -->
     <div class="card bg-base-100 shadow-xl">
@@ -41,12 +37,12 @@
                 <p th:text="${detail.treasurerName}">Имя</p>
             </div>
 
-            <!-- Warning админу: нет treasurer'а — сбор не стартует автоматически (§5 M5) -->
-            <div th:if="${isAdmin and detail.treasurerMemberId == null and detail.status.name() != 'COMPLETED'}"
-                 class="alert alert-warning mt-2" role="alert">
-                <span>Назначьте ответственного за сбор — сбор не запустится автоматически,
-                    пока treasurer не назначен.</span>
-            </div>
+            <!-- Warning админу: нет treasurer'а — сбор не стартует автоматически (§5 M5)
+                 — M8.3: shared/alerts. Условие — модельное выражение (isAdmin/detail), без
+                 param/new/static → RESTRICTED-контекст параметров фрагмента не мешает;
+                 тернарное выражение в message эквивалентно прежнему th:if (false → null →
+                 алерт не рендерится). -->
+            <th:block th:replace="~{shared/alerts :: alert('warning', ${isAdmin and detail.treasurerMemberId == null and detail.status.name() != 'COMPLETED' ? 'Назначьте ответственного за сбор — сбор не запустится автоматически, пока treasurer не назначен.' : null}, 'mt-2', 'alert')}"></th:block>
         </div>
     </div>
 
@@ -89,47 +85,43 @@
                   th:action="@{/workspaces/{id}/events/{eid}/settings(id=${workspaceId}, eid=${detail.eventId})}"
                   method="post"
                   class="space-y-4 mt-2">
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Treasurer (ответственный за сбор)</span>
-                    <select th:field="*{treasurerMemberId}" class="select select-bordered w-full">
-                        <option value="">— не назначен —</option>
-                        <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Коллега</option>
-                    </select>
-                    <span th:if="${#fields.hasErrors('treasurerMemberId')}" th:errors="*{treasurerMemberId}"
-                          class="text-error text-sm mt-1"></span>
-                    <!-- M7.1 (§0.2 п.2): именинник исключён из кандидатов (фильтр в EventController) -->
-                    <span class="label-text-alt mt-1">Именинник не может быть ответственным за свой сбор.</span>
+                <!-- M8.3: поля через shared/forms/field (slot — select/input с th:field).
+                     M7.1 (§0.2 п.2): именинник исключён из кандидатов treasurer'а (фильтр в
+                     EventController) — поэтому в списке нет именинника. -->
+                <label th:replace="~{shared/forms/field :: field('Treasurer (ответственный за сбор)', 'treasurerMemberId', ~{:: treasurerControl}, 'Именинник не может быть ответственным за свой сбор.', 'label-text-alt mt-1')}">
+                    <th:block th:fragment="treasurerControl">
+                        <select th:field="*{treasurerMemberId}" class="select select-bordered w-full">
+                            <option value="">— не назначен —</option>
+                            <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Коллега</option>
+                        </select>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Способ оплаты (переопределение)</span>
-                    <select th:field="*{paymentMethod}" class="select select-bordered w-full">
-                        <option value="">— из команды —</option>
-                        <option value="PHONE_SBP">СБП</option>
-                        <option value="CARD">Карта</option>
-                    </select>
-                    <span th:if="${#fields.hasErrors('paymentMethod')}" th:errors="*{paymentMethod}"
-                          class="text-error text-sm mt-1"></span>
+                <label th:replace="~{shared/forms/field :: field('Способ оплаты (переопределение)', 'paymentMethod', ~{:: paymentMethodControl}, null, null)}">
+                    <th:block th:fragment="paymentMethodControl">
+                        <select th:field="*{paymentMethod}" class="select select-bordered w-full">
+                            <option value="">— из команды —</option>
+                            <option value="PHONE_SBP">СБП</option>
+                            <option value="CARD">Карта</option>
+                        </select>
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Счёт / телефон / маска карты (переопределение)</span>
-                    <input th:field="*{paymentAccount}" type="text" class="input input-bordered w-full"
-                           placeholder="Например: +7 900 ...-..-.. или 1234 56**">
-                    <span th:if="${#fields.hasErrors('paymentAccount')}" th:errors="*{paymentAccount}"
-                          class="text-error text-sm mt-1"></span>
-                    <span class="label-text-alt mt-1">Полный номер карты не храним (PCI DSS, §4.2).</span>
+                <label th:replace="~{shared/forms/field :: field('Счёт / телефон / маска карты (переопределение)', 'paymentAccount', ~{:: paymentAccountControl}, 'Полный номер карты не храним (PCI DSS, §4.2).', 'label-text-alt mt-1')}">
+                    <th:block th:fragment="paymentAccountControl">
+                        <input th:field="*{paymentAccount}" type="text" class="input input-bordered w-full"
+                               placeholder="Например: +7 900 ...-..-.. или 1234 56**">
+                    </th:block>
                 </label>
 
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">Банк / получатель (переопределение)</span>
-                    <input th:field="*{paymentBank}" type="text" class="input input-bordered w-full"
-                           placeholder="Например: Т-Банк, Иван И.">
-                    <span th:if="${#fields.hasErrors('paymentBank')}" th:errors="*{paymentBank}"
-                          class="text-error text-sm mt-1"></span>
+                <label th:replace="~{shared/forms/field :: field('Банк / получатель (переопределение)', 'paymentBank', ~{:: paymentBankControl}, null, null)}">
+                    <th:block th:fragment="paymentBankControl">
+                        <input th:field="*{paymentBank}" type="text" class="input input-bordered w-full"
+                               placeholder="Например: Т-Банк, Иван И.">
+                    </th:block>
                 </label>
 
-                <button type="submit" class="btn btn-primary">Сохранить</button>
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить', 'btn btn-primary')}"></th:block>
             </form>
         </div>
     </div>

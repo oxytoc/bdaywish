@@ -47,26 +47,24 @@
                 сообщества сервиса (в проде будет VK ID OAuth — PLAN §8/§13.3).
             </p>
 
-            <div th:if="${vkSuccess}" class="alert alert-success mt-2">
-                <span th:text="${vkSuccess}">Сохранено</span>
-            </div>
-            <div th:if="${vkError}" class="alert alert-error mt-2">
-                <span th:text="${vkError}">Ошибка</span>
-            </div>
+            <!-- M8.3: flash через shared/alerts (model-driven, mt-2, без role — как было) -->
+            <th:block th:replace="~{shared/alerts :: alert('success', ${vkSuccess}, 'mt-2', null)}"></th:block>
+            <th:block th:replace="~{shared/alerts :: alert('error', ${vkError}, 'mt-2', null)}"></th:block>
 
             <form th:action="@{/profile/vk}" th:object="${vkForm}" method="post" class="space-y-3 mt-2">
-                <label class="form-control w-full">
-                    <span class="label-text mb-1">VK ID</span>
-                    <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
-                           min="1" placeholder="Например, 123456789">
-                    <span th:if="${#fields.hasErrors('vkUserId')}" th:errors="*{vkUserId}"
-                          class="text-error text-sm mt-1"></span>
+                <!-- M8.3: поле + checkField через shared/forms/field -->
+                <label th:replace="~{shared/forms/field :: field('VK ID', 'vkUserId', ~{:: vkUserIdControl}, null, null)}">
+                    <th:block th:fragment="vkUserIdControl">
+                        <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
+                               min="1" placeholder="Например, 123456789">
+                    </th:block>
                 </label>
-                <label class="label cursor-pointer justify-start gap-3">
-                    <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
-                    <span class="label-text">Разрешаю сообщения от сообщества сервиса</span>
-                </label>
-                <button type="submit" class="btn btn-primary">Сохранить</button>
+                <th:block th:replace="~{shared/forms/field :: checkField('vkMessagesAllowed', ~{:: vkMessagesCheck}, 'Разрешаю сообщения от сообщества сервиса')}">
+                    <th:block th:fragment="vkMessagesCheck">
+                        <input type="checkbox" th:field="*{vkMessagesAllowed}" class="checkbox checkbox-sm">
+                    </th:block>
+                </th:block>
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить', 'btn btn-primary')}"></th:block>
             </form>
         </div>
     </div>
