@@ -3,6 +3,7 @@ package com.birthday.app.birthday.controller
 import com.birthday.app.birthday.dto.EventCreateForm
 import com.birthday.app.birthday.dto.EventRow
 import com.birthday.app.birthday.dto.EventSettingsForm
+import com.birthday.app.birthday.dto.TreasurerAssignmentForm
 import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.service.BirthdayEventDuplicateException
 import com.birthday.app.birthday.service.BirthdayMemberTreasurerException
@@ -75,7 +76,16 @@ class EventController(
             )
         }
         model.addAttribute("events", events)
-        model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
+        val isAdmin = workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN
+        model.addAttribute("isAdmin", isAdmin)
+        // M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
+        // treasurer'а своего события, НЕ раскрывая его детали (anti-spoiler (b) сохраняется:
+        // своё активное событие в таблице скрыто, в блоке нет статуса/вишлиста/сумм).
+        if (isAdmin) {
+            eventService.getOwnTreasurerBlock(workspaceId, userId)?.let {
+                model.addAttribute("ownTreasurer", it)
+            }
+        }
         model.addAttribute("workspaceId", workspaceId)
         return "events/list"
     }
@@ -148,6 +158,50 @@ class EventController(
     }
 
     /**
+     * Назначение treasurer'а события (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) —
+     * нейтральный путь для ADMIN-именинника: назначить ответственного за сбор своего события
+     * можно, НЕ открывая его детали (anti-spoiler (b): [detail] для своего активного события
+     * по-прежнему 403). НЕ вызывает [com.birthday.app.birthday.service.EventService.getEventDetail]
+     * и не возвращает wish/статус/взносы — только факт назначения (redirect на список событий
+     * + flash «Ответственный назначен»).
+     *
+     * Именинник не может быть treasurer'ом ([BirthdayMemberTreasurerException] → flash-ошибка
+     * на списке); пустая форма → flash-ошибка валидации; не-ADMIN / чужой workspace / чужое
+     * событие / treasurer вне workspace → 403 в сервисе (изоляция, правило 1 AGENTS.md).
+     */
+    @PostMapping("/{eventId}/treasurer")
+    fun assignTreasurer(
+        @PathVariable workspaceId: Long,
+        @PathVariable eventId: Long,
+        @ModelAttribute("treasurerForm") @Valid form: TreasurerAssignmentForm,
+        binding: BindingResult,
+        authentication: Authentication,
+        session: HttpSession,
+        model: Model,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        addNavbarModel(authentication, session, model)
+        model.addAttribute("workspaceId", workspaceId)
+        requireAdmin(workspaceId, userId)
+        if (binding.hasErrors()) {
+            redirectAttributes.addFlashAttribute("eventError", "Выберите ответственного за сбор")
+            return "redirect:/workspaces/$workspaceId/events"
+        }
+        return try {
+            eventService.assignTreasurer(workspaceId, eventId, userId, form.treasurerMemberId!!)
+            redirectAttributes.addFlashAttribute("eventSuccess", "Ответственный назначен")
+            "redirect:/workspaces/$workspaceId/events"
+        } catch (e: BirthdayMemberTreasurerException) {
+            // Именинник не может быть ответственным за свой сбор — flash-ошибка на списке.
+            redirectAttributes.addFlashAttribute("eventError", e.message)
+            "redirect:/workspaces/$workspaceId/events"
+        }
+        // AccessDeniedException (не ADMIN / чужой workspace / чужое событие / treasurer вне
+        // workspace) → 403 — не ловим.
+    }
+
+    /**
      * Детальная страница события (PLAN.md §5 M5, §3 п.3): информация + treasurer + кастомные
      * реквизиты сбора (форма — только ADMIN; сохранение — [saveSettings]). Доступ — члену
      * workspace; anti-spoiler (b): залогиненный именинник не видит детали своего активного
@@ -167,7 +221,10 @@ class EventController(
         val detail = eventService.getEventDetail(workspaceId, eventId, userId)
         model.addAttribute("detail", detail)
         val members = memberService.listMembers(workspaceId, userId)
-        model.addAttribute("members", members)
+        // M7.1 (§0.2 п.2): именинник НЕ попадает в select кандидатов treasurer'а — сервис всё
+        // равно отклоняет такое назначение (BirthdayMemberTreasurerException), UI не предлагает
+        // заведомо невалидный вариант; подсказка — events/detail.html.
+        model.addAttribute("members", members.filter { it.id != detail.birthdayMemberId })
         val isAdmin = workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN
         model.addAttribute("isAdmin", isAdmin)
         if (!model.containsAttribute("form")) {
@@ -250,8 +307,13 @@ class EventController(
      * уже пройден; submitted-значение сохраняется в `@ModelAttribute form`).
      */
     private fun rerenderDetail(workspaceId: Long, eventId: Long, userId: Long, model: Model): String {
-        model.addAttribute("detail", eventService.getEventDetail(workspaceId, eventId, userId))
-        model.addAttribute("members", memberService.listMembers(workspaceId, userId))
+        val detail = eventService.getEventDetail(workspaceId, eventId, userId)
+        model.addAttribute("detail", detail)
+        // M7.1: как в [detail] — именинник исключается из кандидатов treasurer'а.
+        model.addAttribute(
+            "members",
+            memberService.listMembers(workspaceId, userId).filter { it.id != detail.birthdayMemberId },
+        )
         model.addAttribute("isAdmin", true) // requireAdmin уже пройден
         return "events/detail"
     }

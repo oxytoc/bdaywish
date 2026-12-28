@@ -76,6 +76,35 @@
         </div>
     </div>
 
+    <!-- M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
+         workspace — назначить treasurer'а своего события БЕЗ спойлерных данных (статус/вишлист/
+         суммы не раскрываются; детали своего активного события остаются 403 — anti-spoiler (b)).
+         Кандидаты — члены команды без именинника. -->
+    <div th:if="${ownTreasurer != null}" class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Ваш день рождения</h2>
+            <p class="text-sm opacity-70">Дата: <span th:text="${ownTreasurer.eventDate}">2026-05-15</span></p>
+            <p class="text-sm mt-1"
+               th:text="${ownTreasurer.treasurerAssigned}
+                   ? 'Переназначьте ответственного за сбор'
+                   : 'Назначьте ответственного за сбор — без него сбор не стартует автоматически.'">
+                Назначьте ответственного за сбор — без него сбор не стартует автоматически.
+            </p>
+            <form th:action="@{/workspaces/{id}/events/{eid}/treasurer(id=${activeWorkspace.id}, eid=${ownTreasurer.eventId})}"
+                  method="post" class="space-y-2 mt-2">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Ответственный за сбор</span>
+                    <select name="treasurerMemberId" class="select select-bordered w-full" required>
+                        <option value="">— выберите кандидата —</option>
+                        <option th:each="c : ${ownTreasurer.candidates}" th:value="${c.id}" th:text="${c.displayName}">Коллега</option>
+                    </select>
+                    <span class="label-text-alt mt-1">Именинник не может быть ответственным за свой сбор.</span>
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Назначить ответственного</button>
+            </form>
+        </div>
+    </div>
+
     <!-- Выход дублируется в navbar; кнопка оставлена для наглядности -->
     <form th:action="@{/logout}" method="post">
         <button type="submit" class="btn btn-primary">Выйти</button>

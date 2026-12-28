@@ -1,5 +1,7 @@
 package com.birthday.app.user.controller
 
+import com.birthday.app.birthday.service.EventService
+import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
 import com.birthday.app.user.service.UserService
@@ -30,6 +32,7 @@ class DashboardController(
     private val userService: UserService,
     private val workspaceService: WorkspaceService,
     private val userRepository: UserRepository,
+    private val eventService: EventService,
 ) {
 
     @GetMapping("/dashboard")
@@ -50,7 +53,16 @@ class DashboardController(
         if (active != null) {
             model.addAttribute("memberCount", workspaceService.memberCount(active.id!!))
             // Роль для role-gating invite_code в шаблоне (только ADMIN видит код, MINOR-6).
-            model.addAttribute("activeRole", workspaceService.roleInWorkspace(active.id!!, userId))
+            val activeRole = workspaceService.roleInWorkspace(active.id!!, userId)
+            model.addAttribute("activeRole", activeRole)
+            // M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
+            // workspace — назначить treasurer'а своего события БЕЗ спойлерных данных (детали
+            // своего активного события остаются 403 — anti-spoiler (b) сохраняется).
+            if (activeRole == WorkspaceMemberRole.ADMIN) {
+                eventService.getOwnTreasurerBlock(active.id!!, userId)?.let {
+                    model.addAttribute("ownTreasurer", it)
+                }
+            }
         }
         return "dashboard"
     }

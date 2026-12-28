@@ -19,6 +19,12 @@ import java.time.LocalDate
 data class EventDetailData(
     val eventId: Long,
     val eventDate: LocalDate,
+    /**
+     * Id именинника события — для фильтрации кандидатов treasurer'а в форме настроек
+     * (M7.1, PLAN §0.2 п.2: именинник не может быть ответственным за свой сбор — в select он
+     * не попадает; подсказка — events/detail.html). Свой id именинник знает и так — утечки нет.
+     */
+    val birthdayMemberId: Long,
     val birthdayMemberName: String,
     val status: BirthdayEventStatus,
     val wishType: WishType?,

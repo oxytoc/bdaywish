@@ -70,6 +70,8 @@
                     </select>
                     <span th:if="${#fields.hasErrors('treasurerMemberId')}" th:errors="*{treasurerMemberId}"
                           class="text-error text-sm mt-1"></span>
+                    <!-- M7.1 (§0.2 п.2): именинник исключён из кандидатов (фильтр в EventController) -->
+                    <span class="label-text-alt mt-1">Именинник не может быть ответственным за свой сбор.</span>
                 </label>
 
                 <label class="form-control w-full">

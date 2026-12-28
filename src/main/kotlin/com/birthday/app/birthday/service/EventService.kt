@@ -1,11 +1,13 @@
 package com.birthday.app.birthday.service
 
 import com.birthday.app.birthday.dto.EventDetailData
+import com.birthday.app.birthday.dto.OwnTreasurerBlock
 import com.birthday.app.birthday.dto.WishPageData
 import com.birthday.app.birthday.model.BirthdayEvent
 import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.model.WishType
 import com.birthday.app.birthday.repository.BirthdayEventRepository
+import com.birthday.app.colleague.dto.MemberOption
 import com.birthday.app.payment.service.PaymentDetailsResolver
 import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMember
@@ -113,8 +115,8 @@ class EventService(
                     this.birthdayMemberId = member.id
                     // M5 (§5): treasurer из workspace-defaults, если задан (иначе null — переход
                     // в FUNDRAISING без treasurer'а кроном пропускается, §4.4; назначение/переназначение
-                    // — страница события [updateEventSettings]).
-                    treasurerMemberId = resolveDefaultTreasurer(workspaceId)
+                    // — страница события [updateEventSettings]). Именинник исключается (M7.1, §0.2 п.2).
+                    treasurerMemberId = resolveDefaultTreasurer(workspaceId, member.id!!)
                     status = BirthdayEventStatus.UPCOMING
                     this.eventDate = eventDate
                     magicToken = generateUniqueMagicToken()
@@ -283,6 +285,40 @@ class EventService(
     }
 
     /**
+     * Назначение treasurer'а события (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) —
+     * отдельный путь для ADMIN-именинника: назначить ответственного за сбор своего события можно,
+     * НЕ открывая его детали (anti-spoiler (b): [getEventDetail] для своего активного события
+     * по-прежнему 403 — просмотр деталей/взносов запрещён, управление разрешено).
+     *
+     * В отличие от [updateEventSettings] не трогает реквизиты и не возвращает спойлерных данных —
+     * только факт назначения (вызывающий контроллер редиректит на список событий + flash).
+     * Переназначение допустимо на любом статусе (как и в [updateEventSettings]).
+     *
+     * @throws AccessDeniedException если acting не ADMIN, событие не найдено в workspace или
+     *         treasurer не из workspace (изоляция, правило 1 AGENTS.md).
+     * @throws BirthdayMemberTreasurerException treasurer == именинник события.
+     */
+    @Transactional
+    fun assignTreasurer(
+        workspaceId: Long,
+        eventId: Long,
+        actingUserId: Long,
+        treasurerMemberId: Long,
+    ): BirthdayEvent {
+        requireAdmin(workspaceId, actingUserId)
+        val event = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        // Treasurer обязан быть членом ЭТОГО workspace (изоляция, правило 1 AGENTS.md).
+        requireMemberInWorkspace(workspaceId, treasurerMemberId)
+        // Именинник не может быть ответственным за сбор своего события (MINOR-1 ревью M5).
+        if (treasurerMemberId == event.birthdayMemberId) {
+            throw BirthdayMemberTreasurerException()
+        }
+        event.treasurerMemberId = treasurerMemberId
+        return event
+    }
+
+    /**
      * Детальная страница события (PLAN.md §5 M5, §3 п.3): данные + treasurer + кастомные реквизиты
      * для предзаполнения формы. Доступ — члену workspace (чужой → 403).
      *
@@ -308,6 +344,7 @@ class EventService(
         return EventDetailData(
             eventId = event.id!!,
             eventDate = event.eventDate,
+            birthdayMemberId = event.birthdayMemberId!!,
             birthdayMemberName = names[event.birthdayMemberId] ?: FALLBACK_MEMBER_NAME,
             status = event.status,
             wishType = event.wishType,
@@ -413,6 +450,41 @@ class EventService(
             .sortedWith(compareBy({ it.eventDate }, { it.id }))
     }
 
+    /**
+     * Нейтральные данные блока «Ваш день рождения: назначьте ответственного за сбор»
+     * (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) — для ADMIN-именинника в списке
+     * событий и на дашборде.
+     *
+     * Возвращает ТОЛЬКО факт события + дату и кандидатов treasurer'а (члены workspace БЕЗ
+     * именинника) — без статуса, вишлиста и сумм сбора: блок рендерится там, где своё активное
+     * событие иначе скрыто от именинника (anti-spoiler (b): [getEventDetail]/
+     * [listEventsForUser] не изменяются — просмотр деталей своего активного события по-прежнему
+     * 403). Роль ADMIN проверяет вызывающий контроллер (блок — только для ADMIN); метод
+     * проверяет членство — сами данные (свой ДР + имена коллег) спойлером не являются.
+     *
+     * @return null — у пользователя нет member-записи или нет активного события
+     *         (статус ≠ COMPLETED, предикат [EventSpoilerGuard]).
+     */
+    fun getOwnTreasurerBlock(workspaceId: Long, actingUserId: Long): OwnTreasurerBlock? {
+        requireMember(workspaceId, actingUserId)
+        val myMemberId = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, actingUserId)?.id
+            ?: return null
+        val event = birthdayEventRepository.findByWorkspaceId(workspaceId)
+            .sortedBy { it.eventDate }
+            .firstOrNull { EventSpoilerGuard.isOwnActiveEvent(it, myMemberId) }
+            ?: return null
+        return OwnTreasurerBlock(
+            eventId = event.id!!,
+            eventDate = event.eventDate,
+            treasurerAssigned = event.treasurerMemberId != null,
+            // Кандидаты — члены workspace БЕЗ именинника (именинник не может быть
+            // ответственным за свой сбор; гард — [assignTreasurer]/[updateEventSettings]).
+            candidates = workspaceMemberRepository.findByWorkspaceId(workspaceId)
+                .filter { it.id != event.birthdayMemberId }
+                .map { MemberOption(it.id!!, it.displayName) },
+        )
+    }
+
     // ------------------------------------------------------------------
     // Внутреннее
     // ------------------------------------------------------------------
@@ -458,10 +530,16 @@ class EventService(
      * если задан И принадлежит этому workspace (защита от dangling-значения — FK V3 может обнулиться
      * при удалении колеги). Иначе null — назначение/переназначение на странице события
      * ([updateEventSettings]); без treasurer'а кроном FUNDRAISING пропускается (§4.4).
+     *
+     * **Именинник исключается** (M7.1, PLAN §0.2 п.2): если default-treasurer команды совпадает с
+     * именинником события — treasurer НЕ проставляется (null). Именинник не может быть ответственным
+     * за сбор своего события ([updateEventSettings]/[assignTreasurer] отклоняют такое назначение),
+     * но раньше событие создавалось УЖЕ с запрещённым treasurer'ом — латентный баг.
      */
-    private fun resolveDefaultTreasurer(workspaceId: Long): Long? {
+    private fun resolveDefaultTreasurer(workspaceId: Long, birthdayMemberId: Long): Long? {
         val defaultId = workspaceRepository.findById(workspaceId).orElse(null)?.defaultTreasurerMemberId
             ?: return null
+        if (defaultId == birthdayMemberId) return null
         return workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, defaultId)?.id
     }
 
