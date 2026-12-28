@@ -15,6 +15,7 @@ import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
 import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
+import org.springframework.context.annotation.Lazy
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
@@ -64,6 +65,10 @@ class EventService(
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceService: WorkspaceService,
     private val detailsResolver: PaymentDetailsResolver,
+    // @Lazy — разрыв цикла EventService → FundraisingTrigger → EventService (M7.2, §13.21):
+    // триггер переиспользует [startFundraisingInternal], а событийные хуки (saveWish /
+    // assignTreasurer / updateEventSettings) вызываются из этого сервиса.
+    @Lazy private val fundraisingTrigger: FundraisingTrigger,
 ) {
 
     /**
@@ -256,6 +261,9 @@ class EventService(
      * события (anti-spoiler §7 — взносы и `/pay`-ссылки на него не создаются, таблица сбора
      * от него скрыта [EventSpoilerGuard]), поэтому назначение его treasurer'ом отклоняется.
      *
+     * После изменения — событийный старт сбора (M7.2, §13.21): если статус WISH_* и окно
+     * сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
+     *
      * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
      *         (изоляция: чужое событие → 403); treasurer не из workspace → 403.
      * @throws BirthdayMemberTreasurerException treasurer == именинник события.
@@ -281,6 +289,9 @@ class EventService(
         }
         event.treasurerMemberId = treasurerMemberId
         event.customPaymentDetails = customPaymentDetails
+        // M7.2 (§13.21): смена treasurer'а — событийный триггер старта сбора: если статус
+        // WISH_* и окно сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
+        triggerStartIfDue(event)
         return event
     }
 
@@ -293,6 +304,9 @@ class EventService(
      * В отличие от [updateEventSettings] не трогает реквизиты и не возвращает спойлерных данных —
      * только факт назначения (вызывающий контроллер редиректит на список событий + flash).
      * Переназначение допустимо на любом статусе (как и в [updateEventSettings]).
+     *
+     * После назначения — событийный старт сбора (M7.2, §13.21): если статус WISH_* и окно
+     * сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
      *
      * @throws AccessDeniedException если acting не ADMIN, событие не найдено в workspace или
      *         treasurer не из workspace (изоляция, правило 1 AGENTS.md).
@@ -315,6 +329,9 @@ class EventService(
             throw BirthdayMemberTreasurerException()
         }
         event.treasurerMemberId = treasurerMemberId
+        // M7.2 (§13.21): назначение treasurer'а — событийный триггер старта сбора: если статус
+        // WISH_* и окно сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
+        triggerStartIfDue(event)
         return event
     }
 
@@ -372,6 +389,10 @@ class EventService(
      * статус-гейта) → статус формы ([WishFormClosedException]) → текст при GIFT
      * ([WishTextRequiredException]). NONE не принимается (§13.2 — значение крона M4).
      *
+     * После сохранения — событийный запуск сбора (M7.2, §13.21): если treasurer назначен
+     * и окно сбора наступило в TZ команды, переход в FUNDRAISING + взносы + outbox выполняются
+     * в той же транзакции (без ожидания крона); иначе событие дождётся крона.
+     *
      * @throws InvalidWishTokenException токен не найден или истёк.
      * @throws WishFormClosedException приём вишлиста закрыт (UPCOMING/FUNDRAISING/COMPLETED).
      * @throws WishTextRequiredException GIFT без текста пожелания.
@@ -397,7 +418,24 @@ class EventService(
         event.wishType = wishType
         event.wishText = trimmedText
         event.status = BirthdayEventStatus.WISH_RECEIVED
+        // M7.2 (§13.21): событийный старт сбора — если treasurer назначен и окно сбора наступило
+        // (в TZ команды), сбор стартует сразу, не дожидаясь крона; иначе no-op (дождётся крона).
+        // REQUIRED-транзакция [FundraisingTrigger.tryStartForEvent] присоединяется к этой:
+        // вишлист + переход + взносы + outbox — атомарно.
+        triggerStartIfDue(event)
         return event
+    }
+
+    /**
+     * Событийный запуск сбора после изменения события (M7.2, §13.21): окно/статус/treasurer
+     * проверяет [FundraisingTrigger.tryStartForEvent]; workspace или событие не найдены
+     * (defensive) — no-op, событие дождётся крона. Технические ошибки БД не проглатываются,
+     * чтобы изменение события, переход, взносы и outbox откатились атомарно.
+     */
+    private fun triggerStartIfDue(event: BirthdayEvent) {
+        val workspaceId = event.workspaceId ?: return
+        val workspace = workspaceRepository.findById(workspaceId).orElse(null) ?: return
+        fundraisingTrigger.tryStartForEvent(event, workspace)
     }
 
     /**

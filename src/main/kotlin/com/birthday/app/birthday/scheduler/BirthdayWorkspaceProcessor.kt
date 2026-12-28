@@ -5,13 +5,13 @@ import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.repository.BirthdayEventRepository
 import com.birthday.app.birthday.service.BirthdayEventDuplicateException
 import com.birthday.app.birthday.service.EventService
-import com.birthday.app.birthday.service.FundraisingStartResult
+import com.birthday.app.birthday.service.FundraisingTrigger
+import com.birthday.app.birthday.service.FundraisingTriggerResult
 import com.birthday.app.notification.NotificationDispatcher
 import com.birthday.app.notification.model.NotificationType
 import com.birthday.app.notification.repository.NotificationLogRepository
 import com.birthday.app.payment.model.PaymentStatus
 import com.birthday.app.payment.repository.ContributionRepository
-import com.birthday.app.payment.service.PaymentService
 import com.birthday.app.tenant.model.Workspace
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
 import org.slf4j.LoggerFactory
@@ -33,10 +33,13 @@ import java.time.temporal.ChronoUnit
  *    - `days_until <= ask_wish_days_before` и UPCOMING → WISH_REQUESTED + enqueue WISH_REQUEST
  *      (ссылка вишлиста; канал по VK-правилу [NotificationDispatcher]);
  *    - `days_until <= start_fundraising_days_before` и WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING
- *      (если WISH_REQUESTED — wish_type=MONEY, §13.2). **M5-хук** (§5 M5, §6 сценарий 3): после
- *      [FundraisingStartResult.STARTED] — создание взносов ([PaymentService.createContributionsForEvent],
+ *      (если WISH_REQUESTED — wish_type=MONEY, §13.2). **M5-хук** (§5 M5, §6 сценарий 3) +
+ *      **M7.2** (§13.21): «переход + взносы + outbox» выполняются в переиспользуемом
+ *      [FundraisingTrigger.tryStartForEvent] (тот же метод вызывают EventService.saveWish /
+ *      assignTreasurer / updateEventSettings — событийный старт без ожидания крона; крон —
+ *      страховка): после STARTED — создание взносов ([PaymentService.createContributionsForEvent],
  *      идемпотентно) + enqueue FUNDRAISING_START каждому плательщику (remind_no=0). При
- *      [FundraisingStartResult.SKIPPED_NO_TREASURER] (нет treasurer'а, §4.4) — переход НЕ
+ *      SKIPPED_NO_TREASURER (нет treasurer'а, §4.4) — переход НЕ
  *      выполнен: skip + log.warn (НЕ исключение — не роняем обработку остальных событий/команд);
  *      админ назначает treasurer'а на странице события (предупреждение в UI).
  * 3. **Завершение прошедших событий (M6, §5/§13.2):** события с `event_date < localToday`
@@ -76,7 +79,7 @@ class BirthdayWorkspaceProcessor(
     private val contributionRepository: ContributionRepository,
     private val notificationLogRepository: NotificationLogRepository,
     private val eventService: EventService,
-    private val paymentService: PaymentService,
+    private val fundraisingTrigger: FundraisingTrigger,
     private val dispatcher: NotificationDispatcher,
 ) {
 
@@ -170,39 +173,27 @@ class BirthdayWorkspaceProcessor(
         } else if (daysUntil <= workspace.startFundraisingDaysBefore &&
             (event.status == BirthdayEventStatus.WISH_REQUESTED || event.status == BirthdayEventStatus.WISH_RECEIVED)
         ) {
-            val result = eventService.startFundraisingInternal(eventId, workspaceId)
-            if (result == FundraisingStartResult.SKIPPED_NO_TREASURER) {
-                // §4.4/§5 M5: FUNDRAISING без treasurer'а НЕ запускается — skip + log (не исключение:
-                // не роняем обработку остальных событий/команд). Админ назначает treasurer'а на
-                // странице события (предупреждение в UI списка/деталей). Событие остаётся в WISH_*.
+            // ------------------------------------------------------------------
+            // M5-ХУК (§5 M5, §6 сценарий 3) + M7.2 (§13.21): «переход + взносы + outbox» —
+            // в переиспользуемом [FundraisingTrigger.tryStartForEvent] (тот же метод вызывают
+            // EventService.saveWish / assignTreasurer / updateEventSettings — событийный старт
+            // без ожидания крона; крон остаётся страховкой). При [FundraisingTriggerResult
+            // .SKIPPED_NO_TREASURER] (§4.4) переход НЕ выполнен — skip + log.warn (НЕ исключение:
+            // не роняем обработку остальных событий/команд); админ назначает treasurer'а на
+            // странице события (предупреждение в UI списка/деталей). Событие остаётся в WISH_*.
+            // ------------------------------------------------------------------
+            val result = fundraisingTrigger.tryStartForEvent(event, workspace)
+            if (result == FundraisingTriggerResult.STARTED) {
+                return true // перешло в FUNDRAISING этим прогоном — напоминания пропускаются (MINOR-3)
+            }
+            if (result == FundraisingTriggerResult.SKIPPED_NO_TREASURER) {
                 log.warn(
                     "Cron: событие {} — сбор не запущен: treasurer не назначен " +
                         "(назначьте ответственного за сбор на странице события)",
                     eventId,
                 )
-                return false
             }
-            // ------------------------------------------------------------------
-            // M5-ХУК (§5 M5, §6 сценарий 3): переход выполнен — создаём взносы для всех
-            // кроме именинника (идемпотентно, уникат V6) и ставим FUNDRAISING_START каждому
-            // плательщику (remind_no=0, канал по VK-правилу; контент — сумма, эффективные
-            // реквизиты, /pay/{payment_token}). Взносы + статус + outbox — в одной транзакции.
-            // ------------------------------------------------------------------
-            val updated = birthdayEventRepository.findByWorkspaceIdAndId(workspaceId, eventId)
-                ?: return false // defensive: только что прочитанное событие не исчезло
-            val contributions = paymentService.createContributionsForEvent(updated)
-            for (contribution in contributions) {
-                val payer = workspaceMemberRepository.findByWorkspaceIdAndId(
-                    workspaceId, contribution.payerMemberId!!,
-                )
-                if (payer == null) {
-                    log.warn("Cron: плательщик member={} события {} не найден — FUNDRAISING_START не поставлен",
-                        contribution.payerMemberId, eventId)
-                    continue
-                }
-                dispatcher.enqueueFundraisingStart(updated, payer, remindNo = 0)
-            }
-            return true // перешло в FUNDRAISING этим прогоном — напоминания пропускаются (MINOR-3)
+            return false
         }
         return false
     }

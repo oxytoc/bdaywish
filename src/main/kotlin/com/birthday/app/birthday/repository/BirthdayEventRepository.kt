@@ -24,6 +24,16 @@ interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
     /** Событие по id В ТОМУ workspace (изоляция: чужое событие → не найдено → 403). */
     fun findByWorkspaceIdAndId(workspaceId: Long, id: Long): BirthdayEvent?
 
+    /**
+     * Событие по id В ТОМУ workspace с pessimistic-локом строки (`SELECT ... FOR UPDATE`).
+     * Использовать только внутри активной транзакции: сериализует конкурентные переходы одного
+     * события (например, событийный старт сбора и параллельную смену статуса) и перед переходом
+     * читает актуальное состояние строки, а не snapshot ранее выполненного обычного SELECT.
+     */
+    @Query("SELECT e FROM BirthdayEvent e WHERE e.workspaceId = :workspaceId AND e.id = :id")
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findByWorkspaceIdAndIdForUpdate(workspaceId: Long, id: Long): BirthdayEvent?
+
     /** События workspace в заданном статусе (оконная логика крона — M4). */
     fun findByWorkspaceIdAndStatus(workspaceId: Long, status: BirthdayEventStatus): List<BirthdayEvent>
 
@@ -33,9 +43,12 @@ interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
     /**
      * Тот же поиск по [findByMagicToken], но с pessimistic-локом строки (`SELECT ... FOR UPDATE`).
      * Использовать ТОЛЬКО внутри активной транзакции (@Transactional сервиса): сериализует
-     * параллельные сабмиты вишлиста одного токена — второй ждёт коммита первого и видит уже
-     * обновлённую строку (last-write-wins; токен НЕ гасится — повторное редактирование при
-     * WISH_RECEIVED разрешено, решение M3). Паттерн `findByInviteTokenForUpdate` (claim-flow).
+     * параллельные сабмиты вишлиста одного токена — второй ждёт коммита первого и видит актуальную
+     * строку. Сам magic_token пока не гасится; повторное редактирование возможно, пока событие
+     * остаётся в статусе WISH_RECEIVED. После M7.2 успешная запись вишлиста при назначенном
+     * treasurer'е и наступившем окне сразу переводит событие в FUNDRAISING, после чего токен
+     * становится непригодным из-за статусного гейта формы. Явная одноразовость токена появится
+     * в M7.3. Паттерн `findByInviteTokenForUpdate` (claim-flow).
      */
     @Query("SELECT e FROM BirthdayEvent e WHERE e.magicToken = :magicToken")
     @Lock(LockModeType.PESSIMISTIC_WRITE)
