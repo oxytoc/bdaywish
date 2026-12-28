@@ -1,6 +1,7 @@
 package com.birthday.app.birthday.controller
 
 import com.birthday.app.birthday.dto.WishForm
+import com.birthday.app.birthday.dto.WishPageData
 import com.birthday.app.birthday.model.WishType
 import com.birthday.app.birthday.service.EventService
 import com.birthday.app.birthday.service.InvalidWishTokenException
@@ -9,6 +10,8 @@ import com.birthday.app.birthday.service.WishLinkResendException
 import com.birthday.app.birthday.service.WishTextRequiredException
 import com.birthday.app.birthday.service.WishTokenConsumedException
 import jakarta.validation.Valid
+import org.springframework.security.authentication.AnonymousAuthenticationToken
+import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.validation.BindingResult
@@ -50,12 +53,25 @@ class WishController(
     /**
      * Страница вишлиста: форма (открыт), ошибка токена, «приём закрыт» или «пожелание уже
      * сохранено» (токен погашен, §13.15/M7.3 — с кнопкой «Запросить новую ссылку»).
+     *
+     * §13.16 (M7.4): на всех GET-ветках с валидным токеном (форма / consumed / closed) —
+     * предупреждающий баннер «чужой сессии» (НЕ блокировка; аноним — без баннера).
      */
     @GetMapping("/wish/{token}")
-    fun wishPage(@PathVariable token: String, model: Model): String {
+    fun wishPage(
+        @PathVariable token: String,
+        model: Model,
+        authentication: Authentication?,
+    ): String {
         model.addAttribute("token", token)
+        // §13.16 (M7.4): email аутентифицированного пользователя для проверки «чужой сессии» —
+        // передаётся в getWishPageData, проверка выполняется там же с переиспользованием уже
+        // загруженных события и claimed-члена (MINOR-1 ревью M7.4: без дублирующих запросов).
+        val authenticatedEmail = authentication
+            ?.takeIf { it.isAuthenticated && it !is AnonymousAuthenticationToken }
+            ?.name
         return try {
-            val data = eventService.getWishPageData(token)
+            val data = eventService.getWishPageData(token, authenticatedEmail)
             if (data.formOpen) {
                 model.addAttribute("birthdayMemberName", data.birthdayMemberName)
                 model.addAttribute("eventDate", data.eventDate)
@@ -72,6 +88,9 @@ class WishController(
             } else {
                 model.addAttribute("closed", true)
             }
+            // §13.16 (M7.4): баннер «чужой сессии» — на всех ветках с валидным токеном
+            // (консистентно: форма / consumed / closed); аноним — блок не рендерится.
+            addForeignSessionWarning(authenticatedEmail, data, model)
             "wish"
         } catch (e: InvalidWishTokenException) {
             model.addAttribute("error", e.message)
@@ -176,6 +195,23 @@ class WishController(
             model.addAttribute("error", e.message)
             CONTENT_VIEW
         }
+    }
+
+    /**
+     * §13.16 (M7.4): атрибуты баннера «чужой сессии» на публичной вишлист-странице.
+     *
+     * Баннер рендерится ТОЛЬКО если: (1) запрос аутентифицирован (не анонимный —
+     * [AnonymousAuthenticationToken] отброшен), и (2) пользователь не является привязанным
+     * user'ом именинника события — проверка выполнена в [EventService.getWishPageData]
+     * (результат — [WishPageData.foreignSessionMemberName]). Публичность magic-link
+     * сохраняется (коллега может быть не зарегистрирован) — ничего не блокируется:
+     * авторизация POST — сам токен; баннер ставится только на GET.
+     */
+    private fun addForeignSessionWarning(email: String?, data: WishPageData, model: Model) {
+        val memberName = data.foreignSessionMemberName ?: return
+        model.addAttribute("foreignSessionWarning", true)
+        model.addAttribute("foreignSessionEmail", email)
+        model.addAttribute("foreignSessionMemberName", memberName)
     }
 
     companion object {

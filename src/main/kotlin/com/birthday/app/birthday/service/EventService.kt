@@ -7,6 +7,7 @@ import com.birthday.app.birthday.model.BirthdayEvent
 import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.model.WishType
 import com.birthday.app.birthday.repository.BirthdayEventRepository
+import com.birthday.app.common.EmailNormalizer
 import com.birthday.app.colleague.dto.MemberOption
 import com.birthday.app.notification.NotificationDispatcher
 import com.birthday.app.notification.model.NotificationType
@@ -18,6 +19,7 @@ import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
 import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
+import com.birthday.app.user.repository.UserRepository
 import org.springframework.context.annotation.Lazy
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
@@ -42,7 +44,8 @@ import java.util.Base64
  * залогиненного именинника его СОБСТВЕННЫЕ активные события (статус ≠ COMPLETED) — фильтрация
  * на уровне сервисного слоя, не только в UI. COMPLETED-событие имениннику видно (событие
  * больше не «активно» — решение M3, задокументировано). Путь (a) — публичный `/wish/{token}`:
- * [getWishPageData] возвращает [WishPageData] только с именем + датой + состоянием формы.
+ * [getWishPageData] возвращает [WishPageData] только с именем + датой + состоянием формы
+ * (+ имя для баннера «чужой сессии» §13.16/M7.4 — displayName именинника, спойлеров не добавляет).
  *
  * **29 февраля** (конвенция M3, примечание PLAN §4.4): `event_date` для невисокосного года =
  * **28 февраля** (последний день февраля; альтернатива 1 марта не выбрана) — [computeEventDate].
@@ -82,6 +85,9 @@ class EventService(
     // следующий номер remind_no серии считается через репозиторий outbox'а (паттерн крона M5).
     private val notificationDispatcher: NotificationDispatcher,
     private val notificationLogRepository: NotificationLogRepository,
+    // §13.16 (M7.4): проверка «чужой сессии» на вишлист-странице — резолв текущего
+    // пользователя по email (сравнение с user_id claimed-члена события).
+    private val userRepository: UserRepository,
 ) {
 
     /**
@@ -476,11 +482,16 @@ class EventService(
      * WISH_RECEIVED (перевыпуск ссылки осмыслен; для FUNDRAISING/COMPLETED форма закрывается
      * статусом — `consumed=false`, рендерится «Приём пожеланий закрыт» без кнопки перевыпуска).
      *
+     * @param authenticatedEmail email аутентифицированного пользователя для проверки «чужой
+     *        сессии» (§13.16, M7.4): если не null — проверка выполняется ЗДЕСЬ ЖЕ, с
+     *        переиспользованием уже загруженных события и claimed-члена (MINOR-1 ревью M7.4:
+     *        без дублирующих findByMagicToken/findByWorkspaceIdAndId); null/пустой — аноним,
+     *        баннер не рендерится.
      * @throws InvalidWishTokenException токен не найден или истёк TTL (внешняя граница
      *         `event_date + 3 дня` — сохраняется и для погашенных токенов: TTL проверяется
      *         первым, §5 M7.3 п.4).
      */
-    fun getWishPageData(rawToken: String): WishPageData {
+    fun getWishPageData(rawToken: String, authenticatedEmail: String? = null): WishPageData {
         val event = birthdayEventRepository.findByMagicToken(rawToken)
             ?: throw InvalidWishTokenException()
         if (event.magicTokenExpiresAt.isBefore(Instant.now())) {
@@ -488,11 +499,12 @@ class EventService(
         }
         // Имя именинника: FK ON DELETE CASCADE (V5) гарантирует существование member'а,
         // но defensive-fallback не ломает рендер.
-        val memberName = event.workspaceId?.let { wsId ->
+        val member = event.workspaceId?.let { wsId ->
             event.birthdayMemberId?.let { mId ->
-                workspaceMemberRepository.findByWorkspaceIdAndId(wsId, mId)?.displayName
+                workspaceMemberRepository.findByWorkspaceIdAndId(wsId, mId)
             }
-        } ?: FALLBACK_MEMBER_NAME
+        }
+        val memberName = member?.displayName ?: FALLBACK_MEMBER_NAME
         val consumed = event.magicTokenConsumedAt != null
         val statusOpen = event.status == BirthdayEventStatus.WISH_REQUESTED ||
             event.status == BirthdayEventStatus.WISH_RECEIVED
@@ -505,7 +517,47 @@ class EventService(
             // Кнопка «Запросить новую ссылку» — только когда перевыпуск осмыслен:
             // вишлист сохранён и событие ещё принимает вишлист (WISH_RECEIVED).
             consumed = consumed && event.status == BirthdayEventStatus.WISH_RECEIVED,
+            // §13.16 (M7.4): проверка «чужой сессии» — переиспользует уже загруженные
+            // событие и claimed-член (MINOR-1 ревью M7.4).
+            foreignSessionMemberName = foreignSessionMemberName(member, authenticatedEmail),
         )
+    }
+
+    /**
+     * Проверка «чужой сессии» на публичной вишлист-странице (§13.16, M7.4): аутентифицирован
+     * ли пользователь, НЕ являющийся привязанным user'ом именинника события (claimed-член:
+     * `user_id` или email).
+     *
+     * Публичность magic-link сохраняется (коллега может быть не зарегистрирован) — проверка
+     * нужна ТОЛЬКО для предупреждающего баннера, ничего не блокирует: авторизация POST —
+     * сам токен (§5 M7.4). Вызывается из [getWishPageData] только на GET и только после
+     * валидации токена (событие загружено и TTL не истёк); claimed-член тоже уже загружен
+     * там же (MINOR-1 ревью M7.4: без дублирующих запросов события/члена).
+     *
+     * Имя именинника для баннера берётся из claimed-данных члена ([WorkspaceMember.displayName])
+     * — структурных спойлеров не добавляет: treasurer/взносы/настройки workspace в ответе нет
+     * (anti-spoiler путь (a), §7 — [WishPageData] остаётся неизменным).
+     *
+     * @param member именинник события (загружен [getWishPageData]); null — defensive:
+     *        баннер не рендерится.
+     * @param authenticatedEmail email аутентифицированного пользователя; null/пустой — аноним
+     *        (баннер не рендерится, возвращается null).
+     * @return `displayName` именинника — если аутентифицированный пользователь НЕ привязан к
+     *         событию (чужая сессия); null — аноним, своя сессия (user_id или email совпали)
+     *         либо член не идентифицируется (defensive: баннер не рендерится).
+     */
+    private fun foreignSessionMemberName(member: WorkspaceMember?, authenticatedEmail: String?): String? {
+        val email = authenticatedEmail?.let(EmailNormalizer::normalize)?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (member == null) return null
+        val claimedUserId = member.userId
+        val claimedEmail = member.email?.let(EmailNormalizer::normalize)
+        val currentUserId = userRepository.findByEmail(email)?.id
+        // Своя сессия: привязка по user_id ИЛИ по email (claimed-член может быть заведён
+        // только с email — user_id.null до claim'а по /invite/{token}).
+        val isOwnSession = (claimedUserId != null && claimedUserId == currentUserId) ||
+            (claimedEmail != null && claimedEmail == email)
+        return if (isOwnSession) null else member.displayName
     }
 
     /**
