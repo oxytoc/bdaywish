@@ -64,7 +64,7 @@ class EventController(
         val userId = currentUserId(authentication)
         addNavbarModel(authentication, session, model)
         val members = memberService.listMembers(workspaceId, userId)
-        val names = members.associate { it.id!! to it.displayName }
+        val names = members.associate { it.id to it.displayName }
         val events = eventService.listEventsForUser(workspaceId, userId).map { event ->
             EventRow(
                 id = event.id!!,
@@ -272,7 +272,9 @@ class EventController(
         }
         // Права на таблицу сбора (§13.7): ADMIN workspace или treasurer ЭТОГО события —
         // для ссылки на /collections (доступ всё равно проверяется PaymentService).
-        val myMemberId = members.firstOrNull { it.userId == userId }?.id
+        // MemberRow не содержит userId — свой member ищем отдельным запросом
+        // (findMember; членство уже проверено getEventDetail → requireMember выше).
+        val myMemberId = memberService.findMember(workspaceId, userId)?.id
         model.addAttribute(
             "canManageCollections",
             detail.hasCollections && (isAdmin || (myMemberId != null && detail.treasurerMemberId == myMemberId)),

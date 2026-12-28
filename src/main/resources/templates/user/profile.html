@@ -37,8 +37,10 @@
         </div>
     </div>
 
-    <!-- Подключить VK (активный workspace) -->
-    <div class="card bg-base-100 shadow-xl" th:if="${activeMember != null}">
+    <!-- Подключить VK (активный workspace). В модели — только факт наличия member'а
+         (hasActiveMember), не JPA-сущность (аудит §8.4/PLAN §7: токены/vkUserId в модель
+         не кладём; предзаполнение формы — из vkForm). -->
+    <div class="card bg-base-100 shadow-xl" th:if="${hasActiveMember}">
         <div class="card-body">
             <h2 class="card-title text-lg">Подключить VK</h2>
             <p class="text-sm opacity-70">

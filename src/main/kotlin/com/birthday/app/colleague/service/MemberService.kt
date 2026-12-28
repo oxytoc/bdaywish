@@ -4,6 +4,7 @@ import com.birthday.app.colleague.config.MemberProperties
 import com.birthday.app.colleague.dto.CsvImportResult
 import com.birthday.app.colleague.dto.MemberCreateForm
 import com.birthday.app.colleague.dto.MemberEditForm
+import com.birthday.app.colleague.dto.MemberRow
 import com.birthday.app.common.EmailNormalizer
 import com.birthday.app.tenant.model.WorkspaceMember
 import com.birthday.app.tenant.model.WorkspaceMemberRole
@@ -46,10 +47,29 @@ class MemberService(
     private val memberProperties: MemberProperties,
 ) {
 
-    /** Список коллег workspace — доступен ЛЮБОМУ члену (чужой → 403). */
-    fun listMembers(workspaceId: Long, actorUserId: Long): List<WorkspaceMember> {
+    /**
+     * Список коллег workspace — доступен ЛЮБОМУ члену (чужой → 403).
+     *
+     * View-строки [MemberRow] (PLAN.md §5 M8.4, §7 «DTO вместо JPA-сущностей»): JPA-сущность
+     * [WorkspaceMember] с inviteToken/inviteTokenExpiresAt/vkUserId в модели шаблонов НЕ
+     * «свечается». Для предзаполнения формы правки (нужен notifyChannels) —
+     * [findMemberForEdit]; изоляционные проверки (requireMemberInWorkspace и т.п.) остаются
+     * на сущностях.
+     */
+    fun listMembers(workspaceId: Long, actorUserId: Long): List<MemberRow> {
         requireMember(workspaceId, actorUserId)
-        return workspaceMemberRepository.findByWorkspaceId(workspaceId)
+        return workspaceMemberRepository.findByWorkspaceId(workspaceId).map { it.toMemberRow() }
+    }
+
+    /**
+     * Коллега для предзаполнения формы правки (только ADMIN): полная сущность, включая
+     * `notifyChannels` — поле [com.birthday.app.colleague.dto.MemberEditForm], которого в
+     * [MemberRow] нет. В модель шаблона НЕ попадает (PLAN.md §5 M8.4): контроллер строит из
+     * неё form-DTO [MemberEditForm].
+     */
+    fun findMemberForEdit(workspaceId: Long, memberId: Long, actorUserId: Long): WorkspaceMember {
+        requireAdmin(workspaceId, actorUserId)
+        return requireMemberInWorkspace(workspaceId, memberId)
     }
 
     /**
@@ -341,6 +361,22 @@ class MemberService(
     private fun requireMemberInWorkspace(workspaceId: Long, memberId: Long): WorkspaceMember =
         workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, memberId)
             ?: throw AccessDeniedException("Коллега не найден в этом workspace")
+
+    /**
+     * Маппинг сущности в view-строку [MemberRow] (PLAN.md §5 M8.4): токены
+     * (`inviteToken`/`inviteTokenExpiresAt`) и сырой `vkUserId`/`userId` в модель не
+     * попадают — только производные признаки ([MemberRow.claimed]/[MemberRow.vkConnected]).
+     */
+    private fun WorkspaceMember.toMemberRow(): MemberRow = MemberRow(
+        id = id!!,
+        displayName = displayName,
+        birthDate = birthDate,
+        email = email,
+        role = role,
+        inviteSentAt = inviteSentAt,
+        claimed = userId != null,
+        vkConnected = vkUserId != null,
+    )
 
     /**
      * Разбор одной CSV-строки с поддержкой двойных кавычек (экранирование `""` → `"`).

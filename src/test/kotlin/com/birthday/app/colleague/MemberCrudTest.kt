@@ -1,5 +1,7 @@
 package com.birthday.app.colleague
 
+import com.birthday.app.colleague.dto.MemberEditForm
+import com.birthday.app.colleague.dto.MemberRow
 import com.birthday.app.tenant.model.Workspace
 import com.birthday.app.tenant.model.WorkspaceMember
 import com.birthday.app.tenant.model.WorkspaceMemberRole
@@ -28,6 +30,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.model
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.view
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -242,6 +245,40 @@ class MemberCrudTest {
     }
 
     @Test
+    fun `список - invite_token не попадает в HTML, модель — MemberRow DTO (аудит §8-4)`() {
+        val admin = createUser("row-admin-${UUID.randomUUID()}@example.com")
+        val session = login(admin.email)
+        val ws = createWorkspace(session, "Команда ${UUID.randomUUID()}")
+
+        mockMvc.perform(
+            post("/workspaces/${ws.id}/members/new").session(session).with(csrf())
+                .param("displayName", "Рядовой для строк").param("birthDate", "1990-05-15")
+                .param("email", "row-${UUID.randomUUID()}@example.com").param("attested", "true")
+        ).andExpect(status().is3xxRedirection())
+        val member = workspaceMemberRepository.findByWorkspaceId(ws.id!!).single { it.userId == null }
+        val inviteToken = member.inviteToken!!
+
+        val result = mockMvc.perform(get("/workspaces/${ws.id}/members").session(session))
+            .andExpect(status().isOk())
+            // invite_token (сверка с БД) и bcrypt-хэши паролей в HTML НЕ рендерятся
+            // (PLAN.md §5 M8.4 / §7: токены и хэши не должны попадать в модель/HTML)
+            .andExpect(content().string(not(containsString(inviteToken))))
+            .andExpect(content().string(not(containsString("\$2a\$"))))
+            // Поведение рендеринга сохранено (MemberRow — замена источнику данных):
+            // email и имя по-прежнему видимы
+            .andExpect(content().string(containsString(member.email!!)))
+            .andExpect(content().string(containsString(member.displayName)))
+            .andReturn()
+
+        // Модель — view-строки MemberRow; JPA-сущности WorkspaceMember (с inviteToken/
+        // inviteTokenExpiresAt/vkUserId) в модель не кладутся (соглашение AGENTS.md: DTO наружу)
+        @Suppress("UNCHECKED_CAST")
+        val members = result.modelAndView!!.model["members"] as List<Any>
+        assertThat(members).isNotEmpty()
+        assertThat(members).allMatch { it is MemberRow }
+    }
+
+    @Test
     fun `правка - ADMIN меняет данные, MEMBER → 403`() {
         val admin = createUser("edit-admin-${UUID.randomUUID()}@example.com")
         val memberUser = createUser("edit-member-${UUID.randomUUID()}@example.com")
@@ -282,6 +319,59 @@ class MemberCrudTest {
             post("/workspaces/${ws.id}/members/${target.id}/edit").session(sessionMember).with(csrf())
                 .param("displayName", "Hack").param("birthDate", "1990-05-15").param("email", "h@x.com")
         ).andExpect(status().isForbidden())
+    }
+
+    @Test
+    fun `правка - GET формы предзаполняется у ADMIN, MEMBER и чужой member → 403`() {
+        val admin = createUser("editget-admin-${UUID.randomUUID()}@example.com")
+        val memberUser = createUser("editget-member-${UUID.randomUUID()}@example.com")
+        val sessionAdmin = login(admin.email)
+        val ws = createWorkspace(sessionAdmin, "Команда ${UUID.randomUUID()}")
+
+        // Коллега с каналами уведомлений (создан через форму; каналы сохраняются в порядке отправки)
+        mockMvc.perform(
+            post("/workspaces/${ws.id}/members/new").session(sessionAdmin).with(csrf())
+                .param("displayName", "Коллега для предзаполнения").param("birthDate", "1990-05-15")
+                .param("email", "editget-${UUID.randomUUID()}@example.com")
+                .param("notifyChannels", "EMAIL").param("notifyChannels", "VK")
+                .param("attested", "true")
+        ).andExpect(status().is3xxRedirection())
+        val target = workspaceMemberRepository.findByWorkspaceId(ws.id!!).single { it.userId == null }
+
+        // ADMIN → 200, форма предзаполнена данными member'а (findMemberForEdit: сущность →
+        // MemberEditForm; notifyChannels — причина отдельного метода, которого нет в MemberRow)
+        val result = mockMvc.perform(get("/workspaces/${ws.id}/members/${target.id}/edit").session(sessionAdmin))
+            .andExpect(status().isOk())
+            .andExpect(view().name("admin/members/form"))
+            .andReturn()
+        val form = result.modelAndView!!.model["form"] as MemberEditForm
+        assertThat(form.displayName).isEqualTo("Коллега для предзаполнения")
+        assertThat(form.birthDate).isEqualTo(LocalDate.of(1990, 5, 15))
+        assertThat(form.email).isEqualTo(target.email)
+        assertThat(form.notifyChannels).containsExactly("EMAIL", "VK")
+
+        // MEMBER (не ADMIN) → 403 (паттерн класса: рядовой создаётся вручную через репозиторий)
+        workspaceMemberRepository.saveAndFlush(
+            WorkspaceMember().apply {
+                workspaceId = ws.id
+                userId = memberUser.id
+                displayName = "Рядовой"
+                role = WorkspaceMemberRole.MEMBER
+                birthDate = BIRTH_DATE
+                email = memberUser.email
+            }
+        )
+        val sessionMember = login(memberUser.email)
+        mockMvc.perform(get("/workspaces/${ws.id}/members/${target.id}/edit").session(sessionMember))
+            .andExpect(status().isForbidden())
+
+        // Member из ЧУЖОГО workspace (actor — ADMIN своего ws) → 403 (изоляция, правило 1 AGENTS.md:
+        // requireMemberInWorkspace отклоняет member'а вне workspace actor'а)
+        val adminB = createUser("editget-adminb-${UUID.randomUUID()}@example.com")
+        val sessionB = login(adminB.email)
+        val wsB = createWorkspace(sessionB, "Команда Б ${UUID.randomUUID()}")
+        mockMvc.perform(get("/workspaces/${wsB.id}/members/${target.id}/edit").session(sessionB))
+            .andExpect(status().isForbidden())
     }
 
     @Test

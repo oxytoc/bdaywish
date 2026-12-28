@@ -49,12 +49,12 @@
                                   class="badge badge-ghost badge-sm">MEMBER</span>
                         </td>
                         <td>
-                            <span th:if="${m.vkUserId != null}" class="badge badge-success badge-sm">подключён</span>
-                            <span th:unless="${m.vkUserId != null}" class="badge badge-ghost badge-sm">ожидает</span>
+                            <span th:if="${m.vkConnected}" class="badge badge-success badge-sm">подключён</span>
+                            <span th:unless="${m.vkConnected}" class="badge badge-ghost badge-sm">ожидает</span>
                         </td>
                         <td>
-                            <span th:if="${m.userId != null}" class="badge badge-success badge-sm">активирован</span>
-                            <span th:unless="${m.userId != null}" class="badge badge-warning badge-sm">не активировал</span>
+                            <span th:if="${m.claimed}" class="badge badge-success badge-sm">активирован</span>
+                            <span th:unless="${m.claimed}" class="badge badge-warning badge-sm">не активировал</span>
                         </td>
                         <!-- Косметика (ревью M2): invite_sent_at больше НЕ сырой Instant —
                              контроллер пред-форматирует в dd.MM.yyyy HH:mm (карта inviteSentAtFormatted). -->

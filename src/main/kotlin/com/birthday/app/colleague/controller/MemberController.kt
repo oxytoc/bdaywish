@@ -73,7 +73,7 @@ class MemberController(
         val zone = workspaceZone(workspaceId)
         model.addAttribute("members", members)
         model.addAttribute("inviteSentAtFormatted", members.associate { m ->
-            m.id!! to (m.inviteSentAt?.let { INVITE_SENT_FORMATTER.format(it.atZone(zone)) } ?: DASH)
+            m.id to (m.inviteSentAt?.let { INVITE_SENT_FORMATTER.format(it.atZone(zone)) } ?: DASH)
         })
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
         model.addAttribute("workspaceId", workspaceId)
@@ -134,9 +134,9 @@ class MemberController(
         val userId = currentUserId(authentication)
         addNavbarModel(authentication, session, model)
         requireAdmin(workspaceId, userId)
-        val members = memberService.listMembers(workspaceId, userId)
-        val member = members.singleOrNull { it.id == memberId }
-            ?: throw AccessDeniedException("Коллега не найден в этом workspace")
+        // Сущность (не MemberRow): форме правки нужен notifyChannels (PLAN.md §5 M8.4 —
+        // сущность в модель не кладётся, контроллер строит из неё MemberEditForm).
+        val member = memberService.findMemberForEdit(workspaceId, memberId, userId)
         if (!model.containsAttribute("form")) {
             model.addAttribute(
                 "form",

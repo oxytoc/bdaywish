@@ -56,10 +56,13 @@ class ProfileController(
         model.addAttribute("memberships", memberships)
 
         // Активный workspace + member текущего пользователя в нём (предзаполнение VK-формы).
+        // В модель кладётся ТОЛЬКО факт наличия member'а (boolean), не JPA-сущность
+        // (PLAN.md §5 M8.4, §7 «DTO вместо JPA-сущностей»: inviteToken/vkUserId в модель
+        // не попадают); сущность используется исключительно для предзаполнения vkForm.
         val active = workspaceService.getActiveWorkspace(userId, session)
         model.addAttribute("activeWorkspace", active)
         val activeMember = if (active != null) memberService.findMember(active.id!!, userId) else null
-        model.addAttribute("activeMember", activeMember)
+        model.addAttribute("hasActiveMember", activeMember != null)
         if (!model.containsAttribute("vkForm")) {
             model.addAttribute(
                 "vkForm",
