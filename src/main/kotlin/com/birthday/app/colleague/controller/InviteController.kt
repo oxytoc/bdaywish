@@ -67,16 +67,16 @@ class InviteController(
         val member = workspaceMemberRepository.findByInviteToken(token)
         if (member == null) {
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
-            return "invite"
+            return "auth/invite"
         }
         if (member.userId != null || member.inviteToken == null) {
             model.addAttribute("alreadyMember", true)
-            return "invite"
+            return "auth/invite"
         }
         // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение (не общее «не найден»).
         if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
-            return "invite"
+            return "auth/invite"
         }
 
         val memberEmail = member.email?.let { EmailNormalizer.normalize(it) }
@@ -91,7 +91,7 @@ class InviteController(
             }
             if (auth.name != memberEmail) {
                 model.addAttribute("error", "Этот инвайт отправлен на другой email. Войдите под соответствующим аккаунтом.")
-                return "invite"
+                return "auth/invite"
             }
             // Свой инвайт, вошёл: согласие есть → привязка без формы; нет → форма согласия.
             if (existingUser.consentGivenAt != null) {
@@ -101,12 +101,12 @@ class InviteController(
                 if (!model.containsAttribute("form")) model.addAttribute("form", ClaimForm())
                 model.addAttribute("consentMode", true)
             }
-            return "invite"
+            return "auth/invite"
         }
 
         // Email ещё не зарегистрирован → форма активации (создаст аккаунт).
         if (!model.containsAttribute("form")) model.addAttribute("form", ClaimForm())
-        return "invite"
+        return "auth/invite"
     }
 
     @PostMapping("/invite/{token}")
@@ -120,12 +120,12 @@ class InviteController(
         val member = workspaceMemberRepository.findByInviteToken(token)
         if (member == null || member.userId != null || member.inviteToken == null) {
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
-            return "invite"
+            return "auth/invite"
         }
         // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение до любых прочих проверок.
         if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
-            return "invite"
+            return "auth/invite"
         }
         val memberEmail = member.email?.let { EmailNormalizer.normalize(it) }
         val auth = currentAuthentication()
@@ -135,12 +135,12 @@ class InviteController(
             val existingUser = memberEmail?.let { userRepository.findByEmail(it) }
             if (existingUser == null || existingUser.email != auth.name) {
                 model.addAttribute("error", "Этот инвайт отправлен на другой email. Войдите под соответствующим аккаунтом.")
-                return "invite"
+                return "auth/invite"
             }
             if (!form.consent) {
                 binding.rejectValue("consent", "consent.required", CONSENT_MESSAGE)
                 model.addAttribute("consentMode", true)
-                return "invite"
+                return "auth/invite"
             }
             // VK-стаб: та же проверка положительности, что в публичной ветке (MINOR-1) —
             // иначе отрицательный/нулевой vk_user_id персистился бы через linkExisting.
@@ -148,42 +148,42 @@ class InviteController(
             if (vk != null && vk <= 0) {
                 binding.rejectValue("vkUserId", "vkUserId.positive", "VK ID должен быть положительным числом")
                 model.addAttribute("consentMode", true)
-                return "invite"
+                return "auth/invite"
             }
             return try {
                 memberClaimService.linkExisting(member, existingUser, form.vkUserId, form.vkMessagesAllowed)
                 model.addAttribute("success", true)
-                "invite"
+                "auth/invite"
             } catch (e: InvalidInviteException) {
                 // Гонка claim'ов (MINOR-3): токен успели погашить параллельно — friendly-ошибка.
                 model.addAttribute("error", INVALID_INVITE_MESSAGE)
-                "invite"
+                "auth/invite"
             }
         }
 
         // Публичный режим: активация с созданием аккаунта.
         validateActivation(form, binding)
-        if (binding.hasErrors()) return "invite"
+        if (binding.hasErrors()) return "auth/invite"
         return try {
             memberClaimService.claim(token, form)
             model.addAttribute("success", true)
-            "invite"
+            "auth/invite"
         } catch (e: InviteExpiredException) {
             // Гонка TTL (M6): токен истёк между pre-check'ом и claim'ом — то же понятное сообщение.
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
-            "invite"
+            "auth/invite"
         } catch (e: InvalidInviteException) {
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
-            "invite"
+            "auth/invite"
         } catch (e: DuplicateEmailException) {
             model.addAttribute("error", "Этот email уже зарегистрирован. Войдите — вас привяжут к команде автоматически.")
-            "invite"
+            "auth/invite"
         } catch (e: DataIntegrityViolationException) {
             // Гонка claim'ов (MINOR-3): параллельный claim уже создал User с этим email
             // (users.email UNIQUE) — данные не портятся (транзакция откатилась), показываем
             // то же сообщение, что и для погашенного токена.
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
-            "invite"
+            "auth/invite"
         }
     }
 

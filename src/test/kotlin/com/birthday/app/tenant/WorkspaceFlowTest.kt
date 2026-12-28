@@ -135,7 +135,7 @@ class WorkspaceFlowTest {
         // дашборд рендерит карточку активного workspace
         mockMvc.perform(get("/dashboard").session(session))
             .andExpect(status().isOk())
-            .andExpect(view().name("dashboard"))
+            .andExpect(view().name("user/dashboard"))
             .andExpect(content().string(containsString("Команда мечты")))
             .andExpect(content().string(containsString(ws.inviteCode)))
             .andExpect(model().attribute("memberCount", 1))
@@ -186,7 +186,7 @@ class WorkspaceFlowTest {
                 .param("birthDate", "1990-05-15")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("workspaces/new"))
+            .andExpect(view().name("user/workspaces/new"))
             .andExpect(model().attributeHasFieldErrors("form", "name"))
             .andExpect(content().string(containsString("Укажите название команды")))
 
@@ -206,7 +206,7 @@ class WorkspaceFlowTest {
                 .param("birthDate", future)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("workspaces/new"))
+            .andExpect(view().name("user/workspaces/new"))
             .andExpect(model().attributeHasFieldErrors("form", "birthDate"))
             .andExpect(content().string(containsString("не может быть в будущем")))
 
@@ -226,7 +226,7 @@ class WorkspaceFlowTest {
                 .param("birthDate", tooOld)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("workspaces/new"))
+            .andExpect(view().name("user/workspaces/new"))
             .andExpect(model().attributeHasFieldErrors("form", "birthDate"))
             .andExpect(content().string(containsString("Слишком старый день рождения")))
 
@@ -245,7 +245,7 @@ class WorkspaceFlowTest {
                 // birthDate намеренно не передаём
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("workspaces/new"))
+            .andExpect(view().name("user/workspaces/new"))
             .andExpect(model().attributeHasFieldErrors("form", "birthDate"))
             .andExpect(content().string(containsString("Укажите ваш день рождения")))
 

@@ -91,7 +91,7 @@ class HtmxCsrfTest {
         assertThat(csrfCookie).isNotNull()
 
         // POST с маскированным значением в заголовке + raw в cookie — ровно как делает
-        // скрипт HTMX в layout/base.html (правило 3 AGENTS.md). Неверные креды →
+        // скрипт HTMX в layouts/base.html (правило 3 AGENTS.md). Неверные креды →
         // 302 /login?error: CSRF ПРОШЁЛ (не 403).
         mockMvc.perform(
             post("/login")
@@ -132,7 +132,7 @@ class HtmxCsrfTest {
     @Test
     fun `csrf - HTMX scheme для публичной вишлист-формы wish принимается (не 403)`() {
         // Публичная HTMX-форма /wish/{token} (PLAN §5 M3): GET рендерит meta[name="_csrf"]
-        // (МАСКИРОВАННОЕ) + cookie XSRF-TOKEN (RAW); скрипт layout/base.html шлёт masked
+        // (МАСКИРОВАННОЕ) + cookie XSRF-TOKEN (RAW); скрипт layouts/base.html шлёт masked
         // значение в X-XSRF-TOKEN — ровно как здесь вручную.
         val workspace = newWorkspaceRaw()
         val member = newMemberRaw(workspace.id!!)
@@ -181,7 +181,7 @@ class HtmxCsrfTest {
             .andReturn()
 
         // URL из отрендеренного атрибута hx-post — именно на него HTMX отправит форму.
-        // Regex заякорен на hx-target (следующий атрибут той же формы): если в layout/шаблон
+        // Regex заякорен на hx-target (следующий атрибут той же формы): если в layouts/base-шаблон
         // когда-нибудь попадёт комментарий или другой hx-post="..." раньше формы, regex не схватит его.
         // При старом баге здесь был бы литерал выражения → ассерт ниже падает сразу.
         val hxPostUrl = Regex("hx-post=\"([^\"]+)\"\\s+hx-target")
@@ -197,7 +197,7 @@ class HtmxCsrfTest {
         assertThat(csrfCookie).isNotNull()
 
         // POST на ИЗВЛЕЧЁННЫЙ URL (не захардкоженный): masked-CSRF заголовок + cookie —
-        // схема скрипта layout/base.html (правило 3 AGENTS.md). Валидный вишлист →
+        // схема скрипта layouts/base.html (правило 3 AGENTS.md). Валидный вишлист →
         // 200 + success-фрагмент (при старом баге — 404 на URL-литерале).
         mockMvc.perform(
             post(hxPostUrl!!)
@@ -247,7 +247,7 @@ class HtmxCsrfTest {
         assertThat(csrfCookie).isNotNull()
 
         // POST на ИЗВЛЕЧЁННЫЙ URL: masked-CSRF заголовок + raw cookie — схема скрипта
-        // layout/base.html (правило 3 AGENTS.md). PENDING → 200 + success-фрагмент (НЕ 403).
+        // layouts/base.html (правило 3 AGENTS.md). PENDING → 200 + success-фрагмент (НЕ 403).
         mockMvc.perform(
             post(hxPostUrl!!)
                 .cookie(csrfCookie!!)

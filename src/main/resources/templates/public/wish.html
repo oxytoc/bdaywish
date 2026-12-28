@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout/base :: head('Вишлист — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Вишлист — Birthday App')}"></head>
 <body class="min-h-screen bg-base-200">
-<div th:replace="~{layout/base :: navbar}"></div>
+<div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-md p-4">
     <!-- §13.16 (M7.4): ЧУЖАЯ СЕССИЯ — предупреждение (НЕ блокировка): публичность magic-link
@@ -87,7 +87,7 @@
             </div>
 
             <!-- Форма: radio GIFT/MONEY + текст пожелания.
-                 HTMX-сабмит: hx-post на тот же путь; CSRF — скрипт layout/base :: scripts
+                 HTMX-сабмит: hx-post на тот же путь; CSRF — скрипт layouts/base :: scripts
                  (заголовок X-XSRF-TOKEN = маскированное значение из meta[name="_csrf"],
                  правило 3 AGENTS.md). Ошибки валидации — перерисовка фрагмента с formError. -->
             <div th:if="${form != null and success == null and error == null and closed == null and consumed == null}">
@@ -138,6 +138,6 @@
     </div>
 </main>
 
-<th:block th:replace="~{layout/base :: scripts}"></th:block>
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
 </body>
 </html>

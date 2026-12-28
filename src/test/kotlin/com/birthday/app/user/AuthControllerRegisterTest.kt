@@ -77,7 +77,7 @@ class AuthControllerRegisterTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "email"))
     }
 }

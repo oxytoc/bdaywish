@@ -94,7 +94,7 @@ class WishFormTest {
 
         val result = mockMvc.perform(get("/wish/${event.magicToken}"))
             .andExpect(status().isOk())
-            .andExpect(view().name("wish"))
+            .andExpect(view().name("public/wish"))
             .andExpect(content().string(containsString("Таинственный именинник")))
             .andExpect(content().string(containsString("2026-05-15")))
             .andExpect(content().string(containsString("Подарок")))
@@ -154,7 +154,7 @@ class WishFormTest {
     fun `GET невалидный токен - «Ссылка недействительна или устарела»`() {
         mockMvc.perform(get("/wish/tok-никогда-не-существовал"))
             .andExpect(status().isOk())
-            .andExpect(view().name("wish"))
+            .andExpect(view().name("public/wish"))
             .andExpect(content().string(containsString("Ссылка недействительна или устарела")))
     }
 

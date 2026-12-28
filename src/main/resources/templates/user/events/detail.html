@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout/base :: head('Событие — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Событие — Birthday App')}"></head>
 <body class="min-h-screen bg-base-200">
-<div th:replace="~{layout/base :: navbar}"></div>
+<div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-3xl p-4 space-y-4">
     <!-- Flash-сообщения (сохранение настроек события) -->
@@ -145,6 +145,6 @@
     <a class="link link-primary text-sm" th:href="@{/workspaces/{id}/events(id=${workspaceId})}">← Назад к списку событий</a>
 </main>
 
-<th:block th:replace="~{layout/base :: scripts}"></th:block>
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
 </body>
 </html>

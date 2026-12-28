@@ -25,9 +25,9 @@ class LegalController {
 
     /** Политика конфиденциальности (152-ФЗ) — публичная страница. */
     @GetMapping("/privacy")
-    fun privacy(): String = "privacy"
+    fun privacy(): String = "public/privacy"
 
     /** Условия использования сервиса — публичная страница. */
     @GetMapping("/terms")
-    fun terms(): String = "terms"
+    fun terms(): String = "public/terms"
 }

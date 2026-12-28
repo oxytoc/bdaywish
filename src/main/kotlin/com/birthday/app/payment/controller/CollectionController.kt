@@ -58,7 +58,7 @@ class CollectionController(
         // Права (treasurer события / ADMIN workspace; чужой → 403) — внутри сервисного listCollections.
         model.addAttribute("collections", paymentService.listCollections(workspaceId, eventId, userId))
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
-        return "events/collections"
+        return "admin/events/collections"
     }
 
     /**
@@ -174,7 +174,7 @@ class CollectionController(
         model.addAttribute("collections", paymentService.listCollections(workspaceId, eventId, userId))
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
         model.addAttribute("collectionError", error)
-        return "events/collections"
+        return "admin/events/collections"
     }
 
     private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {

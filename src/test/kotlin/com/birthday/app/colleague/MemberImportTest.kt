@@ -89,7 +89,7 @@ class MemberImportTest {
 
         mockMvc.perform(importPost(ws.id, session, csv))
             .andExpect(status().isOk())
-            .andExpect(view().name("members/import-result"))
+            .andExpect(view().name("admin/members/import-result"))
             .andExpect(content().string(containsString("Импортировано")))
 
         val members = workspaceMemberRepository.findByWorkspaceId(ws.id!!)
@@ -123,7 +123,7 @@ class MemberImportTest {
 
         mockMvc.perform(importPost(ws.id, session, csv))
             .andExpect(status().isOk())
-            .andExpect(view().name("members/import-result"))
+            .andExpect(view().name("admin/members/import-result"))
             .andExpect(content().string(containsString("Импортировано")))
             .andExpect(content().string(containsString("Пустое display_name")))
             .andExpect(content().string(containsString("Некорректная дата")))
@@ -149,7 +149,7 @@ class MemberImportTest {
 
         mockMvc.perform(importPost(ws.id, session, csv))
             .andExpect(status().isOk())
-            .andExpect(view().name("members/import-result"))
+            .andExpect(view().name("admin/members/import-result"))
             .andExpect(content().string(containsString("Слишком много строк")))
 
         // ничего не импортировано (только admin-создатель)
@@ -192,7 +192,7 @@ class MemberImportTest {
         // Валидный заголовок, но нет строк данных → 0 импортировано, отчёт рендерится
         mockMvc.perform(importPost(ws.id, session, "display_name,birth_date,email"))
             .andExpect(status().isOk())
-            .andExpect(view().name("members/import-result"))
+            .andExpect(view().name("admin/members/import-result"))
             .andExpect(content().string(containsString("Импортировано")))
 
         assertThat(workspaceMemberRepository.findByWorkspaceId(ws.id!!)).hasSize(1) // только admin
@@ -215,7 +215,7 @@ class MemberImportTest {
 
         mockMvc.perform(importPost(ws.id, session, csv))
             .andExpect(status().isOk())
-            .andExpect(view().name("members/import-result"))
+            .andExpect(view().name("admin/members/import-result"))
             .andExpect(content().string(containsString("Импортировано")))
             .andExpect(content().string(containsString("Пустое display_name")))
             .andExpect(content().string(containsString("строка 4")))

@@ -89,7 +89,7 @@ class EventController(
             }
         }
         model.addAttribute("workspaceId", workspaceId)
-        return "events/list"
+        return "user/events/list"
     }
 
     /** Форма создания события (только ADMIN — проверка в сервисе при POST). */
@@ -103,7 +103,7 @@ class EventController(
             model.addAttribute("form", EventCreateForm(year = LocalDate.now().year))
         }
         model.addAttribute("workspaceId", workspaceId)
-        return "events/new"
+        return "admin/events/new"
     }
 
     @PostMapping("/new")
@@ -122,7 +122,7 @@ class EventController(
         requireAdmin(workspaceId, userId)
         if (binding.hasErrors()) {
             model.addAttribute("members", memberService.listMembers(workspaceId, userId))
-            return "events/new"
+            return "admin/events/new"
         }
         return try {
             eventService.createEvent(workspaceId, form.birthdayMemberId!!, form.year!!, userId)
@@ -132,7 +132,7 @@ class EventController(
             // Дубль (member, event_date) — ошибка поля `year` (паттерн MemberController email.duplicate).
             model.addAttribute("members", memberService.listMembers(workspaceId, userId))
             binding.rejectValue("year", "event.duplicate", DUPLICATE_EVENT_MESSAGE)
-            "events/new"
+            "admin/events/new"
         }
         // AccessDeniedException (member не из этого workspace / не ADMIN) → 403 — не ловим.
     }
@@ -284,7 +284,7 @@ class EventController(
         paymentService.getMyEventContribution(workspaceId, eventId, userId)?.let {
             model.addAttribute("myContribution", it)
         }
-        return "events/detail"
+        return "user/events/detail"
     }
 
     /**
@@ -358,7 +358,7 @@ class EventController(
         paymentService.getMyEventContribution(workspaceId, eventId, userId)?.let {
             model.addAttribute("myContribution", it)
         }
-        return "events/detail"
+        return "user/events/detail"
     }
 
     private fun requireAdmin(workspaceId: Long, userId: Long) {

@@ -147,7 +147,7 @@ class SessionInvalidationTest {
                 .param("passwordConfirm", NEW_PASSWORD),
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(model().attributeExists("error"))
 
         assertThat(session.isInvalid).isFalse()

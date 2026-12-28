@@ -19,7 +19,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository
  * - CSRF: [CookieCsrfTokenRepository.withHttpOnlyFalse] — cookie `XSRF-TOKEN` хранит RAW-токен,
  *   но в заголовке `X-XSRF-TOKEN` нужно **маскированное** значение из `meta[name="_csrf"]` /
  *   hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита:
- *   raw из cookie в заголовке → 403). HTMX-скрипт в layout/base.html берёт meta (правило 3 AGENTS.md).
+ *   raw из cookie в заголовке → 403). HTMX-скрипт в layouts/base.html берёт meta (правило 3 AGENTS.md).
  * - Пароли — только BCrypt (решение §13.9).
  * - Логин — по email (UserDetailsService грузит пользователя по email).
  * - CSP (M6b1): `Content-Security-Policy` выставляется здесь (app-level, НЕ в Caddyfile —
@@ -123,7 +123,7 @@ class SecurityConfig {
             .headers { headers ->
                 // CSP (M6b1, PLAN §5 M6/§7). 'unsafe-inline' в script-src НЕ добавлен:
                 // inline-скриптов в шаблонах нет (CSRF-скрипт и confirm вынесены в static/js —
-                // см. layout/base :: scripts). 'unsafe-inline' в style-src НУЖЕН: Play CDN
+                // см. layouts/base :: scripts). 'unsafe-inline' в style-src НУЖЕН: Play CDN
                 // Tailwind инъектирует <style> рантаймом. connect-src 'self' — HTMX same-origin.
                 headers.contentSecurityPolicy { csp ->
                     csp.policyDirectives(

@@ -109,7 +109,7 @@ class WishForeignSessionTest {
 
         mockMvc.perform(get("/wish/${event.magicToken}").session(session))
             .andExpect(status().isOk())
-            .andExpect(view().name("wish"))
+            .andExpect(view().name("public/wish"))
             // баннер: email чужого пользователя + имя именинника
             .andExpect(content().string(containsString("Вы вошли как")))
             .andExpect(content().string(containsString("alice-a@example.com")))
@@ -238,7 +238,7 @@ class WishForeignSessionTest {
 
         mockMvc.perform(get("/wish/${event.magicToken}"))
             .andExpect(status().isOk())
-            .andExpect(view().name("wish"))
+            .andExpect(view().name("public/wish"))
             .andExpect(content().string(containsString("Таинственный именинник")))
             .andExpect(content().string(containsString("Сохранить пожелание")))
             .andExpect(content().string(not(containsString("Вы вошли как"))))

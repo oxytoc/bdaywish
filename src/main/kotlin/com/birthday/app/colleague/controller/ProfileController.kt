@@ -69,7 +69,7 @@ class ProfileController(
                 ),
             )
         }
-        return "profile"
+        return "user/profile"
     }
 
     /** Сохранение «Подключить VK» для активного workspace. */

@@ -37,7 +37,7 @@ class AuthController(
     // ------------------------------------------------------------------
 
     @GetMapping("/login")
-    fun loginPage(): String = "login"
+    fun loginPage(): String = "auth/login"
 
     // ------------------------------------------------------------------
     // Регистрация
@@ -48,7 +48,7 @@ class AuthController(
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", RegisterForm())
         }
-        return "register"
+        return "auth/register"
     }
 
     @PostMapping("/register")
@@ -62,19 +62,19 @@ class AuthController(
         }
         rejectIfPasswordTooLong(binding, form.password)
         if (binding.hasErrors()) {
-            return "register"
+            return "auth/register"
         }
         return try {
             userService.register(form)
             "redirect:/login?registered"
         } catch (e: DuplicateEmailException) {
             binding.rejectValue("email", "email.duplicate", "Этот email уже зарегистрирован")
-            "register"
+            "auth/register"
         } catch (e: DataIntegrityViolationException) {
             // Гонка existsByEmail → save (M5): UNIQUE-констрейнт users.email отсёк дубль —
             // та же ошибка поля email, а не 500.
             binding.rejectValue("email", "email.duplicate", "Этот email уже зарегистрирован")
-            "register"
+            "auth/register"
         }
     }
 
@@ -87,7 +87,7 @@ class AuthController(
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", ForgotPasswordForm())
         }
-        return "forgot-password"
+        return "auth/forgot-password"
     }
 
     @PostMapping("/forgot-password")
@@ -96,7 +96,7 @@ class AuthController(
         binding: BindingResult,
     ): String {
         if (binding.hasErrors()) {
-            return "forgot-password"
+            return "auth/forgot-password"
         }
         // Одинаковый ответ для существующего и несуществующего email (user enumeration, PLAN §7)
         passwordResetService.requestReset(form.email)
@@ -109,12 +109,12 @@ class AuthController(
         // причин (PLAN §7). Валидность проверяем НЕ потребляя токен (потребление — на POST).
         if (token.isNullOrBlank() || !passwordResetService.isResetTokenValid(token)) {
             model.addAttribute("error", INVALID_TOKEN_MESSAGE)
-            return "reset-password"
+            return "auth/reset-password"
         }
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", ResetPasswordForm(token = token))
         }
-        return "reset-password"
+        return "auth/reset-password"
     }
 
     @PostMapping("/reset-password")
@@ -128,14 +128,14 @@ class AuthController(
         }
         rejectIfPasswordTooLong(binding, form.password)
         if (binding.hasErrors()) {
-            return "reset-password"
+            return "auth/reset-password"
         }
         return try {
             passwordResetService.resetPassword(form.token, form.password)
             "redirect:/login?reset"
         } catch (e: InvalidAuthTokenException) {
             model.addAttribute("error", INVALID_TOKEN_MESSAGE)
-            "reset-password"
+            "auth/reset-password"
         }
     }
 
@@ -150,7 +150,7 @@ class AuthController(
         if (!success) {
             model.addAttribute("error", INVALID_TOKEN_MESSAGE)
         }
-        return "verify-result"
+        return "auth/verify-result"
     }
 
     /**

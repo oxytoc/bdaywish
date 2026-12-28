@@ -77,7 +77,7 @@ class MemberController(
         })
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
         model.addAttribute("workspaceId", workspaceId)
-        return "members/list"
+        return "user/members/list"
     }
 
     /** Форма добавления коллеги (только ADMIN — проверка в сервисе при POST). */
@@ -91,7 +91,7 @@ class MemberController(
         }
         model.addAttribute("workspaceId", workspaceId)
         model.addAttribute("isCreate", true)
-        return "members/form"
+        return "admin/members/form"
     }
 
     @PostMapping("/new")
@@ -111,14 +111,14 @@ class MemberController(
         return try {
             rejectTooOldBirthDate(binding, form.birthDate)
             if (binding.hasErrors()) {
-                "members/form"
+                "admin/members/form"
             } else {
                 memberService.createMember(workspaceId, userId, form)
                 "redirect:/workspaces/$workspaceId/members"
             }
         } catch (e: MemberEmailDuplicateException) {
             binding.rejectValue("email", "email.duplicate", DUPLICATE_EMAIL_MESSAGE)
-            "members/form"
+            "admin/members/form"
         }
     }
 
@@ -151,7 +151,7 @@ class MemberController(
         model.addAttribute("workspaceId", workspaceId)
         model.addAttribute("memberId", memberId)
         model.addAttribute("isCreate", false)
-        return "members/form"
+        return "admin/members/form"
     }
 
     @PostMapping("/{memberId}/edit")
@@ -173,14 +173,14 @@ class MemberController(
         return try {
             rejectTooOldBirthDate(binding, form.birthDate)
             if (binding.hasErrors()) {
-                "members/form"
+                "admin/members/form"
             } else {
                 memberService.updateMember(workspaceId, memberId, userId, form)
                 "redirect:/workspaces/$workspaceId/members"
             }
         } catch (e: MemberEmailDuplicateException) {
             binding.rejectValue("email", "email.duplicate", DUPLICATE_EMAIL_MESSAGE)
-            "members/form"
+            "admin/members/form"
         }
     }
 
@@ -218,7 +218,7 @@ class MemberController(
         addNavbarModel(authentication, session, model)
         requireAdmin(workspaceId, userId)
         model.addAttribute("workspaceId", workspaceId)
-        return "members/import"
+        return "admin/members/import"
     }
 
     /**
@@ -241,19 +241,19 @@ class MemberController(
 
         if (file == null || file.isEmpty) {
             model.addAttribute("importError", "Выберите CSV-файл")
-            return "members/import"
+            return "admin/members/import"
         }
         if (file.size > memberProperties.csvMaxBytes) {
             model.addAttribute("importError", "Файл больше ${memberProperties.csvMaxBytes} байт")
-            return "members/import"
+            return "admin/members/import"
         }
         val content = runCatching { file.inputStream.bufferedReader(Charsets.UTF_8).readText() }
             .getOrElse {
                 model.addAttribute("importError", "Не удалось прочитать файл как UTF-8")
-                return "members/import"
+                return "admin/members/import"
             }
         model.addAttribute("result", memberService.importCsv(workspaceId, userId, content))
-        return "members/import-result"
+        return "admin/members/import-result"
     }
 
     // ------------------------------------------------------------------
@@ -274,7 +274,7 @@ class MemberController(
     fun handleMaxUploadSize(request: HttpServletRequest, model: Model): String {
         model.addAttribute("workspaceId", workspaceIdFromUri(request.requestURI))
         model.addAttribute("importError", "Файл больше ${memberProperties.csvMaxBytes} байт")
-        return "members/import"
+        return "admin/members/import"
     }
 
     private fun workspaceIdFromUri(uri: String): Long? =

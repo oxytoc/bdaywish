@@ -67,7 +67,7 @@ class EmailVerificationTest {
 
         mockMvc.perform(get("/verify-email").param("token", rawToken))
             .andExpect(status().isOk())
-            .andExpect(view().name("verify-result"))
+            .andExpect(view().name("auth/verify-result"))
             .andExpect(model().attribute("success", true))
             .andExpect(content().string(containsString("Email успешно подтверждён")))
 
@@ -82,7 +82,7 @@ class EmailVerificationTest {
 
         mockMvc.perform(get("/verify-email").param("token", "totally-unknown-token"))
             .andExpect(status().isOk())
-            .andExpect(view().name("verify-result"))
+            .andExpect(view().name("auth/verify-result"))
             .andExpect(model().attribute("success", false))
             .andExpect(content().string(containsString("Ссылка недействительна")))
 
@@ -145,7 +145,7 @@ class EmailVerificationTest {
     fun `verify-email без токена - ошибка, одинаковое сообщение`() {
         mockMvc.perform(get("/verify-email"))
             .andExpect(status().isOk())
-            .andExpect(view().name("verify-result"))
+            .andExpect(view().name("auth/verify-result"))
             .andExpect(model().attribute("success", false))
             .andExpect(content().string(containsString("Ссылка недействительна")))
     }

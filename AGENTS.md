@@ -90,7 +90,7 @@ com.birthday.app
 3. **Auth — сессии + CSRF.** Без JWT. Дефолтный `CookieCsrfTokenRepository`: cookie `XSRF-TOKEN` хранит
    **RAW**-токен, но в заголовке **`X-XSRF-TOKEN`** нужно **маскированное** значение из
    `meta[name="_csrf"]` / hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`,
-   BREACH-защита; raw из cookie в заголовке → 403). HTMX-скрипт читает meta (layout/base.html).
+   BREACH-защита; raw из cookie в заголовке → 403). HTMX-скрипт читает meta (layouts/base.html).
    Не `X-CSRF-TOKEN` — иначе 403.
 4. **magic_token** — криптостойкий случайный (≥128 бит), уникальный, только для вишлист-формы;
    **обязательный TTL** (`magic_token_expires_at`) + rate-limit на `/wish/{token}`.

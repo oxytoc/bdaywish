@@ -156,7 +156,7 @@ class PasswordResetTest {
                 .param("passwordConfirm", "newpassword2")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(content().string(containsString("Ссылка недействительна")))
 
         assertThat(userRepository.findById(userId).orElseThrow().passwordHash).isEqualTo(hashBefore)
@@ -177,7 +177,7 @@ class PasswordResetTest {
                 .param("passwordConfirm", "newpassword2")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(content().string(containsString("Ссылка недействительна")))
 
         assertThat(userRepository.findById(userId).orElseThrow().passwordHash).isEqualTo(hashBefore)
@@ -198,7 +198,7 @@ class PasswordResetTest {
                 .param("passwordConfirm", "newpassword2")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(content().string(containsString("Ссылка недействительна")))
 
         assertThat(userRepository.findById(userId).orElseThrow().passwordHash).isEqualTo(hashBefore)
@@ -211,7 +211,7 @@ class PasswordResetTest {
 
         mockMvc.perform(get("/reset-password").param("token", rawToken))
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(model().attributeExists("form"))
             .andExpect(model().attributeDoesNotExist("error"))
             .andExpect(content().string(containsString("Новый пароль")))
@@ -221,7 +221,7 @@ class PasswordResetTest {
     fun `GET reset-password с невалидным токеном - сообщение об ошибке, формы нет`() {
         mockMvc.perform(get("/reset-password").param("token", "invalid-token-xyz"))
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(model().attributeExists("error"))
             .andExpect(model().attributeDoesNotExist("form"))
             .andExpect(content().string(containsString("Ссылка недействительна")))
@@ -231,7 +231,7 @@ class PasswordResetTest {
     fun `GET reset-password без токена - сообщение об ошибке`() {
         mockMvc.perform(get("/reset-password"))
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(model().attributeExists("error"))
             .andExpect(content().string(containsString("Ссылка недействительна")))
     }
@@ -252,7 +252,7 @@ class PasswordResetTest {
                 .param("passwordConfirm", password)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("reset-password"))
+            .andExpect(view().name("auth/reset-password"))
             .andExpect(model().attributeHasFieldErrors("form", "password"))
 
         assertThat(userRepository.findById(userId).orElseThrow().passwordHash).isEqualTo(hashBefore)

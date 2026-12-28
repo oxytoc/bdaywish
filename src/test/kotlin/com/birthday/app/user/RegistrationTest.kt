@@ -143,7 +143,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "email"))
 
         assertThat(userRepository.count()).isEqualTo(countBefore) // второй не создан
@@ -160,7 +160,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "email"))
     }
 
@@ -175,7 +175,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "password"))
     }
 
@@ -190,7 +190,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "password"))
     }
 
@@ -205,7 +205,7 @@ class RegistrationTest {
                 // consent НЕ передан (= false)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "consent"))
             .andExpect(content().string(containsString("Необходимо согласие на обработку ПДн")))
 
@@ -224,7 +224,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "passwordConfirm"))
     }
 
@@ -244,7 +244,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "password"))
 
         assertThat(userRepository.count()).isZero() // никто не создан
@@ -287,7 +287,7 @@ class RegistrationTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("register"))
+            .andExpect(view().name("auth/register"))
             .andExpect(model().attributeHasFieldErrors("form", "email"))
 
         assertThat(userRepository.count()).isEqualTo(1) // второй не создан

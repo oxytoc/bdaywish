@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.PostMapping
  * (создаются для всех КРОМЕ него) — именинник не получает ссылок `/pay`.
  *
  * **HTMX-сабмит (паттерн /wish, M3):** форма `hx-post` на тот же путь, сервер отвечает ФРАГМЕНТОМ
- * `pay :: content` (hx-target `#pay-content`, hx-swap outerHTML). CSRF — скрипт
- * `htmx:configRequest` в layout/base.html (маскированное значение из meta, правило 3 AGENTS.md).
+ * `public/pay :: content` (hx-target `#pay-content`, hx-swap outerHTML). CSRF — скрипт
+ * `htmx:configRequest` в layouts/base.html (маскированное значение из meta, правило 3 AGENTS.md).
  *
  * **Идемпотентность** ([PaymentService.markSent]): условный UPDATE PENDING → SENT от гонок;
  * повторный POST на SENT — без изменения статуса/`sent_at` (сообщение «уже отмечено»);
@@ -76,9 +76,9 @@ class PayController(
 
     companion object {
         /** Целая страница (GET). */
-        const val PAGE_VIEW = "pay"
+        const val PAGE_VIEW = "public/pay"
 
         /** HTMX-фрагмент (hx-swap outerHTML в `#pay-content`) — не целая страница. */
-        const val CONTENT_VIEW = "pay :: content"
+        const val CONTENT_VIEW = "public/pay :: content"
     }
 }

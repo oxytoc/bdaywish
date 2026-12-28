@@ -152,7 +152,7 @@ class EventSettingsTest {
                 .param("paymentAccount", "xxx")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/detail"))
+            .andExpect(view().name("user/events/detail"))
             .andExpect(model().attributeHasFieldErrors("form", "paymentMethod"))
             .andExpect(content().string(containsString("Некорректный способ оплаты")))
 
@@ -218,7 +218,7 @@ class EventSettingsTest {
                 .param("treasurerMemberId", s.bday.id.toString())
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/detail"))
+            .andExpect(view().name("user/events/detail"))
             .andExpect(model().attributeHasFieldErrors("form", "treasurerMemberId"))
             .andExpect(content().string(containsString("Именинник не может быть ответственным за сбор своего события")))
         assertThat(reload(s.event.id!!).treasurerMemberId).isNull()
@@ -243,7 +243,7 @@ class EventSettingsTest {
                 .param("paymentBank", tooLong)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/detail"))
+            .andExpect(view().name("user/events/detail"))
             .andExpect(model().attributeHasFieldErrors("form", "paymentAccount"))
             .andExpect(model().attributeHasFieldErrors("form", "paymentBank"))
             .andExpect(content().string(containsString("не длиннее 200 символов")))
@@ -299,7 +299,7 @@ class EventSettingsTest {
 
         mockMvc.perform(get(eventPath(s)).session(s.adminSession))
             .andExpect(status().isOk())
-            .andExpect(view().name("events/detail"))
+            .andExpect(view().name("user/events/detail"))
             .andExpect(content().string(containsString("Назначьте ответственного за сбор")))
             .andExpect(content().string(containsString(s.bday.displayName)))
     }

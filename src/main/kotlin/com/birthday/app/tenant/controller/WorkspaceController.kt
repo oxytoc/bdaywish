@@ -42,7 +42,7 @@ class WorkspaceController(
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", WorkspaceCreateForm())
         }
-        return "workspaces/new"
+        return "user/workspaces/new"
     }
 
     @PostMapping("/new")
@@ -56,7 +56,7 @@ class WorkspaceController(
         addNavbarModel(authentication, session, model)
         rejectTooOldBirthDate(binding, form.birthDate)
         if (binding.hasErrors()) {
-            return "workspaces/new"
+            return "user/workspaces/new"
         }
         workspaceService.createWorkspace(
             name = form.name,

@@ -87,7 +87,7 @@ class MemberClaimTest {
 
         mockMvc.perform(get("/invite/$token"))
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(content().string(containsString("Активация по инвайту")))
     }
 
@@ -107,7 +107,7 @@ class MemberClaimTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(content().string(containsString("Вы стали членом команды")))
 
         val user = userRepository.findByEmail(email)
@@ -142,7 +142,7 @@ class MemberClaimTest {
         // Повторный GET по тому же токену — устарел
         mockMvc.perform(get("/invite/$token"))
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(content().string(containsString("Инвайт не найден или устарел")))
     }
 
@@ -150,7 +150,7 @@ class MemberClaimTest {
     fun `невалидный токен - ошибка`() {
         mockMvc.perform(get("/invite/nonexistent-token-${UUID.randomUUID()}"))
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(content().string(containsString("Инвайт не найден или устарел")))
     }
 
@@ -167,7 +167,7 @@ class MemberClaimTest {
                 // consent НЕ передан (= false)
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(model().attributeHasFieldErrors("form", "consent"))
             .andExpect(content().string(containsString("Необходимо согласие на обработку ПДн")))
 
@@ -187,7 +187,7 @@ class MemberClaimTest {
                 .param("consent", "true")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(model().attributeHasFieldErrors("form", "password"))
 
         assertThat(userRepository.findByEmail(email)).isNull()
@@ -230,7 +230,7 @@ class MemberClaimTest {
                 .param("vkUserId", "-5") // отрицательный ID — та же проверка, что в публичной ветке
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(model().attributeHasFieldErrors("form", "vkUserId"))
             .andExpect(content().string(containsString("VK ID должен быть положительным числом")))
 
@@ -271,7 +271,7 @@ class MemberClaimTest {
         // 3) Аутентифицированный GET /invite/{token} → привязка без формы (consent уже дан)
         mockMvc.perform(get("/invite/$token").session(authSession))
             .andExpect(status().isOk())
-            .andExpect(view().name("invite"))
+            .andExpect(view().name("auth/invite"))
             .andExpect(content().string(containsString("Вы стали членом команды")))
 
         val updated = workspaceMemberRepository.findById(member.id!!).orElseThrow()
@@ -295,7 +295,7 @@ class MemberClaimTest {
         // GET /profile рендерится
         mockMvc.perform(get("/profile").session(session))
             .andExpect(status().isOk())
-            .andExpect(view().name("profile"))
+            .andExpect(view().name("user/profile"))
 
         // Подключаем VK
         mockMvc.perform(

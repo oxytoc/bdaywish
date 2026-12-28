@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout/base :: head('Результат импорта — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Результат импорта — Birthday App')}"></head>
 <body class="min-h-screen bg-base-200">
-<div th:replace="~{layout/base :: navbar}"></div>
+<div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-xl p-4">
     <div class="card bg-base-100 shadow-xl">
@@ -32,6 +32,6 @@
     </div>
 </main>
 
-<th:block th:replace="~{layout/base :: scripts}"></th:block>
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
 </body>
 </html>

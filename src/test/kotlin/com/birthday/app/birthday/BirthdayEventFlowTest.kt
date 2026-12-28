@@ -208,7 +208,7 @@ class BirthdayEventFlowTest {
         // список рендерит событие + кнопку запроса вишлиста (ADMIN)
         mockMvc.perform(get("/workspaces/${ws.id}/events").session(session))
             .andExpect(status().isOk())
-            .andExpect(view().name("events/list"))
+            .andExpect(view().name("user/events/list"))
             .andExpect(content().string(containsString("Именинник")))
             .andExpect(content().string(containsString("Запросить вишлист")))
     }
@@ -227,7 +227,7 @@ class BirthdayEventFlowTest {
                 .param("year", "2026")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/new"))
+            .andExpect(view().name("admin/events/new"))
             .andExpect(model().attributeHasFieldErrors("form", "birthdayMemberId"))
 
         // без года
@@ -236,7 +236,7 @@ class BirthdayEventFlowTest {
                 .param("birthdayMemberId", member.id.toString())
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/new"))
+            .andExpect(view().name("admin/events/new"))
             .andExpect(model().attributeHasFieldErrors("form", "year"))
 
         assertThat(birthdayEventRepository.count()).isZero()
@@ -257,7 +257,7 @@ class BirthdayEventFlowTest {
                 .param("year", "2026")
         )
             .andExpect(status().isOk())
-            .andExpect(view().name("events/new"))
+            .andExpect(view().name("admin/events/new"))
             .andExpect(model().attributeHasFieldErrors("form", "year"))
             .andExpect(content().string(containsString("Событие на этот год уже существует")))
 

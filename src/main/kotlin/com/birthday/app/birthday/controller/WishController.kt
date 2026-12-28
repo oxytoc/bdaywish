@@ -29,13 +29,13 @@ import org.springframework.web.bind.annotation.PostMapping
  * workspace (гарантировано [com.birthday.app.birthday.dto.WishPageData] структурно).
  *
  * **HTMX-сабмит (решение M3):** форма отправляется `hx-post` на тот же путь, сервер отвечает
- * ФРАГМЕНТОМ `wish :: content` (hx-target `#wish-content`, hx-swap outerHTML) — success-блок
+ * ФРАГМЕНТОМ `public/wish :: content` (hx-target `#wish-content`, hx-swap outerHTML) — success-блок
  * «Спасибо! Пожелание сохранено», ошибки валидации (перерисовка формы с сохранением введённого),
  * страницы «Ссылка недействительна или устарела» / «Приём пожеланий закрыт» и consumed-состояние
  * «Пожелание уже сохранено. Ссылка больше не действует» (§13.15, M7.3 — токен одноразовый)
  * с кнопкой «Запросить новую ссылку» (`POST /wish/{token}/request-new` — self-service-перевыпуск:
  * новый magic_token + TTL, письмо имениннику). CSRF — скрипт `htmx:configRequest` в
- * layout/base.html (маскированное значение из meta, правило 3 AGENTS.md).
+ * layouts/base.html (маскированное значение из meta, правило 3 AGENTS.md).
  *
  * Путь публичный (SecurityConfig permitAll для префикса `/wish/`) и под rate-limit по IP
  * (config/RateLimitFilter, `app.rate-limit.wish-per-minute`) — перебор токенов идёт через GET,
@@ -91,10 +91,10 @@ class WishController(
             // §13.16 (M7.4): баннер «чужой сессии» — на всех ветках с валидным токеном
             // (консистентно: форма / consumed / closed); аноним — блок не рендерится.
             addForeignSessionWarning(authenticatedEmail, data, model)
-            "wish"
+            "public/wish"
         } catch (e: InvalidWishTokenException) {
             model.addAttribute("error", e.message)
-            "wish"
+            "public/wish"
         }
     }
 
@@ -172,7 +172,7 @@ class WishController(
      * GET и POST, либо crafted POST) — consumed-состояние ВМЕСТО перерисовки формы;
      * если форма уже ЗАКРЫТА (статус сменился между GET и POST, либо crafted POST с
      * невалидным wishType на закрытое событие — MINOR-3 ревью M3) — показывает closed-состояние
-     * («Приём пожеланий закрыт») ВМЕСТО перерисовки формы. Шаблон wish :: content рендерит
+     * («Приём пожеланий закрыт») ВМЕСТО перерисовки формы. Шаблон public/wish :: content рендерит
      * форму только при `closed == null and consumed == null`, поэтому радиокнопки/textarea
      * в ответе отсутствуют.
      */
@@ -216,7 +216,7 @@ class WishController(
 
     companion object {
         /** HTMX-фрагмент (hx-swap outerHTML в `#wish-content`) — не целая страница. */
-        const val CONTENT_VIEW = "wish :: content"
+        const val CONTENT_VIEW = "public/wish :: content"
         const val SELECT_WISH_TYPE_MESSAGE = "Выберите вариант пожелания"
         const val WISH_TEXT_REQUIRED_MESSAGE = "Опишите подарок или укажите ссылку"
     }

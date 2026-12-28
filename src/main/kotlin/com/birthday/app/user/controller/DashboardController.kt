@@ -19,7 +19,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
  * Дашборд (PLAN.md §5 M1.2–M1.3): email пользователя, бейдж статуса верификации email,
  * карточка активного workspace (название, число members; invite_code — только для роли
  * ADMIN, ревью M1.3 MINOR-6) либо CTA создания команды, если команд нет. Переключение
- * команд — dropdown в navbar (layout/base.html), списки кладёт [WorkspaceService]
+ * команд — dropdown в navbar (layouts/base.html), списки кладёт [WorkspaceService]
  * с фильтрацией по membership (изоляция, правило 1 AGENTS.md).
  *
  * Логин без email_verified НЕ блокируется (решение M1.2) — вместо блокировки
@@ -79,7 +79,7 @@ class DashboardController(
         if (myContributions.isNotEmpty()) {
             model.addAttribute("myContributions", myContributions)
         }
-        return "dashboard"
+        return "user/dashboard"
     }
 
     /**

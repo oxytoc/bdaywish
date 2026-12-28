@@ -12,8 +12,8 @@ import jakarta.validation.constraints.NotNull
  * `wish_text` обязателен при GIFT, опционален при MONEY — проверка в сервисе
  * ([com.birthday.app.birthday.service.WishTextRequiredException]) и контроллере.
  *
- * Отправка — HTMX (`hx-post` на тот же путь; CSRF через meta-скрипт layout/base.html,
- * правило 3 AGENTS.md); сервер отвечает фрагментом `wish :: content` (hx-swap outerHTML).
+ * Отправка — HTMX (`hx-post` на тот же путь; CSRF через meta-скрипт layouts/base.html,
+ * правило 3 AGENTS.md); сервер отвечает фрагментом `public/wish :: content` (hx-swap outerHTML).
  */
 data class WishForm(
 

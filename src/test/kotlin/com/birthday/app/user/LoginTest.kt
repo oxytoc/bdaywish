@@ -91,7 +91,7 @@ class LoginTest {
         // блокируется — на дашборде бейдж «подтвердите email» (решение M1.2)
         mockMvc.perform(get("/dashboard").session(mockSession))
             .andExpect(status().isOk())
-            .andExpect(view().name("dashboard"))
+            .andExpect(view().name("user/dashboard"))
             .andExpect(content().string(containsString("Подтвердите email")))
     }
 
@@ -150,7 +150,7 @@ class LoginTest {
     fun `доступ - страница login открыта без аутентификации`() {
         mockMvc.perform(get("/login"))
             .andExpect(status().isOk())
-            .andExpect(view().name("login"))
+            .andExpect(view().name("auth/login"))
     }
 
     @Test
