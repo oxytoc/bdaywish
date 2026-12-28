@@ -8,6 +8,9 @@ import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.model.WishType
 import com.birthday.app.birthday.repository.BirthdayEventRepository
 import com.birthday.app.colleague.dto.MemberOption
+import com.birthday.app.notification.NotificationDispatcher
+import com.birthday.app.notification.model.NotificationType
+import com.birthday.app.notification.repository.NotificationLogRepository
 import com.birthday.app.payment.service.PaymentDetailsResolver
 import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMember
@@ -47,6 +50,11 @@ import java.util.Base64
  * **TTL magic_token** (решение M3, §7): `magicTokenExpiresAt` = `event_date` + 3 дня
  * (UTC-полночь + 3 дня). Бизнес-гейт вишлист-формы — статус события; TTL — defense-in-depth.
  *
+ * **Одноразовость magic_token** (§13.15, M7.3): после первого успешного сохранения вишлиста
+ * токен гасится (`magicTokenConsumedAt`, V10) — повторный GET/POST закрывает форму; изменение
+ * пожелания — по новой ссылке (self-service [requestNewWishLink] / admin [resendWishLink]:
+ * новый magic_token + TTL, consumed → NULL, WISH_REQUEST в outbox со следующим remind_no серии).
+ *
  * **Статусы в M3–M5:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
  * admin-override до крона M4 — нужен для e2e-тестируемости UI-потока); сохранение вишлиста →
  * WISH_RECEIVED ([saveWish]); WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING ([startFundraisingInternal],
@@ -69,6 +77,11 @@ class EventService(
     // триггер переиспользует [startFundraisingInternal], а событийные хуки (saveWish /
     // assignTreasurer / updateEventSettings) вызываются из этого сервиса.
     @Lazy private val fundraisingTrigger: FundraisingTrigger,
+    // M7.3 (§13.15): перевыпуск вишлист-ссылки (self-service/admin) ставит WISH_REQUEST
+    // в outbox через диспетчер (канал по VK-правилу) — в той же транзакции (outbox §4.6);
+    // следующий номер remind_no серии считается через репозиторий outbox'а (паттерн крона M5).
+    private val notificationDispatcher: NotificationDispatcher,
+    private val notificationLogRepository: NotificationLogRepository,
 ) {
 
     /**
@@ -380,21 +393,26 @@ class EventService(
      * Публичное сохранение вишлиста по magic-токену (POST `/wish/{token}`, без логина).
      *
      * Поиск — с pessimistic-локом строки ([findByMagicTokenForUpdate], паттерн claim-flow):
-     * параллельные сабмиты одного токена сериализуются; допустим last-write-wins (второй сабмит
-     * редактирует уже сохранённый вишлист при WISH_RECEIVED), токен НЕ гасится — повторное
-     * сохранение/редактирование разрешено, пока статус ∈ {WISH_REQUESTED, WISH_RECEIVED}
-     * (решение M3: после FUNDRAISING форма закрыта).
+     * параллельные сабмиты одного токена сериализуются.
      *
      * Проверки: TTL токена (истёк → [InvalidWishTokenException], defense-in-depth поверх
-     * статус-гейта) → статус формы ([WishFormClosedException]) → текст при GIFT
+     * статус-гейта) → статус формы ([WishFormClosedException]) → одноразовость токена
+     * (§13.15, M7.3: погашен → [WishTokenConsumedException]) → текст при GIFT
      * ([WishTextRequiredException]). NONE не принимается (§13.2 — значение крона M4).
+     *
+     * После успешного сохранения токен ГАСИЕТСЯ (`magicTokenConsumedAt = now`, V10, §13.15):
+     * повторный сабмит/GET по тому же токену закрывает форму («Пожелание уже сохранено.
+     * Ссылка больше не действует»); изменение пожелания — по новой ссылке
+     * ([requestNewWishLink] / [resendWishLink]).
      *
      * После сохранения — событийный запуск сбора (M7.2, §13.21): если treasurer назначен
      * и окно сбора наступило в TZ команды, переход в FUNDRAISING + взносы + outbox выполняются
-     * в той же транзакции (без ожидания крона); иначе событие дождётся крона.
+     * в той же транзакции (без ожидания крона); иначе событие дождётся крона. В первом случае
+     * форма закрывается СТАТУСОМ (FUNDRAISING), во втором — погашенным токеном.
      *
      * @throws InvalidWishTokenException токен не найден или истёк.
      * @throws WishFormClosedException приём вишлиста закрыт (UPCOMING/FUNDRAISING/COMPLETED).
+     * @throws WishTokenConsumedException вишлист уже сохранён, токен погашен (§13.15).
      * @throws WishTextRequiredException GIFT без текста пожелания.
      */
     @Transactional
@@ -409,6 +427,12 @@ class EventService(
         ) {
             throw WishFormClosedException()
         }
+        // §13.15 (M7.3): токен одноразовый — после первого успешного сохранения гасится.
+        // Проверка ПОСЛЕ статус-гейта: для FUNDRAISING/COMPLETED приоритет у статусного
+        // закрытия формы (сообщение «Приём пожеланий закрыт», без кнопки перевыпуска).
+        if (event.magicTokenConsumedAt != null) {
+            throw WishTokenConsumedException()
+        }
         // NONE = «нет ответа» — проставляется кроном M4 (§13.2), через публичную форму не принимается.
         require(wishType != WishType.NONE) { "wish_type NONE не устанавливается через публичную форму" }
         val trimmedText = wishText?.trim()?.takeIf { it.isNotEmpty() }
@@ -418,6 +442,8 @@ class EventService(
         event.wishType = wishType
         event.wishText = trimmedText
         event.status = BirthdayEventStatus.WISH_RECEIVED
+        // §13.15 (M7.3): гасим токен — вишлист сохранён, ссылка больше не действует.
+        event.magicTokenConsumedAt = Instant.now()
         // M7.2 (§13.21): событийный старт сбора — если treasurer назначен и окно сбора наступило
         // (в TZ команды), сбор стартует сразу, не дожидаясь крона; иначе no-op (дождётся крона).
         // REQUIRED-транзакция [FundraisingTrigger.tryStartForEvent] присоединяется к этой:
@@ -445,7 +471,14 @@ class EventService(
      *
      * Поиск по токену БЕЗ лока (публичный GET — паттерн claim-flow: лок вне транзакции падает).
      *
-     * @throws InvalidWishTokenException токен не найден или истёк TTL.
+     * Состояния формы (§13.15, M7.3): `formOpen` — статус ∈ {WISH_REQUESTED, WISH_RECEIVED}
+     * И токен не погашен; `consumed` — вишлист сохранён (токен погашен) и событие ещё в
+     * WISH_RECEIVED (перевыпуск ссылки осмыслен; для FUNDRAISING/COMPLETED форма закрывается
+     * статусом — `consumed=false`, рендерится «Приём пожеланий закрыт» без кнопки перевыпуска).
+     *
+     * @throws InvalidWishTokenException токен не найден или истёк TTL (внешняя граница
+     *         `event_date + 3 дня` — сохраняется и для погашенных токенов: TTL проверяется
+     *         первым, §5 M7.3 п.4).
      */
     fun getWishPageData(rawToken: String): WishPageData {
         val event = birthdayEventRepository.findByMagicToken(rawToken)
@@ -460,14 +493,142 @@ class EventService(
                 workspaceMemberRepository.findByWorkspaceIdAndId(wsId, mId)?.displayName
             }
         } ?: FALLBACK_MEMBER_NAME
+        val consumed = event.magicTokenConsumedAt != null
+        val statusOpen = event.status == BirthdayEventStatus.WISH_REQUESTED ||
+            event.status == BirthdayEventStatus.WISH_RECEIVED
         return WishPageData(
             birthdayMemberName = memberName,
             eventDate = event.eventDate,
             wishType = event.wishType,
             wishText = event.wishText,
-            formOpen = event.status == BirthdayEventStatus.WISH_REQUESTED ||
-                event.status == BirthdayEventStatus.WISH_RECEIVED,
+            formOpen = statusOpen && !consumed,
+            // Кнопка «Запросить новую ссылку» — только когда перевыпуск осмыслен:
+            // вишлист сохранён и событие ещё принимает вишлист (WISH_RECEIVED).
+            consumed = consumed && event.status == BirthdayEventStatus.WISH_RECEIVED,
         )
+    }
+
+    /**
+     * Self-service-перевыпуск вишлист-ссылки (§13.15, M7.3): именинник на ЗАКРЫТОЙ
+     * (погашенной) форме жмёт «Запросить новую ссылку» — публичный
+     * `POST /wish/{token}/request-new` под существующим rate-limit-бакетом префикса `/wish/`
+     * ([com.birthday.app.config.RateLimitFilter.isWishPath] — отдельных лимитов не нужно).
+     *
+     * Гейты (defensive против crafted-запросов — кнопка рендерится только на consumed-форме):
+     * токен найден и TTL не истёк (внешняя граница `event_date + 3 дня`, §5 M7.3 п.4);
+     * статус ∈ {WISH_REQUESTED, WISH_RECEIVED} (для FUNDRAISING/COMPLETED перевыпуск
+     * бессмысленен — форма закрыта статусом); токен ПОГАШЕН (для живой ссылки перевыпуск
+     * аннулировал бы её — [WishLinkResendException]).
+     *
+     * Ядро — [reissueWishLink]: новый magic_token + TTL, consumed → NULL, WISH_REQUEST
+     * в outbox (следующий remind_no серии, идемпотентно уникатом V7). Старый токен после
+     * перевыпуска не работает (значение magic_token заменено).
+     *
+     * @throws InvalidWishTokenException токен не найден или истёк TTL.
+     * @throws WishFormClosedException событие вышло из WISH_* (сбор идёт / завершено).
+     * @throws WishLinkResendException токен не погашен — ссылка ещё действует.
+     */
+    @Transactional
+    fun requestNewWishLink(rawToken: String) {
+        val event = birthdayEventRepository.findByMagicTokenForUpdate(rawToken)
+            ?: throw InvalidWishTokenException()
+        if (event.magicTokenExpiresAt.isBefore(Instant.now())) {
+            throw InvalidWishTokenException()
+        }
+        if (event.status != BirthdayEventStatus.WISH_REQUESTED &&
+            event.status != BirthdayEventStatus.WISH_RECEIVED
+        ) {
+            throw WishFormClosedException()
+        }
+        if (event.magicTokenConsumedAt == null) {
+            throw WishLinkResendException()
+        }
+        reissueWishLink(event)
+    }
+
+    /**
+     * Admin-перевыпуск вишлист-ссылки (§13.15, M7.3, кнопка «Выслать новую ссылку вишлиста»
+     * в списке событий): новый magic_token + TTL, `magicTokenConsumedAt` → NULL, WISH_REQUEST
+     * в outbox со следующим номером серии (идемпотентно: уникат V7 `(event, member, type,
+     * remind_no)` + pessimistic-лок строки сериализуют конкурентные перевыпуски — второй
+     * видит outbox первого и берёт следующий номер, дублей нет).
+     *
+     * Допустимо для событий в статусе WISH_REQUESTED/WISH_RECEIVED (форма ещё принимает
+     * вишлист): и для погашенного токена (именинник хочет изменить сохранённый вишлист),
+     * и для живого (именинник потерял ссылку — паттерн invite-resend §13.13: старый токен
+     * аннулируется заменой на новый). Для FUNDRAISING/COMPLETED перевыпуск отклоняется — форма
+     * закрыта статусом, письмо с «мёртвой» ссылкой было бы сбивающим дублем.
+     *
+     * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
+     *         (изоляция: чужое событие → 403).
+     * @throws InvalidEventTransitionException статус ∉ {WISH_REQUESTED, WISH_RECEIVED}
+     *         или вычисляемый TTL нового токена истёк (M-2 ревью — событие застряло
+     *         в WISH_* с `eventDate` ≥ 3 дней в прошлом, flash-ошибка на списке).
+     */
+    @Transactional
+    fun resendWishLink(workspaceId: Long, eventId: Long, actingUserId: Long) {
+        requireAdmin(workspaceId, actingUserId)
+        // FOR UPDATE — сериализация конкурентных перевыпусков одного события (паттерн
+        // FundraisingTrigger): remind_no второго перевыпуска считается уже после outbox'а первого.
+        val event = birthdayEventRepository.findByWorkspaceIdAndIdForUpdate(workspaceId, eventId)
+            ?: throw AccessDeniedException("Событие не найдено в этом workspace")
+        if (event.status != BirthdayEventStatus.WISH_REQUESTED &&
+            event.status != BirthdayEventStatus.WISH_RECEIVED
+        ) {
+            throw InvalidEventTransitionException(
+                "Новая ссылка вишлиста возможна только для события в статусе WISH_REQUESTED/WISH_RECEIVED"
+            )
+        }
+        reissueWishLink(event)
+    }
+
+    /**
+     * Ядро перевыпуска вишлист-ссылки (общее для self-service [requestNewWishLink] и admin
+     * [resendWishLink], §13.15): новый magic_token (≥128 бит, [generateUniqueMagicToken])
+     * + TTL той же формулы `event_date + 3 дня` (внешняя граница не расширяется — §5 M7.3 п.4),
+     * `magicTokenConsumedAt` → NULL (форма открывается снова), WISH_REQUEST имениннику
+     * в outbox со СЛЕДУЮЩИМ номером серии (`remind_no` = count существующих WISH_REQUEST
+     * пары (event, member); первичное — 0, перевыпуски — 1, 2, ...; уникат V7 отсекает
+     * дубли одного номера).
+     *
+     * Гейт TTL (M-2 ревью): вычисляемый новый TTL (`event_date + 3 дня`) обязан быть в
+     * будущем — событие, застрявшее в WISH_* с `eventDate` ≥ 3 дней в прошлом, иначе
+     * получило бы сразу истёкший токен и мёртвую ссылку; перевыпуск отклоняется ДО любых
+     * мутаций ([InvalidEventTransitionException] → flash-ошибка контроллера; транзакция
+     * откатывается — токен/consumed/outbox не изменяются).
+     *
+     * Контент письма реконструируется sender'ом при отправке по актуальному
+     * `event.magicToken` ([com.birthday.app.notification.NotificationContentBuilder]) —
+     * в outbox попадает ссылка УЖЕ НОВОГО токена.
+     */
+    private fun reissueWishLink(event: BirthdayEvent) {
+        // Гейт TTL — до мутаций: исключение откатывает транзакцию (атомарность outbox'а).
+        val newExpiresAt = event.eventDate.atStartOfDay(ZoneOffset.UTC)
+            .plusDays(MAGIC_TOKEN_TTL_DAYS)
+            .toInstant()
+        if (!newExpiresAt.isAfter(Instant.now())) {
+            throw InvalidEventTransitionException(
+                "Срок действия вишлиста истёк — событие завершится автоматически"
+            )
+        }
+        val workspaceId = event.workspaceId ?: throw IllegalStateException("У события нет workspace")
+        val birthdayMemberId = event.birthdayMemberId
+            ?: throw IllegalStateException("У события нет именинника")
+        val member = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, birthdayMemberId)
+            ?: throw IllegalStateException(
+                "Именинник member=$birthdayMemberId события ${event.id} не найден — перевыпуск ссылки невозможен"
+            )
+        event.magicToken = generateUniqueMagicToken()
+        event.magicTokenExpiresAt = newExpiresAt
+        event.magicTokenConsumedAt = null
+        // Следующий номер серии WISH_REQUEST пары (event, member): первичное — remind_no=0
+        // (крон), каждый перевыпуск — следующий (count существующих записей; серия непрерывна
+        // 0,1,2,...). Уникат V7 `(event, member, type, remind_no)` + pessimistic-лок строки
+        // (в вызывающих методах) отсекают дубли одного номера при конкурентных перевыпусках.
+        val remindNo = notificationLogRepository.countByEventIdAndMemberIdAndType(
+            event.id!!, member.id!!, NotificationType.WISH_REQUEST,
+        ).toInt()
+        notificationDispatcher.enqueueWishRequest(event, member, remindNo)
     }
 
     /**

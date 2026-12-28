@@ -100,6 +100,20 @@
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-ghost btn-xs">Запросить вишлист</button>
                             </form>
+                            <!-- M7.3 (§13.15): выслать НОВУЮ ссылку вишлиста (ADMIN) — новый
+                                 magic_token + TTL, старый аннулируется; ссылка доставляется
+                                 имениннику уведомлением (outbox WISH_REQUEST, remind_no + 1),
+                                 в UI не показывается. Для WISH_REQUESTED/WISH_RECEIVED (форма
+                                 ещё принимает вишлист): и когда именинник уже сохранил вишлист
+                                 (токен погашен — изменить можно только по новой ссылке).
+                                 N-2 ревью: защита от двойного клика — data-confirm →
+                                 static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
+                            <form th:if="${isAdmin and (e.status == T(com.birthday.app.birthday.model.BirthdayEventStatus).WISH_REQUESTED or e.status == T(com.birthday.app.birthday.model.BirthdayEventStatus).WISH_RECEIVED)}"
+                                  th:action="@{/workspaces/{id}/events/{eid}/resend-wish-link(id=${workspaceId}, eid=${e.id})}"
+                                  method="post" class="inline"
+                                  data-confirm="Выслать новую ссылку вишлиста? Текущая ссылка перестанет действовать.">
+                                <button type="submit" class="btn btn-ghost btn-xs">Новая ссылка вишлиста</button>
+                            </form>
                             <!-- Детальная страница (M5): настройки сбора (ADMIN), таблица сбора
                                  (treasurer/ADMIN), реквизиты. Доступ/anti-spoiler — в сервисе. -->
                             <a th:href="@{/workspaces/{id}/events/{eid}(id=${workspaceId}, eid=${e.id})}"

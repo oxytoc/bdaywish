@@ -17,12 +17,12 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Интеграционный тест Flyway-миграций V1–V9 (PLAN.md §4).
+ * Интеграционный тест Flyway-миграций V1–V10 (PLAN.md §4).
  *
  * На свежем Testcontainers postgres:17-alpine Spring Boot сам прогоняет Flyway
  * (@ServiceConnection + spring.flyway.enabled=true из application.yml), после чего
  * проверка идёт напрямую через information_schema / pg_catalog:
- * - история миграций: 9 записей, все success;
+ * - история миграций: 10 записей, все success;
  * - все 7 таблиц и нативные enum-типы (с ожидаемыми labels);
  * - ключевые unique-констрейнты;
  * - FK workspaces.default_treasurer_member_id → workspace_members(id) (ALTER из V3);
@@ -35,6 +35,7 @@ import javax.sql.DataSource
  *   ux_workspace_members_ws_email (V8 — защита от TOCTOU-дублей email, MINOR-4);
  * - notify_channels — text[], custom_payment_details — jsonb,
  *   magic_token_expires_at — NOT NULL, invite_token_expires_at — timestamptz nullable (V9, M6),
+ *   magic_token_consumed_at — timestamptz nullable (V10, M7.3/§13.15 — одноразовость токена),
  *   enum-колонки — нативные типы.
  */
 @SpringBootTest
@@ -56,13 +57,13 @@ class FlywaySchemaTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `flyway history содержит все 9 миграций и все применены успешно`() {
+    fun `flyway history содержит все 10 миграций и все применены успешно`() {
         val rows = jdbc.queryForList(
             "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank"
         )
-        assertThat(rows).hasSize(9)
+        assertThat(rows).hasSize(10)
         assertThat(rows.map { it["version"] })
-            .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9")
+            .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
         assertThat(rows).allSatisfy { row ->
             assertThat(row["success"] as Boolean).isTrue()
             assertThat(row["description"] as String).isNotBlank()
@@ -420,6 +421,21 @@ class FlywaySchemaTest {
             Boolean::class.java
         )
         assertThat(inviteTtlNullable).isFalse()
+
+        // V10 (M7.3, §13.15): одноразовость вишлист-токена — magic_token_consumed_at
+        // timestamptz, NULLABLE (NULL — токен активен; NOT NULL — вишлист сохранён, форма
+        // закрыта; magic_token при этом НЕ обнуляется — NOT NULL UNIQUE сохраняется для аудита).
+        assertThat(columnType("birthday_events", "magic_token_consumed_at"))
+            .isEqualTo("timestamp with time zone")
+        val consumedAtNullable = jdbc.queryForObject(
+            """
+            SELECT attnotnull
+            FROM pg_attribute
+            WHERE attrelid = 'birthday_events'::regclass AND attname = 'magic_token_consumed_at'
+            """.trimIndent(),
+            Boolean::class.java
+        )
+        assertThat(consumedAtNullable).isFalse()
     }
 
     // ------------------------------------------------------------------

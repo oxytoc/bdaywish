@@ -39,11 +39,37 @@
                 <p class="text-sm opacity-70">Сбор уже идёт или событие завершено.</p>
             </div>
 
+            <!-- Погашенный токен (§13.15, M7.3): вишлист сохранён, ссылка больше не действует —
+                 форма закрыта; именинник может запросить новую ссылку (self-service-перевыпуск:
+                 новый magic_token + TTL, письмо с новой ссылкой имениннику). HTMX-фрагмент —
+                 как сабмит формы; CSRF — скрытое поле через th:action (правило 3 AGENTS.md).
+                 Спойлеров нет: ни имени, ни данных вишлиста в consumed-состоянии не рендерим. -->
+            <div th:if="${consumed != null and success == null and error == null and closed == null}" class="space-y-3">
+                <div class="alert alert-info" role="status">
+                    <span>Пожелание уже сохранено. Ссылка больше не действует</span>
+                </div>
+                <p class="text-sm opacity-70">Чтобы изменить пожелание — запросите новую ссылку.</p>
+                <form th:action="@{/wish/{token}/request-new(token=${token})}"
+                      th:hx-post="@{/wish/{token}/request-new(token=${token})}"
+                      hx-target="#wish-content"
+                      hx-swap="outerHTML"
+                      class="mt-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-full">Запросить новую ссылку</button>
+                </form>
+            </div>
+
+            <!-- Новая ссылка запрошена (ответ на self-service-перевыпуск, §13.15/M7.3):
+                 доставляется имениннику уведомлением (Email/VK) — старый токен аннулирован -->
+            <div th:if="${linkRequested != null}" class="text-center space-y-2">
+                <h1 class="card-title text-xl justify-center">Новая ссылка запрошена</h1>
+                <p class="opacity-80">Уведомление с новой ссылкой отправлено имениннику.</p>
+            </div>
+
             <!-- Форма: radio GIFT/MONEY + текст пожелания.
                  HTMX-сабмит: hx-post на тот же путь; CSRF — скрипт layout/base :: scripts
                  (заголовок X-XSRF-TOKEN = маскированное значение из meta[name="_csrf"],
                  правило 3 AGENTS.md). Ошибки валидации — перерисовка фрагмента с formError. -->
-            <div th:if="${form != null and success == null and error == null and closed == null}">
+            <div th:if="${form != null and success == null and error == null and closed == null and consumed == null}">
                 <h1 class="card-title text-xl">
                     Пожелание для <span th:text="${birthdayMemberName}">именинника</span>
                 </h1>

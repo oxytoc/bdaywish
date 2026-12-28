@@ -43,12 +43,13 @@ interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
     /**
      * Тот же поиск по [findByMagicToken], но с pessimistic-локом строки (`SELECT ... FOR UPDATE`).
      * Использовать ТОЛЬКО внутри активной транзакции (@Transactional сервиса): сериализует
-     * параллельные сабмиты вишлиста одного токена — второй ждёт коммита первого и видит актуальную
-     * строку. Сам magic_token пока не гасится; повторное редактирование возможно, пока событие
-     * остаётся в статусе WISH_RECEIVED. После M7.2 успешная запись вишлиста при назначенном
-     * treasurer'е и наступившем окне сразу переводит событие в FUNDRAISING, после чего токен
-     * становится непригодным из-за статусного гейта формы. Явная одноразовость токена появится
-     * в M7.3. Паттерн `findByInviteTokenForUpdate` (claim-flow).
+     * параллельные сабмиты/перевыпуски одного токена — второй ждёт коммита первого и видит
+     * актуальную строку. Токен одноразовый (§13.15, M7.3): успешный saveWish гасит его
+     * (`magic_token_consumed_at`, V10); повторный сабмит погашенного токена отклоняется
+     * ([com.birthday.app.birthday.service.WishTokenConsumedException]), перевыпуск
+     * ([com.birthday.app.birthday.service.EventService.requestNewWishLink]) заменяет значение
+     * magic_token (старый токен перестаёт находиться). Паттерн `findByInviteTokenForUpdate`
+     * (claim-flow).
      */
     @Query("SELECT e FROM BirthdayEvent e WHERE e.magicToken = :magicToken")
     @Lock(LockModeType.PESSIMISTIC_WRITE)

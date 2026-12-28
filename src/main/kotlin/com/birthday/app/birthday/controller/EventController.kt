@@ -158,6 +158,36 @@ class EventController(
     }
 
     /**
+     * Выслать новую ссылку вишлиста (M7.3, §13.15; только ADMIN): новый magic_token + TTL,
+     * `magicTokenConsumedAt` → NULL, WISH_REQUEST имениннику в outbox (remind_no + 1,
+     * идемпотентно уникатом V7 + pessimistic-локом строки). Старый токен аннулируется —
+     * ссылка доставляется имениннику уведомлением (Email/VK), в UI НЕ показывается.
+     *
+     * Допустимо для WISH_REQUESTED/WISH_RECEIVED (форма ещё принимает вишлист): и для
+     * погашенного токена (именинник хочет изменить сохранённый вишлист), и для живого
+     * (потерял ссылку — паттерн invite-resend §13.13). Для FUNDRAISING/COMPLETED —
+     * flash-ошибка ([InvalidEventTransitionException]). Не-ADMIN / чужой workspace → 403
+     * в сервисе (изоляция, правило 1 AGENTS.md).
+     */
+    @PostMapping("/{eventId}/resend-wish-link")
+    fun resendWishLink(
+        @PathVariable workspaceId: Long,
+        @PathVariable eventId: Long,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        return try {
+            eventService.resendWishLink(workspaceId, eventId, currentUserId(authentication))
+            redirectAttributes.addFlashAttribute("eventSuccess", "Новая ссылка вишлиста отправлена")
+            "redirect:/workspaces/$workspaceId/events"
+        } catch (e: InvalidEventTransitionException) {
+            redirectAttributes.addFlashAttribute("eventError", e.message)
+            "redirect:/workspaces/$workspaceId/events"
+        }
+        // AccessDeniedException (не ADMIN / чужой workspace / чужое событие) → 403 — не ловим.
+    }
+
+    /**
      * Назначение treasurer'а события (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) —
      * нейтральный путь для ADMIN-именинника: назначить ответственного за сбор своего события
      * можно, НЕ открывая его детали (anti-spoiler (b): [detail] для своего активного события

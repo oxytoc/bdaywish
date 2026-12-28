@@ -7,9 +7,10 @@ import java.time.LocalDate
  * Данные публичной вишлист-страницы `/wish/{token}` (PLAN.md §5 M3).
  *
  * **Anti-spoiler путь (a)** (§7, правило 2 AGENTS.md): DTO намеренно содержит ТОЛЬКО имя
- * именинника, дату события и состояние формы (предзаполнение при редактировании + openness) —
- * treasurer, взносы, настройки workspace и magic_token структурно не попадут в модель страницы.
- * Возвращается [com.birthday.app.birthday.service.EventService.getWishPageData];
+ * именинника, дату события и состояние формы (предзаполнение при редактировании + openness +
+ * consumed-флаг одноразового токена, §13.15/M7.3) — treasurer, взносы, настройки workspace
+ * и magic_token структурно не попадут в модель страницы. Возвращается
+ * [com.birthday.app.birthday.service.EventService.getWishPageData];
  * невалидный/истёкший токен → `InvalidWishTokenException` (исключение, а не DTO).
  */
 data class WishPageData(
@@ -19,6 +20,13 @@ data class WishPageData(
     val wishType: WishType?,
     /** Сохранённый текст пожелания (предзаполнение textarea). */
     val wishText: String?,
-    /** Форма открыта: статус ∈ {WISH_REQUESTED, WISH_RECEIVED} (решение M3). */
+    /** Форма открыта: статус ∈ {WISH_REQUESTED, WISH_RECEIVED} И токен не погашен (§13.15, M7.3). */
     val formOpen: Boolean,
+    /**
+     * Вишлист сохранён, токен погашен (§13.15, M7.3) И событие ещё в WISH_RECEIVED — форма
+     * закрыта, именинник может запросить новую ссылку (self-service-перевыпуск). FALSE, если
+     * событие уже вышло из WISH_RECEIVED (FUNDRAISING/COMPLETED — форма закрыта СТАТУСОМ,
+     * перевыпуск бессмысленен) либо токен не погашен (UPCOMING — опрос ещё не начат).
+     */
+    val consumed: Boolean,
 )

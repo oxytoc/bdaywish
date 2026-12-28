@@ -36,13 +36,16 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты публичной вишлист-формы `/wish/{token}` (PLAN.md §5 M3, §6 сценарий 2, §7):
- * GET/POST по magic-токену БЕЗ логина, сохранение вишлиста (GIFT + текст / MONEY без текста →
- * WISH_RECEIVED), валидация (GIFT без текста → ошибка формы HTMX-фрагмента; NONE отклоняется —
- * решение M3), истёкший/невалидный токен → «Ссылка недействительна или устарела», закрытый статус
- * (UPCOMING/FUNDRAISING/COMPLETED) → «Приём пожеланий закрыт», повторное редактирование при
- * WISH_RECEIVED (last-write-wins, токен не гасится) и **anti-spoiler путь (a)** — в модели/контенте
- * страницы НЕТ treasurer'а, взносов и настроек workspace (гарантия [com.birthday.app.birthday.dto.WishPageData]).
+ * Интеграционные тесты публичной вишлист-формы `/wish/{token}` (PLAN.md §5 M3, §6 сценарий 2, §7,
+ * §13.15/M7.3): GET/POST по magic-токену БЕЗ логина, сохранение вишлиста (GIFT + текст / MONEY
+ * без текста → WISH_RECEIVED), валидация (GIFT без текста → ошибка формы HTMX-фрагмента; NONE
+ * отклоняется — решение M3), истёкший/невалидный токен → «Ссылка недействительна или устарела»,
+ * закрытый статус (UPCOMING/FUNDRAISING/COMPLETED) → «Приём пожеланий закрыт», ОДНОРАЗОВСТЬ
+ * токена (§13.15, M7.3): после успешного сохранения токен гасится — повторный GET/POST →
+ * «Пожелание уже сохранено. Ссылка больше не действует» (данные вишлиста не меняются; полный
+ * цикл перевыпуска — WishLinkResendTest) и **anti-spoiler путь (a)** — в модели/контенте
+ * страницы НЕТ treasurer'а, взносов и настроек workspace (гарантия
+ * [com.birthday.app.birthday.dto.WishPageData]).
  *
  * События создаются ВРУЧНУГ через репозиторий в нужном статусе (логика крона M4/M6 не реализована);
  * rate-limit приподнят @TestPropertySource (механика лимита — отдельный RateLimitTest).
@@ -402,12 +405,12 @@ class WishFormTest {
     }
 
     @Test
-    fun `POST повторное сохранение при WISH_RECEIVED - редактирование работает (last-write-wins)`() {
+    fun `POST повторное сохранение по тому же токену - токен погашён, consumed-состояние, данные вишлиста не меняются`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
         val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.WISH_REQUESTED)
 
-        // первый сабмит: GIFT
+        // первый сабмит: GIFT — сохранение успешно, токен гасится (magic_token_consumed_at, V10)
         mockMvc.perform(
             post("/wish/${event.magicToken}").with(csrf())
                 .param("wishType", "GIFT")
@@ -415,18 +418,28 @@ class WishFormTest {
         )
             .andExpect(content().string(containsString("Спасибо! Пожелание сохранено")))
 
-        // повторный сабмит: MONEY (статус WISH_RECEIVED — редактирование разрешено, решение M3)
+        val savedAfterFirst = birthdayEventRepository.findById(event.id!!).orElseThrow()
+        assertThat(savedAfterFirst.magicTokenConsumedAt).isNotNull() // токен погашен при первом сохранении
+
+        // повторный сабмит тем же токеном: MONEY — ОТКЛОНЯЕТСЯ (§13.15 отменяет last-write-wins
+        // решения M3 «редактируемый до FUNDRAISING»): consumed-состояние вместо успеха,
+        // форма не перерисовывается, данные вишлиста НЕ меняются
         mockMvc.perform(
             post("/wish/${event.magicToken}").with(csrf())
                 .param("wishType", "MONEY")
         )
-            .andExpect(content().string(containsString("Спасибо! Пожелание сохранено")))
+            .andExpect(content().string(containsString("Пожелание уже сохранено. Ссылка больше не действует")))
+            .andExpect(content().string(not(containsString("Спасибо! Пожелание сохранено"))))
+            // consumed-состояние вместо формы: ни radio, ни textarea, ни кнопки сабмита
+            .andExpect(content().string(not(containsString("type=\"radio\""))))
+            .andExpect(content().string(not(containsString("<textarea"))))
+            .andExpect(content().string(not(containsString("Сохранить пожелание"))))
 
         val saved = birthdayEventRepository.findById(event.id!!).orElseThrow()
-        assertThat(saved.wishType).isEqualTo(WishType.MONEY) // last-write-wins
-        assertThat(saved.wishText).isNull()
+        assertThat(saved.wishType).isEqualTo(WishType.GIFT) // первый сабмит сохранён, повтор не тронул
+        assertThat(saved.wishText).isEqualTo("Первый вариант")
         assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
-        // токен НЕ погашен (в отличие от invite_token claim-flow)
+        // токен остаётся в строке (NOT NULL UNIQUE — для аудита, §13.15), но погашен
         assertThat(birthdayEventRepository.findByMagicToken(event.magicToken)).isNotNull()
     }
 

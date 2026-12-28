@@ -33,6 +33,11 @@ import java.time.LocalDate
  * event_date + 3 дня (UTC-полночь + 3 дня). Бизнес-гейт формы — статус события,
  * TTL — defense-in-depth (решение M3, примечание PLAN §4.4).
  *
+ * [magicTokenConsumedAt] — одноразовость токена (§13.15, M7.3): момент первого успешного
+ * сохранения вишлиста. NULL — токен активен; NOT NULL — вишлист сохранён, форма закрыта
+ * («Пожелание уже сохранено. Ссылка больше не действует»); изменение пожелания — только
+ * по новой ссылке (перевыпуск: новый magic_token + TTL, consumed_at → NULL). Время в БД — UTC.
+ *
  * Уникальность `(birthdayMemberId, eventDate)` — констрейнт `uq_birthday_events_member_date`
  * (V5): одно событие на `(member, год)`; дубли отклоняются приложением и БД.
  */
@@ -93,6 +98,16 @@ class BirthdayEvent {
 
     @Column(name = "magic_token_expires_at", nullable = false)
     lateinit var magicTokenExpiresAt: Instant
+
+    /**
+     * Одноразовость magic_token (§13.15, M7.3, V10): момент первого успешного сохранения
+     * вишлиста ([com.birthday.app.birthday.service.EventService.saveWish]). NULL — токен
+     * активен; NOT NULL — вишлист сохранён, форма закрыта («Пожелание уже сохранено. Ссылка
+     * больше не действует»); изменение пожелания — по новой ссылке (перевыпуск: новый
+     * magic_token + TTL, это поле → NULL). Время в БД — UTC.
+     */
+    @Column(name = "magic_token_consumed_at")
+    var magicTokenConsumedAt: Instant? = null
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
