@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Присоединиться к команде — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Присоединиться к команде</h1>
+            <p class="text-sm opacity-70">
+                Введите код приглашения, который дали коллеги, укажите свой день рождения
+                и подтвердите согласие на обработку персональных данных.
+            </p>
+
+            <!-- Ошибка попытки (код не найден / уже участник / email занят / лимит попыток):
+                 форма перерисовывается с сохранёнными значениями — shared/alerts -->
+            <th:block th:replace="~{shared/alerts :: alert('error', ${joinError}, 'mt-2', 'alert')}"></th:block>
+
+            <form th:action="@{/join}" th:object="${form}" method="post" class="space-y-4 mt-2">
+                <!-- Общий блок ошибок валидации формы -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
+
+                <label th:replace="~{shared/forms/field :: field('Код приглашения', 'inviteCode', ~{:: inviteCodeControl}, 'Код выдаёт администратор команды — он есть в настройках команды и на дашборде.', 'label-text-alt')}">
+                    <th:block th:fragment="inviteCodeControl">
+                        <input type="text" th:field="*{inviteCode}" class="input input-bordered w-full"
+                               maxlength="100" autocomplete="off" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Ваш день рождения', 'birthDate', ~{:: birthDateControl}, 'Дата не в будущем и не старше 120 лет. По ней команда рассчитывает ваши дни рождения и сборы.', 'label-text-alt')}">
+                    <th:block th:fragment="birthDateControl">
+                        <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
+                    </th:block>
+                </label>
+
+                <!-- Явное подтверждение согласия на обработку ПДн (при регистрации согласие
+                     уже дано, но на форме join оно требуется повторно). Ссылка на политику —
+                     ВНЕ label (клик по ссылке внутри label переключал бы чекбокс). -->
+                <p class="text-sm opacity-70">
+                    Подробности — в
+                    <a class="link link-primary" th:href="@{/privacy}" target="_blank"
+                       rel="noopener">политике конфиденциальности</a>
+                </p>
+                <label th:replace="~{shared/forms/field :: checkField('consent', ~{:: consentControl}, 'Я даю согласие на обработку персональных данных в соответствии с Федеральным законом №152-ФЗ «О персональных данных»')}">
+                    <th:block th:fragment="consentControl">
+                        <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
+                    </th:block>
+                </label>
+
+                <th:block th:replace="~{shared/forms/submit :: submit('Присоединиться', null)}"></th:block>
+            </form>
+
+            <a class="link link-primary mt-4 text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

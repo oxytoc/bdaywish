@@ -8,6 +8,8 @@
     <!-- Flash: результат передачи прав администратора (когда actor понизил себя, редирект
          идёт сюда — страница настроек ему уже недоступна) — shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${transferSuccess}, null, 'alert')}"></th:block>
+    <!-- Flash: успешное присоединение к команде по invite-коду (редирект с /join) -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${joinSuccess}, null, 'alert')}"></th:block>
 
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">
@@ -48,12 +50,21 @@
     <div th:if="${activeWorkspace != null}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title" th:text="${activeWorkspace.name}">Команда</h2>
-            <!-- invite_code — только для ADMIN (ревью M1.3, MINOR-6): в M2 код может
-                 стать join-секретом — оценить ротацию и строгий gating (KDoc
-                 WorkspaceService.roleInWorkspace). Для MEMBER код не рендерится. -->
-            <p th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}">
-                Invite-код: <span class="font-mono badge badge-outline" th:text="${activeWorkspace.inviteCode}"></span>
-            </p>
+            <!-- Invite-код команды виден только ADMIN'ам активной команды: код — секрет
+                 присоединения, для участников он не рендерится. Тултип поясняет назначение,
+                 кнопка «Копировать» — static/js/clipboard.js (data-copy-target, CSP-safe). -->
+            <div th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}" class="mt-2">
+                <span class="text-sm">Invite-код:</span>
+                <span id="invite-code" class="font-mono badge badge-outline" th:text="${activeWorkspace.inviteCode}">code</span>
+                <span class="tooltip tooltip-right align-middle" tabindex="0" role="note"
+                      data-tip="Код приглашения в команду — поделитесь с коллегами, они смогут присоединиться сами">
+                    <span class="badge badge-circle badge-ghost badge-xs ml-1" aria-label="Пояснение к invite-коду">?</span>
+                </span>
+                <button type="button" class="btn btn-xs btn-outline ml-1" data-copy-target="invite-code">Копировать</button>
+                <p class="text-sm opacity-70 mt-1">
+                    Коллеги вводят код на странице «Присоединиться к команде».
+                </p>
+            </div>
             <p>Участников: <span th:text="${memberCount}">1</span></p>
             <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspace.timezone}"></span></p>
             <!-- M2: управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
@@ -81,6 +92,19 @@
             <p th:if="${!workspaces.isEmpty()}" class="text-sm opacity-70 mt-2">
                 Команд в работе: <span th:text="${workspaces.size()}"></span> — переключатель в меню «Команды» сверху.
             </p>
+        </div>
+    </div>
+
+    <!-- Присоединение к команде по invite-коду: доступно и участникам (можно вступить ещё
+         в одну), и пользователям без команд. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Присоединиться к команде</h2>
+            <p class="text-sm opacity-70">
+                Есть код приглашения от коллег? Присоединитесь по нему: понадобятся код, ваш день
+                рождения и подтверждение согласия на обработку персональных данных.
+            </p>
+            <a th:href="@{/join}" class="btn btn-outline btn-sm mt-2">Присоединиться по коду</a>
         </div>
     </div>
 
@@ -147,5 +171,7 @@
 </main>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
+<!-- Копирование invite-кода (CSP-safe: внешний файл, без inline) -->
+<script th:src="@{/js/clipboard.js}"></script>
 </body>
 </html>

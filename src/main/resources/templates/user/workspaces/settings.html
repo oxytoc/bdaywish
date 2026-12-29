@@ -163,6 +163,11 @@
             </p>
             <div class="flex flex-wrap items-center gap-2 mt-2">
                 <span id="invite-code" class="font-mono badge badge-outline" th:text="${inviteCode}">code</span>
+                <!-- Тултип с пояснением, что это за код и что с ним делать -->
+                <span class="tooltip tooltip-right" tabindex="0" role="note"
+                      data-tip="Код приглашения в команду — поделитесь с коллегами, они смогут присоединиться сами">
+                    <span class="badge badge-circle badge-ghost badge-xs" aria-label="Пояснение к invite-коду">?</span>
+                </span>
                 <button type="button" class="btn btn-sm btn-outline" data-copy-target="invite-code">Копировать</button>
             </div>
             <!-- Ротация: новый код вместо старого (data-confirm → static/js/confirm-forms.js) -->
