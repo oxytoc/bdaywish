@@ -11,10 +11,10 @@ import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ModelAttribute
 
 /**
- * Централизованная navbar-модель для всех страниц: атрибуты `isAuthenticated`,
- * `workspaces` (список [NavbarWorkspaceRow] — id и имя, без JPA-сущностей) и
- * `activeWorkspace` ([NavbarWorkspaceRow] или null) ставятся один раз на весь MVC,
- * раньше — каждый контроллер дублировал это вручную (риск пропуска на новых страницах).
+ * Централизованная navbar-модель для всех страниц: атрибуты `isAuthenticated`, `isSuperadmin`
+ * (ссылка на админ-панель в navbar), `workspaces` (список [NavbarWorkspaceRow] — id и имя,
+ * без JPA-сущностей) и `activeWorkspace` ([NavbarWorkspaceRow] или null) ставятся один раз
+ * на весь MVC, раньше — каждый контроллер дублировал это вручную (риск пропуска на новых страницах).
  *
  * Анонимным запросам атрибуты НЕ ставятся: блоки navbar в layouts/base.html скрыты
  * двойным th:if (`isAuthenticated`), публичные страницы (login/register/forgot/reset/
@@ -38,15 +38,19 @@ class NavbarModelAdvice(
         ) {
             return
         }
-        val userId = userRepository.findByEmail(authentication.name)?.id ?: return
+        val user = userRepository.findByEmail(authentication.name) ?: return
         model.addAttribute("isAuthenticated", true)
+        // Флаг супер-админа для ссылки на админ-панель в navbar (layouts/base.html):
+        // не-супер-админам ссылка не рендерится. В модель кладётся только булев флаг,
+        // не JPA-сущность (правило: DTO/флаги вместо сущностей в модели).
+        model.addAttribute("isSuperadmin", user.isSuperadmin)
         model.addAttribute(
             "workspaces",
-            workspaceService.listWorkspacesForUser(userId).map { NavbarWorkspaceRow(it.id!!, it.name) },
+            workspaceService.listWorkspacesForUser(user.id!!).map { NavbarWorkspaceRow(it.id!!, it.name) },
         )
         model.addAttribute(
             "activeWorkspace",
-            workspaceService.getActiveWorkspace(userId, session)?.let { NavbarWorkspaceRow(it.id!!, it.name) },
+            workspaceService.getActiveWorkspace(user.id!!, session)?.let { NavbarWorkspaceRow(it.id!!, it.name) },
         )
     }
 }

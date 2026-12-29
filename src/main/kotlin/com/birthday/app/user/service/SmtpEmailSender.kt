@@ -37,13 +37,13 @@ class SmtpEmailSender(
     private val log = LoggerFactory.getLogger(SmtpEmailSender::class.java)
 
     override fun sendVerification(email: String, link: String) =
-        sendMail(email, SUBJECT_VERIFICATION, "Подтвердите адрес вашей электронной почты, перейдя по ссылке:", link)
+        sendMail(email, SUBJECT_VERIFICATION, AuthEmailMessages.VERIFICATION_INTRO, link)
 
     override fun sendPasswordReset(email: String, link: String) =
-        sendMail(email, SUBJECT_PASSWORD_RESET, "Для сброса пароля перейдите по ссылке:", link)
+        sendMail(email, SUBJECT_PASSWORD_RESET, AuthEmailMessages.PASSWORD_RESET_INTRO, link)
 
     override fun sendMemberInvite(email: String, link: String) =
-        sendMail(email, SUBJECT_MEMBER_INVITE, "Вас приглашают в команду Birthday App. Перейдите по ссылке, чтобы присоединиться:", link)
+        sendMail(email, SUBJECT_MEMBER_INVITE, AuthEmailMessages.MEMBER_INVITE_INTRO, link)
 
     private fun sendMail(to: String, subject: String, intro: String, link: String) {
         try {
@@ -51,7 +51,7 @@ class SmtpEmailSender(
                 setFrom(resolveFrom())
                 setTo(to)
                 this.subject = subject
-                text = "$intro\n\n$link\n"
+                text = AuthEmailMessages.body(intro, link)
             }
             javaMailSender.send(message)
         } catch (e: Exception) {
@@ -75,8 +75,8 @@ class SmtpEmailSender(
     }
 
     companion object {
-        private const val SUBJECT_VERIFICATION = "Birthday App — подтверждение email"
-        private const val SUBJECT_PASSWORD_RESET = "Birthday App — сброс пароля"
-        private const val SUBJECT_MEMBER_INVITE = "Birthday App — приглашение в команду"
+        private const val SUBJECT_VERIFICATION = AuthEmailMessages.VERIFICATION_SUBJECT
+        private const val SUBJECT_PASSWORD_RESET = AuthEmailMessages.PASSWORD_RESET_SUBJECT
+        private const val SUBJECT_MEMBER_INVITE = AuthEmailMessages.MEMBER_INVITE_SUBJECT
     }
 }

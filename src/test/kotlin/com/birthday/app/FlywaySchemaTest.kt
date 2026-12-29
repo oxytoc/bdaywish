@@ -17,13 +17,13 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Интеграционный тест Flyway-миграций V1–V11 (PLAN.md §4).
+ * Интеграционный тест Flyway-миграций V1–V12 (PLAN.md §4).
  *
  * На свежем Testcontainers postgres:17-alpine Spring Boot сам прогоняет Flyway
  * (@ServiceConnection + spring.flyway.enabled=true из application.yml), после чего
  * проверка идёт напрямую через information_schema / pg_catalog:
- * - история миграций: 11 записей, все success;
- * - все 7 таблиц и нативные enum-типы (с ожидаемыми labels);
+ * - история миграций: 12 записей, все success;
+ * - все 8 таблиц и нативные enum-типы (с ожидаемыми labels);
  * - ключевые unique-констрейнты;
  * - FK workspaces.default_treasurer_member_id → workspace_members(id) (ALTER из V3);
  * - правила ON DELETE всех FK (§4.7/§13.12): каскады владения и логов ('c'),
@@ -58,13 +58,13 @@ class FlywaySchemaTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `flyway history содержит все 11 миграций и все применены успешно`() {
+    fun `flyway history содержит все 12 миграций и все применены успешно`() {
         val rows = jdbc.queryForList(
             "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank"
         )
-        assertThat(rows).hasSize(11)
+        assertThat(rows).hasSize(12)
         assertThat(rows.map { it["version"] })
-            .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11")
+            .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12")
         assertThat(rows).allSatisfy { row ->
             assertThat(row["success"] as Boolean).isTrue()
             assertThat(row["description"] as String).isNotBlank()
@@ -72,7 +72,7 @@ class FlywaySchemaTest {
     }
 
     @Test
-    fun `созданы все 7 таблиц`() {
+    fun `созданы все 8 таблиц`() {
         val tables = jdbc.queryForList(
             """
             SELECT table_name
@@ -88,7 +88,8 @@ class FlywaySchemaTest {
             "auth_tokens",
             "birthday_events",
             "contributions",
-            "notification_logs"
+            "notification_logs",
+            "app_settings"
         )
     }
 
@@ -234,7 +235,7 @@ class FlywaySchemaTest {
 
     @Test
     fun `ключевые колонки NOT NULL`() {
-        assertNotNullColumns("users", "email", "password_hash", "email_verified")
+        assertNotNullColumns("users", "email", "password_hash", "email_verified", "is_superadmin")
         assertNotNullColumns(
             "workspaces",
             "name", "invite_code",
@@ -344,6 +345,17 @@ class FlywaySchemaTest {
         assertThat(log["attempts"]).isEqualTo(0)
         assertThat(log["status"]).isEqualTo("PENDING")
 
+        // users: is_superadmin=false (V12 — флаг супер-админа проекта по умолчанию выключен)
+        val userId = jdbc.queryForObject(
+            "INSERT INTO users (email, password_hash) VALUES (?, ?) RETURNING id",
+            Long::class.java,
+            "defaults-${UUID.randomUUID()}@example.com",
+            "bcrypt-hash"
+        )!!
+        val user = jdbc.queryForMap("SELECT is_superadmin FROM users WHERE id = ?", userId)
+        assertThat(user["is_superadmin"]).isEqualTo(false)
+        jdbc.update("DELETE FROM users WHERE id = ?", userId)
+
         jdbc.update("DELETE FROM workspaces WHERE id = ?", workspaceId)
     }
 
@@ -446,6 +458,48 @@ class FlywaySchemaTest {
             Boolean::class.java
         )
         assertThat(consumedAtNullable).isFalse()
+    }
+
+    @Test
+    fun `app_settings - key PRIMARY KEY, шифрованное значение и аудит-поля (V12)`() {
+        // key — единственный столбец PRIMARY KEY
+        val pkColumn = jdbc.queryForObject(
+            """
+            SELECT a.attname
+            FROM pg_constraint c
+            JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+            WHERE c.contype = 'p' AND c.conrelid = 'app_settings'::regclass
+            """.trimIndent(),
+            String::class.java
+        )
+        assertThat(pkColumn).isEqualTo("key")
+
+        // типы: значение — TEXT (шифртекст переменной длины), аудит — timestamptz / varchar
+        assertThat(columnType("app_settings", "value_encrypted")).isEqualTo("text")
+        assertThat(columnType("app_settings", "updated_at")).isEqualTo("timestamp with time zone")
+        assertThat(columnType("app_settings", "updated_by")).isEqualTo("character varying")
+
+        // NOT NULL: key (PK) и updated_at; value_encrypted и updated_by — nullable
+        // (строка может существовать до значения; updated_by null — изменение вне UI)
+        val notNullColumns = jdbc.queryForList(
+            """
+            SELECT attname
+            FROM pg_attribute
+            WHERE attrelid = 'app_settings'::regclass AND attnotnull AND attnum > 0
+            """.trimIndent(),
+            String::class.java
+        )
+        assertThat(notNullColumns).containsExactlyInAnyOrder("key", "updated_at")
+
+        // DEFAULT now() у updated_at проставляется при вставке без него
+        val key = "schema-test-${UUID.randomUUID()}"
+        jdbc.update("INSERT INTO app_settings (key) VALUES (?)", key)
+        val row = jdbc.queryForMap("SELECT value_encrypted, updated_at, updated_by FROM app_settings WHERE key = ?", key)
+        assertThat(row["value_encrypted"]).isNull()
+        assertThat(row["updated_at"]).isNotNull()
+        assertThat(row["updated_by"]).isNull()
+        jdbc.update("DELETE FROM app_settings WHERE key = ?", key)
     }
 
     // ------------------------------------------------------------------

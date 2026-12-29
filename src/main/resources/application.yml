@@ -141,11 +141,20 @@ app:
     # FieldEncryption); пусто в dev — шифрование выключено (plaintext, log.warn). Невалидный
     # ключ — fail-fast в любом профиле. См. KDoc FieldEncryption/SecurityProperties.
     encryption-key: ${APP_ENCRYPTION_KEY:}
+  # Первый супер-админ проекта (админ-панель /admin/**): email учётки, которой при старте
+  # проставляется users.is_superadmin (SuperAdminBootstrap; идемпотентно). Пусто (дефолт) —
+  # startup ничего не меняет: флаг выдаётся вручную в БД или через env APP_SUPERADMIN_EMAIL.
+  # Снятием флага env НЕ управляет (только вручную в БД). Авторитеты подхватываются при входе —
+  # после проставления флагу нужен повторный вход.
+  superadmin:
+    email: ${APP_SUPERADMIN_EMAIL:}
 
 # Интеграция VK (задаётся через окружение)
 vk:
   community-token: ${VK_COMMUNITY_TOKEN:}
   api-version: "5.199"
+  # Базовый URL VK API (env-override VK_API_URL — например, для тестов/мока); дефолт — реальный VK.
+  api-url: ${VK_API_URL:https://api.vk.com}
 
 ---
 spring:

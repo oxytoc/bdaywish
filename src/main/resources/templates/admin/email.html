@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Настройки email — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-2xl p-4 space-y-4">
+    <!-- Flash: сохранение настроек / результат тестового письма — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSaved}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('success', ${emailTestSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${emailTestError}, null, 'alert')}"></th:block>
+
+    <!-- Настройки email-интеграции (только супер-админ; права — SecurityConfig /admin/**).
+         Значения из БД перекрывают env; пустая строка настройки = значение из env. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Настройки email</h1>
+
+            <form th:action="@{/admin/email}" th:object="${form}" method="post" class="space-y-4">
+                <!-- Общий блок ошибок валидации (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
+
+                <label th:replace="~{shared/forms/field :: field('Провайдер', 'provider', ~{:: providerControl}, 'stub — заглушка (лог вместо отправки); smtp — реальная отправка через SMTP.', 'label-text-alt')}">
+                    <th:block th:fragment="providerControl">
+                        <select th:field="*{provider}" class="select select-bordered w-full">
+                            <option value="stub">stub — заглушка</option>
+                            <option value="smtp">smtp — реальная отправка</option>
+                        </select>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('SMTP-хост', 'host', ~{:: hostControl}, 'Например: smtp.example.com. Обязателен при провайдере smtp.', 'label-text-alt')}">
+                    <th:block th:fragment="hostControl">
+                        <input type="text" th:field="*{host}" class="input input-bordered w-full"
+                               maxlength="253" placeholder="smtp.example.com">
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('SMTP-порт', 'port', ~{:: portControl}, 'Обычно 587 (STARTTLS) или 465 (SSL). Обязателен при провайдере smtp.', 'label-text-alt')}">
+                    <th:block th:fragment="portControl">
+                        <input type="number" th:field="*{port}" class="input input-bordered w-full"
+                               min="1" max="65535" placeholder="587">
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Логин SMTP', 'username', ~{:: usernameControl}, null, null)}">
+                    <th:block th:fragment="usernameControl">
+                        <input type="text" th:field="*{username}" class="input input-bordered w-full"
+                               maxlength="200" autocomplete="off">
+                    </th:block>
+                </label>
+
+                <!-- Пароль — WRITE-ONLY: значение не рендерится (ни на GET, ни при перерисовке
+                     после ошибок); пустое поле при сохранении = «без изменения». Хранится
+                     зашифрованным (AES-GCM). Поэтому здесь НАМЕРЕННО нет th:field/value. -->
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Пароль SMTP</span>
+                    <input type="password" name="password" class="input input-bordered w-full"
+                           maxlength="200" autocomplete="new-password"
+                           placeholder="Оставьте пустым — без изменения">
+                    <span class="label-text-alt">Хранится в зашифрованном виде; после сохранения не отображается.</span>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Адрес отправителя', 'from', ~{:: fromControl}, 'Пусто — отправитель равен логину SMTP (адрес «из» в письме).', 'label-text-alt')}">
+                    <th:block th:fragment="fromControl">
+                        <input type="text" th:field="*{from}" class="input input-bordered w-full"
+                               maxlength="200" placeholder="noreply@example.com">
+                    </th:block>
+                </label>
+
+                <th:block th:replace="~{shared/forms/field :: checkField('starttls', ~{:: starttlsControl}, 'STARTTLS (порт 587 — Gmail, Mail.ru и т.п.)')}">
+                    <th:block th:fragment="starttlsControl">
+                        <input type="checkbox" th:field="*{starttls}" class="checkbox checkbox-sm">
+                    </th:block>
+                </th:block>
+
+                <th:block th:replace="~{shared/forms/field :: checkField('ssl', ~{:: sslControl}, 'SSL при подключении (порт 465 — Яндекс и т.п.)')}">
+                    <th:block th:fragment="sslControl">
+                        <input type="checkbox" th:field="*{ssl}" class="checkbox checkbox-sm">
+                    </th:block>
+                </th:block>
+
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить настройки', null)}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <!-- Тестовое письмо — на email текущего супер-админа, через штатный email-канал
+         (эффективные настройки: БД перекрывает env). Результат — flash выше. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Тестовое письмо</h2>
+            <p class="text-sm opacity-70">
+                Отправляет письмо на ваш email через настроенный канал доставки (провайдер
+                и параметры — как выше). При провайдере stub письмо не отправляется, а логируется.
+            </p>
+            <form th:action="@{/admin/email/test}" method="post" class="mt-2">
+                <button type="submit" class="btn btn-primary btn-sm">Отправить тестовое письмо</button>
+            </form>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/admin}">← Назад в админ-панель</a>
+</main>
+
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

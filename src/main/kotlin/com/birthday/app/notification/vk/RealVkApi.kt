@@ -17,10 +17,12 @@ import java.time.Duration
  * (PLAN.md §5 M4, §8, решение §13.3). Активна при непустом `vk.community-token`
  * ([VkTokenPresentCondition]); токен сообщества с правами `community` + `messages` — в env.
  *
- * Запрос: POST [MESSAGES_SEND_URL] с form-параметрами `user_id`, `message`, `access_token`
- * (= `vk.community-token`), `v` (= `vk.api-version`). Ответ VK: `{"response": <id>}` — успех;
- * `{"error": {"error_code": N, "error_msg": "..."}}` — ошибка (напр. пользователь не разрешил
- * сообщения) → [SendResult.Error] (sender ретраит, после max-attempts — fallback на Email, §8).
+ * Запрос: POST на endpoint `messages.send` (базовый URL — свойство `vk.api-url` / env
+ * `VK_API_URL`, дефолт [DEFAULT_API_BASE_URL]) с form-параметрами `user_id`, `message`,
+ * `access_token` (= `vk.community-token`), `v` (= `vk.api-version`). Ответ VK:
+ * `{"response": <id>}` — успех; `{"error": {"error_code": N, "error_msg": "..."}}` — ошибка
+ * (напр. пользователь не разрешил сообщения) → [SendResult.Error] (sender ретраит, после
+ * max-attempts — fallback на Email, §8).
  *
  * **Токен не логируется.** Ошибки транспорта/парсинга → [SendResult.Error] (исключение
  * перехватывается на границе транспорта, чтобы цикл sender'а не падал).
@@ -38,6 +40,13 @@ import java.time.Duration
 class RealVkApi(
     @Value("\${vk.community-token}") private val communityToken: String,
     @Value("\${vk.api-version:5.199}") private val apiVersion: String,
+    /**
+     * Базовый URL VK API (свойство `vk.api-url` / env `VK_API_URL`; дефолт — реальный VK).
+     * Переопределяется в тестах на закрытый порт — детерминированная проверка реальной
+     * отправки без сетевых зависимостей.
+     */
+    @Value("\${vk.api-url:" + DEFAULT_API_BASE_URL + "}")
+    private val apiBaseUrl: String = DEFAULT_API_BASE_URL,
 ) : VkApi {
 
     private val log = LoggerFactory.getLogger(RealVkApi::class.java)
@@ -58,7 +67,7 @@ class RealVkApi(
             val params = buildParams(vkUserId, message, communityToken, apiVersion)
             val form = LinkedMultiValueMap<String, String>().apply { params.forEach { (k, v) -> add(k, v) } }
             val body = restClient.post()
-                .uri(MESSAGES_SEND_URL)
+                .uri(messagesSendUrl())
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(form)
                 .retrieve()
@@ -70,6 +79,9 @@ class RealVkApi(
             SendResult.Error(e.message ?: "VK API request failed")
         }
     }
+
+    /** Endpoint `messages.send`: базовый URL ([apiBaseUrl], свойство `vk.api-url`) + путь. */
+    private fun messagesSendUrl(): String = apiBaseUrl.trimEnd('/') + MESSAGES_SEND_PATH
 
     /** Разбор ответа VK: `error` → [SendResult.Error]; иначе [SendResult.Success] (id сообщения). */
     internal fun parseResponse(body: String?): SendResult {
@@ -90,8 +102,14 @@ class RealVkApi(
     }
 
     companion object {
-        /** Endpoint `messages.send` VK API (единое сообщество, §8/§13.3). */
-        const val MESSAGES_SEND_URL = "https://api.vk.com/method/messages.send"
+        /** Базовый URL VK API по умолчанию (свойство `vk.api-url` / env `VK_API_URL` — override). */
+        const val DEFAULT_API_BASE_URL = "https://api.vk.com"
+
+        /** Путь endpoint `messages.send` VK API (единое сообщество, §8/§13.3). */
+        private const val MESSAGES_SEND_PATH = "/method/messages.send"
+
+        /** Endpoint `messages.send` при дефолтном базовом URL — константа для тестов/ссылок. */
+        const val MESSAGES_SEND_URL = DEFAULT_API_BASE_URL + MESSAGES_SEND_PATH
 
         /**
          * Таймаут соединения с VK API, секунды (ревью M4, MINOR-6): однопоточный TaskScheduler

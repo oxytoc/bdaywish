@@ -42,6 +42,15 @@ class User {
     @Column(name = "last_active_workspace_id")
     var lastActiveWorkspaceId: Long? = null
 
+    /**
+     * Супер-администратор проекта (уровень всего сервиса, НЕ роль команды —
+     * `workspace_members.role` администрирует только свою команду). Даёт доступ к путям
+     * админ-панели `/admin/` с wildcards (роль `ROLE_SUPERADMIN` в SecurityContext).
+     * Выдаётся один раз через env `APP_SUPERADMIN_EMAIL` при старте или вручную в БД.
+     */
+    @Column(name = "is_superadmin", nullable = false)
+    var isSuperadmin: Boolean = false
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     var createdAt: Instant? = null

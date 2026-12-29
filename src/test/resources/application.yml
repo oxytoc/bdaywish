@@ -147,7 +147,16 @@ app:
     # raw-JDBC в PaymentEncryptionTest). В проде задаётся через APP_ENCRYPTION_KEY (fail-fast).
     encryption-key: S3XK2lBxpzD+uTqTQ/xo+agLVkAq7SKc5OB3N4fGICw=
 
+  # Первый супер-админ проекта (админ-панель /admin/**): email учётки, которой при старте
+  # проставляется users.is_superadmin (SuperAdminBootstrap). Пусто (дефолт) — startup ничего
+  # не меняет; в тестах флаг выдаётся напрямую через SuperAdminBootstrap.apply или в БД.
+  superadmin:
+    email: ${APP_SUPERADMIN_EMAIL:}
+
 # Интеграция VK (задаётся через окружение)
 vk:
   community-token: ${VK_COMMUNITY_TOKEN:}
   api-version: "5.199"
+  # Базовый URL VK API (env-override VK_API_URL); в тестах переопределяется на закрытый
+  # порт (VkSettingsTest) — детерминированная проверка реальной отправки без сетевых зависимостей.
+  api-url: ${VK_API_URL:https://api.vk.com}

@@ -38,16 +38,26 @@ class SecurityConfig {
      * логин регистронезависим, иначе `User@X.com` и `user@x.com` — две учётки).
      * Пользователь не найден → [UsernameNotFoundException] (DaoAuthenticationProvider превратит его в
      * BadCredentials — наружу ошибка логина не раскрывает существование email).
+     *
+     * Авторитеты: `ROLE_USER` — всем; `ROLE_SUPERADMIN` — только учёткам с
+     * `users.is_superadmin` (gate для админ-панели `/admin/` с wildcards, [securityFilterChain]).
+     * Роль уровня сервиса не конфликтует с ролями команды (`workspace_members.role` ADMIN/MEMBER
+     * проверяются сервисами на уровне конкретного workspace и в GrantedAuthority не попадают).
      */
     @Bean
     fun userDetailsService(userRepository: UserRepository): UserDetailsService =
         UserDetailsService { email ->
             val user = userRepository.findByEmail(EmailNormalizer.normalize(email))
                 ?: throw UsernameNotFoundException("Пользователь не найден: $email")
+            val authorities = if (user.isSuperadmin) {
+                listOf("ROLE_USER", "ROLE_SUPERADMIN")
+            } else {
+                listOf("ROLE_USER")
+            }
             org.springframework.security.core.userdetails.User
                 .withUsername(user.email)
                 .password(user.passwordHash)
-                .authorities("ROLE_USER")
+                .authorities(*authorities.toTypedArray())
                 .build()
         }
 
@@ -100,6 +110,11 @@ class SecurityConfig {
                         "/actuator/health",
                     )
                     .permitAll()
+                    // Админ-панель проекта (настройки интеграций и т.п.) — только супер-админ
+                    // (users.is_superadmin → ROLE_SUPERADMIN, userDetailsService выше). ROLE_USER
+                    // и роли команды (ADMIN/MEMBER workspace_members) доступа не дают.
+                    .requestMatchers("/admin/**")
+                    .hasRole("SUPERADMIN")
                     .anyRequest()
                     .authenticated()
             }

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Настройки VK — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-2xl p-4 space-y-4">
+    <!-- Flash: сохранение настроек / результат тестового сообщения — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSaved}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('success', ${vkTestSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${vkTestError}, null, 'alert')}"></th:block>
+
+    <!-- Настройки VK-интеграции (только супер-админ; права — SecurityConfig /admin/**).
+         Значения из БД перекрывают env; пустая строка настройки = значение из env. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Настройки VK</h1>
+
+            <form th:action="@{/admin/vk}" th:object="${form}" method="post" class="space-y-4">
+                <!-- Общий блок ошибок валидации (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
+
+                <!-- Токен сообщества — WRITE-ONLY: значение не рендерится (ни на GET, ни при
+                     перерисовке после ошибок); пустое поле при сохранении = «без изменения».
+                     Хранится зашифрованным (AES-GCM). Поэтому здесь НАМЕРЕННО нет th:field/value. -->
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Токен сообщества</span>
+                    <input type="password" name="token" class="input input-bordered w-full"
+                           maxlength="500" autocomplete="new-password"
+                           placeholder="Оставьте пустым — без изменения">
+                    <span class="label-text-alt">
+                        Токен сообщества с правами community + messages. Хранится в зашифрованном
+                        виде; после сохранения не отображается. Пустой токен — отправка выключена (заглушка).
+                    </span>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Версия VK API', 'apiVersion', ~{:: apiVersionControl}, 'Формат major.minor, например 5.199.', 'label-text-alt')}">
+                    <th:block th:fragment="apiVersionControl">
+                        <input type="text" th:field="*{apiVersion}" class="input input-bordered w-full"
+                               maxlength="20" placeholder="5.199" required>
+                    </th:block>
+                </label>
+
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить настройки', null)}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <!-- Тестовое сообщение — пользователю VK по id, через штатный VK-канал (эффективные
+         настройки: БД перекрывает env; пустой токен — заглушка). Результат — flash выше. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Тестовое сообщение</h2>
+            <p class="text-sm opacity-70">
+                Отправляет сообщение пользователю VK через настроенный канал. Укажите VK ID
+                получателя (коллега должен разрешить сообщения сообществу и быть подключён к VK).
+            </p>
+            <form th:action="@{/admin/vk/test}" method="post" class="mt-2 space-y-3">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">VK ID получателя</span>
+                    <input type="number" name="vkUserId" class="input input-bordered w-full"
+                           min="1" placeholder="Например: 123456789" required>
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Отправить тестовое сообщение</button>
+            </form>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/admin}">← Назад в админ-панель</a>
+</main>
+
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

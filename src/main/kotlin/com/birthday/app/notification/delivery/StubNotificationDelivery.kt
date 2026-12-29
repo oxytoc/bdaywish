@@ -1,5 +1,6 @@
 package com.birthday.app.notification.delivery
 
+import com.birthday.app.admin.service.IntegrationSettingsService
 import com.birthday.app.notification.NotificationContent
 import com.birthday.app.notification.SendResult
 import org.slf4j.LoggerFactory
@@ -18,16 +19,30 @@ import org.springframework.stereotype.Component
  *
  * Активен только при `provider=stub` (или свойство отсутствует); при `provider=smtp` работает
  * [SmtpNotificationDelivery] (взаимное исключение через `@ConditionalOnProperty`).
+ *
+ * **Переопределение через БД (обе стороны):** если в админ-панели провайдер переключён на
+ * `smtp` ([IntegrationSettingsService.email] — БД-настройки перекрывают env), бин НЕ логирует,
+ * а реально отправляет через [SmtpTransport] по эффективным настройкам — настройка вступает
+ * в силу без рестарта (выбор бина по env-свойству при этом сохраняется: ровно один
+ * [NotificationDelivery] в контексте). Обратное направление (env=smtp → БД=stub) обрабатывает
+ * [SmtpNotificationDelivery]: гейт провайдера в [SmtpTransport] подавляет реальную отправку.
  */
 @Component
 @ConditionalOnProperty(name = ["app.email.provider"], havingValue = "stub", matchIfMissing = true)
 class StubNotificationDelivery(
     private val environment: Environment,
+    private val settingsService: IntegrationSettingsService,
+    private val smtpTransport: SmtpTransport,
 ) : NotificationDelivery {
 
     private val log = LoggerFactory.getLogger(StubNotificationDelivery::class.java)
 
     override fun send(to: String, content: NotificationContent): SendResult {
+        val eff = settingsService.email()
+        if (eff.provider == IntegrationSettingsService.PROVIDER_SMTP) {
+            // Эффективные настройки уже разрешены — прокидываем в транспорт (один резолв на отправку).
+            return smtpTransport.sendContent(to, content, eff)
+        }
         val masked = maskEmail(to)
         if (environment.activeProfiles.contains("prod")) {
             // prod: не логируем полную ссылку (magic_token) — только тип/тему + маскированный email.
