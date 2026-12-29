@@ -85,8 +85,10 @@ class WorkspaceController(
      * Переключение активного workspace (navbar-dropdown). Возврат — на страницу-источник
      * переключения (Referer) с same-origin-валидацией: host Referer обязан совпадать с host
      * текущего запроса (иначе — open redirect через подделанный заголовок), путь берётся
-     * только из Referer. Нет Referer / чужой host / битый заголовок / корень сайта →
-     * `/dashboard`.
+     * только из Referer. Workspace-scoped путь (/workspaces/{id}/...) маппится на
+     * эквивалентную страницу НОВОЙ команды (иначе пользователь попадал бы на страницу
+     * СТАРОЙ команды при уже переключённом navbar). Нет Referer / чужой host / битый
+     * заголовок / корень сайта → `/dashboard`.
      * Контракт без изменений: POST + CSRF, изоляция — в activateWorkspace (чужой → 403).
      */
     @PostMapping("/{id}/activate")
@@ -97,7 +99,7 @@ class WorkspaceController(
         request: HttpServletRequest,
     ): String {
         workspaceService.activateWorkspace(id, currentUserId(authentication), session)
-        return "redirect:" + contextReturnPath(request)
+        return "redirect:" + contextReturnPath(request, id)
     }
 
     /**
@@ -308,7 +310,7 @@ class WorkspaceController(
     }
 
     /** Путь возврата после переключения: Referer только с текущего host, иначе дашборд. */
-    private fun contextReturnPath(request: HttpServletRequest): String {
+    private fun contextReturnPath(request: HttpServletRequest, newWorkspaceId: Long): String {
         val referer = request.getHeader(HttpHeaders.REFERER) ?: return DASHBOARD_PATH
         val uri = try {
             UriComponentsBuilder.fromUriString(referer).build()
@@ -320,8 +322,32 @@ class WorkspaceController(
             return DASHBOARD_PATH
         }
         val path = uri.path.orEmpty()
-        return if (path.isBlank() || path == "/") DASHBOARD_PATH else path
+        if (path.isBlank() || path == "/") return DASHBOARD_PATH
+        return remapWorkspacePath(path, newWorkspaceId)
     }
+
+    /**
+     * Workspace-scoped путь Referер → эквивалентная страница новой команды:
+     * `/workspaces/{число}` и вложенные получают id новой команды. Если в хвосте есть
+     * entity-сегмент (числовой сегмент — id конкретной сущности: `/events/5/collections`,
+     * `/members/7/edit`), она принадлежит СТАРОЙ команде и переход по ней в новой команде
+     * привёл бы к 403 — хвост заменяется на `/events` (листинг событий новой команды).
+     * Хвосты без числовых сегментов (`/events`, `/members`, `/settings`, пустой) — as-is.
+     * Всё остальное (`/dashboard`, `/workspaces/abc/...`, `/workspaces/new`,
+     * `/workspaces/13extra`) — as-is: matchEntire + `\d+` с якорями пропускает пути,
+     * где после цифр следует не-цифра; query/fragment в path не попадают
+     * (UriComponentsBuilder их отделяет).
+     */
+    private fun remapWorkspacePath(path: String, newWorkspaceId: Long): String {
+        val match = WORKSPACE_PATH_REGEX.matchEntire(path) ?: return path
+        val suffix = match.groupValues[2] // "" для /workspaces/13, "/events/5" для вложенного
+        val tail = if (hasEntitySegment(suffix)) EVENTS_PATH else suffix
+        return "/workspaces/$newWorkspaceId$tail"
+    }
+
+    /** Хвост содержит id-сегмент сущности: непустой сегмент, целиком состоящий из цифр. */
+    private fun hasEntitySegment(suffix: String): Boolean =
+        suffix.split('/').any { it.isNotEmpty() && it.all { c -> c.isDigit() } }
 
     private fun currentUserId(authentication: Authentication): Long =
         userRepository.findByEmail(authentication.name)?.id
@@ -330,6 +356,12 @@ class WorkspaceController(
     companion object {
         /** Fallback возврата после переключения команды (нет/чужой Referer). */
         private const val DASHBOARD_PATH = "/dashboard"
+
+        /** Workspace-scoped путь Referер: /workspaces/{id} и вложенные (/workspaces/13/events/5). */
+        private val WORKSPACE_PATH_REGEX = Regex("""^/workspaces/(\d+)(/.*)?$""")
+
+        /** Листинг событий — эквивалент для entity-страниц старой команды. */
+        private const val EVENTS_PATH = "/events"
 
         /** Верхняя возрастная граница ДР создателя команды (реалистичный максимум). */
         const val MAX_AGE_YEARS = 120L

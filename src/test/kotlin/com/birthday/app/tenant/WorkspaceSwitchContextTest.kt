@@ -96,10 +96,9 @@ class WorkspaceSwitchContextTest {
         createWorkspace(session, "Команда А-${UUID.randomUUID()}")
         val ws1 = singleWorkspace(email)
         createWorkspace(session, "Команда Б-${UUID.randomUUID()}")
-        val ws2 = workspaceService.listWorkspacesForUser(userIdOf(email)).single { it.id != ws1.id }
 
-        // Переключаемся с «чужой» страницы команд — возвращаемся на неё же
-        val sourcePath = "/workspaces/${ws2.id}/members"
+        // Не-workspace-scoped путь — возвращается as-is (контекст сохранён)
+        val sourcePath = "/dashboard"
         mockMvc.perform(
             post("/workspaces/${ws1.id}/activate").session(session).with(csrf())
                 .header("Referer", "http://localhost$sourcePath")
@@ -109,6 +108,61 @@ class WorkspaceSwitchContextTest {
 
         assertThat(session.getAttribute(WorkspaceService.SESSION_ATTR_ACTIVE_WORKSPACE))
             .isEqualTo(ws1.id)
+    }
+
+    @Test
+    fun `переключение - workspace-scoped Referер → эквивалентная страница НОВОЙ команды`() {
+        val email = "remap-${UUID.randomUUID()}@example.com"
+        createUser(email)
+        val session = login(email)
+        createWorkspace(session, "Команда А-${UUID.randomUUID()}")
+        val ws1 = singleWorkspace(email)
+        createWorkspace(session, "Команда Б-${UUID.randomUUID()}")
+        val ws2 = workspaceService.listWorkspacesForUser(userIdOf(email)).single { it.id != ws1.id }
+
+        // С страницы СТАРОЙ команды (ws2) переключаемся на ws1 → редирект на эквивалент ws1,
+        // а не на страницу ws2 (иначе «страница ≠ активная команда»); entity-хвосты
+        // (числовой id сущности старой команды) → листинг событий новой команды
+        val cases = listOf(
+            "/workspaces/${ws2.id}/events" to "/workspaces/${ws1.id}/events",
+            "/workspaces/${ws2.id}/members" to "/workspaces/${ws1.id}/members",
+            "/workspaces/${ws2.id}" to "/workspaces/${ws1.id}",
+            // entity-хвост: сущность принадлежит СТАРОЙ команде → /events новой команды
+            "/workspaces/${ws2.id}/events/5/collections" to "/workspaces/${ws1.id}/events",
+            "/workspaces/${ws2.id}/members/7/edit" to "/workspaces/${ws1.id}/events",
+            // query отбрасывается, workspace-id маппится
+            "/workspaces/${ws2.id}/events?filter=x" to "/workspaces/${ws1.id}/events",
+            // не-workspace-scoped хвост / нечисловой id / цифры+мусор — as-is
+            "/workspaces/abc/events" to "/workspaces/abc/events",
+            "/workspaces/13extra" to "/workspaces/13extra",
+        )
+        for ((refererPath, expectedRedirect) in cases) {
+            mockMvc.perform(
+                post("/workspaces/${ws1.id}/activate").session(session).with(csrf())
+                    .header("Referer", "http://localhost$refererPath")
+            )
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(expectedRedirect))
+        }
+    }
+
+    @Test
+    fun `переключение - не-workspace-scoped Referер as-is (dashboard, profile)`() {
+        val email = "asis-${UUID.randomUUID()}@example.com"
+        createUser(email)
+        val session = login(email)
+        createWorkspace(session, "Команда А-${UUID.randomUUID()}")
+        val ws1 = singleWorkspace(email)
+        createWorkspace(session, "Команда Б-${UUID.randomUUID()}")
+
+        for (path in listOf("/dashboard", "/profile", "/join")) {
+            mockMvc.perform(
+                post("/workspaces/${ws1.id}/activate").session(session).with(csrf())
+                    .header("Referer", "http://localhost$path")
+            )
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(path))
+        }
     }
 
     @Test
