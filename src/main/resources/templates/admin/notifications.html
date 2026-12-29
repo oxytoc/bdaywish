@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Журнал уведомлений — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-7xl p-4 space-y-4">
+    <!-- Flash: результат ручной переотправки — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${retrySuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${retryError}, null, 'alert')}"></th:block>
+
+    <h1 class="text-2xl font-bold mt-4">Журнал уведомлений</h1>
+    <p class="text-sm opacity-70">
+        Очередь доставки уведомлений (outbox). Email получателя и email-подобные подстроки
+        в тексте ошибки маскируются — ПДн в журналах не отображаются целиком. Показаны
+        последние 100 записей (свежие сверху); «Повторить» доступен для записей в статусе
+        ERROR: запись возвращается в очередь, sender отправит её на ближайшем цикле.
+    </p>
+
+    <!-- Фильтры: select + submit — серверная отрисовка, без JS -->
+    <form method="get" th:action="@{/admin/notifications}" class="card bg-base-100 shadow p-4">
+        <div class="flex flex-wrap items-end gap-3">
+            <label class="form-control w-44">
+                <span class="label-text mb-1">Статус</span>
+                <select name="status" class="select select-bordered select-sm">
+                    <option value="">— все —</option>
+                    <option value="PENDING" th:selected="${statusFilter == 'PENDING'}">Ожидает</option>
+                    <option value="SENT" th:selected="${statusFilter == 'SENT'}">Доставлено</option>
+                    <option value="ERROR" th:selected="${statusFilter == 'ERROR'}">Ошибка</option>
+                </select>
+            </label>
+            <label class="form-control w-44">
+                <span class="label-text mb-1">Канал</span>
+                <select name="channel" class="select select-bordered select-sm">
+                    <option value="">— все —</option>
+                    <option value="EMAIL" th:selected="${channelFilter == 'EMAIL'}">Email</option>
+                    <option value="VK" th:selected="${channelFilter == 'VK'}">VK</option>
+                </select>
+            </label>
+            <label class="form-control w-56">
+                <span class="label-text mb-1">Тип</span>
+                <select name="type" class="select select-bordered select-sm">
+                    <option value="">— все —</option>
+                    <option value="WISH_REQUEST" th:selected="${typeFilter == 'WISH_REQUEST'}">Опрос вишлиста</option>
+                    <option value="FUNDRAISING_START" th:selected="${typeFilter == 'FUNDRAISING_START'}">Старт сбора</option>
+                    <option value="PAYMENT_REMINDER" th:selected="${typeFilter == 'PAYMENT_REMINDER'}">Напоминание о взносе</option>
+                    <option value="TRANSFER_SENT" th:selected="${typeFilter == 'TRANSFER_SENT'}">Перевод отмечен</option>
+                </select>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Фильтровать</button>
+            <a class="btn btn-ghost btn-sm" th:href="@{/admin/notifications}">Сбросить</a>
+        </div>
+    </form>
+
+    <div class="card bg-base-100 shadow-xl overflow-x-auto">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Создано</th>
+                    <th>Команда</th>
+                    <th>Событие</th>
+                    <th>Получатель</th>
+                    <th>Тип</th>
+                    <th>Канал</th>
+                    <th>Статус</th>
+                    <th>Попытки</th>
+                    <th>Ошибка</th>
+                    <th>След. попытка</th>
+                    <th>Отправлено</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr th:if="${#lists.isEmpty(rows)}">
+                    <td colspan="12" class="text-center opacity-70 py-6">Журнал пуст</td>
+                </tr>
+                <tr th:each="row : ${rows}">
+                    <td class="text-xs" th:text="${row.createdAt}">2026-12-29T10:00:00Z</td>
+                    <td th:text="${row.workspaceName}">Команда</td>
+                    <td th:text="${row.eventDate}">2026-12-20</td>
+                    <td>
+                        <div th:text="${row.memberName}">Иван</div>
+                        <div class="text-xs opacity-70" th:text="${row.recipientContact}">i***@example.com</div>
+                    </td>
+                    <td class="text-xs" th:text="${row.type}">WISH_REQUEST</td>
+                    <td class="text-xs" th:text="${row.channel}">EMAIL</td>
+                    <td>
+                        <span class="badge badge-sm"
+                              th:classappend="${row.status.name() == 'ERROR'} ? 'badge-error' : (${row.status.name() == 'SENT'} ? 'badge-success' : 'badge-ghost')"
+                              th:text="${row.status}">ERROR</span>
+                    </td>
+                    <td th:text="${row.attempts}">3</td>
+                    <td class="text-error text-xs max-w-64" th:text="${row.errorMessage}">причина ошибки</td>
+                    <td class="text-xs" th:text="${row.nextRetryAt}">—</td>
+                    <td class="text-xs" th:text="${row.sentAt}">—</td>
+                    <td>
+                        <!-- Ручная переотправка только для ERROR; фильтры прокидываются скрытыми
+                             полями, чтобы redirect вернул оператора в тот же срез журнала -->
+                        <form th:if="${row.status.name() == 'ERROR'}"
+                              th:action="@{/admin/notifications/{id}/retry(id=${row.id})}" method="post">
+                            <input type="hidden" name="status" th:if="${statusFilter != null}" th:value="${statusFilter}">
+                            <input type="hidden" name="channel" th:if="${channelFilter != null}" th:value="${channelFilter}">
+                            <input type="hidden" name="type" th:if="${typeFilter != null}" th:value="${typeFilter}">
+                            <button type="submit" class="btn btn-warning btn-xs">Повторить</button>
+                        </form>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/admin}">← Назад в админ-панель</a>
+</main>
+
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

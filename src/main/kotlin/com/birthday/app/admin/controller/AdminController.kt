@@ -1,29 +1,37 @@
 package com.birthday.app.admin.controller
 
 import com.birthday.app.admin.dto.EmailSettingsForm
+import com.birthday.app.admin.dto.SchedulerSettingsForm
 import com.birthday.app.admin.dto.VkSettingsForm
+import com.birthday.app.admin.service.AdminOverviewService
 import com.birthday.app.admin.service.IntegrationSettingsService
+import com.birthday.app.admin.service.NotificationJournalService
+import com.birthday.app.admin.service.SchedulerSettingsService
 import com.birthday.app.notification.EmailNotificationChannel
 import com.birthday.app.notification.NotificationContent
 import com.birthday.app.notification.NotificationRecipient
 import com.birthday.app.notification.SendResult
 import com.birthday.app.notification.VkNotificationChannel
 import jakarta.validation.Valid
+import org.springframework.scheduling.support.CronExpression
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 import org.springframework.ui.Model
 import org.springframework.validation.BindingResult
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
+import org.springframework.web.util.UriUtils
+import java.nio.charset.StandardCharsets
 
 /**
- * Админ-панель проекта: настройки интеграций email и VK (пути `/admin/` с wildcards —
- * доступ только у супер-админа, role-gating `ROLE_SUPERADMIN` в
- * [com.birthday.app.config.SecurityConfig]).
+ * Админ-панель проекта: настройки интеграций email и VK, планировщика, журнал уведомлений
+ * и обзор со счётчиками/аудитом (пути `/admin/` с wildcards — доступ только у супер-админа,
+ * role-gating `ROLE_SUPERADMIN` в [com.birthday.app.config.SecurityConfig]).
  *
  * Формы — стандартный паттерн проекта: `@ModelAttribute` + `@Valid` + `BindingResult`,
  * ошибки валидации → перерисовка страницы с submitted-значениями; успех/результат тестовой
@@ -34,6 +42,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
  * «Тестовое письмо» / «Тестовое сообщение» шлются через штатные каналы доставки
  * ([EmailNotificationChannel]/[VkNotificationChannel]) — то есть проверяют РЕАЛЬНЫЙ путь
  * отправки с эффективными настройками (БД перекрывает env), а не отдельную реализацию.
+ *
+ * Настройки планировщика ([SchedulerSettingsService]) применяются без рестарта: сохранение
+ * публикует событие, [com.birthday.app.birthday.scheduler.BirthdayCronScheduler] перепланирует
+ * триггер. Журнал уведомлений ([NotificationJournalService]) — чтение outbox'а с фильтрами
+ * и ручной переотправкой ERROR-записей; обзор ([AdminOverviewService]) — счётчики, статусы
+ * интеграций, последние ошибки и аудит настроек (без значений).
  */
 @Controller
 @RequestMapping("/admin")
@@ -41,10 +55,16 @@ class AdminController(
     private val settingsService: IntegrationSettingsService,
     private val emailNotificationChannel: EmailNotificationChannel,
     private val vkNotificationChannel: VkNotificationChannel,
+    private val schedulerSettingsService: SchedulerSettingsService,
+    private val journalService: NotificationJournalService,
+    private val overviewService: AdminOverviewService,
 ) {
 
     @GetMapping
-    fun index(): String = "admin/index"
+    fun index(model: Model): String {
+        model.addAttribute("overview", overviewService.overview())
+        return "admin/index"
+    }
 
     // ------------------------------------------------------------------
     // Email-интеграция
@@ -145,6 +165,98 @@ class AdminController(
         )
         flashSendResult(redirectAttributes, result, "vk", "Тестовое сообщение")
         return "redirect:/admin/vk"
+    }
+
+    // ------------------------------------------------------------------
+    // Планировщик
+    // ------------------------------------------------------------------
+
+    @GetMapping("/scheduler")
+    fun schedulerPage(model: Model): String {
+        if (!model.containsAttribute("form")) {
+            model.addAttribute("form", schedulerSettingsService.form())
+        }
+        return "admin/scheduler"
+    }
+
+    /**
+     * Сохранение настроек планировщика: валидность cron проверяется [CronExpression]
+     * (ошибка → rejectValue поля `cron` + перерисовка формы); успех → событие перепланирования
+     * ([SchedulerSettingsService.save]) — новый cron применяется СРАЗУ, без рестарта.
+     */
+    @PostMapping("/scheduler")
+    fun saveScheduler(
+        @ModelAttribute("form") @Valid form: SchedulerSettingsForm,
+        binding: BindingResult,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        if (!CronExpression.isValidExpression(form.cron.trim())) {
+            binding.rejectValue(
+                "cron",
+                "scheduler.cron.invalid",
+                "Невалидное cron-выражение: формат Spring CronExpression — 6 полей с секундами " +
+                    "(например 0 0 * * * * — каждый час)",
+            )
+        }
+        if (binding.hasErrors()) {
+            return "admin/scheduler"
+        }
+        schedulerSettingsService.save(form, authentication.name)
+        redirectAttributes.addFlashAttribute("settingsSaved", "Настройки планировщика сохранены — новое расписание применяется сразу")
+        return "redirect:/admin/scheduler"
+    }
+
+    // ------------------------------------------------------------------
+    // Журнал уведомлений
+    // ------------------------------------------------------------------
+
+    /**
+     * Журнал outbox'а: фильтры (статус/тип/канал — select + submit, серверная отрисовка без JS),
+     * последние [NotificationJournalService.JOURNAL_LIMIT] записей. Получатель — маскированный
+     * email (конвенция ПДн в журналах).
+     */
+    @GetMapping("/notifications")
+    fun notificationsPage(
+        @RequestParam("status") status: String? = null,
+        @RequestParam("channel") channel: String? = null,
+        @RequestParam("type") type: String? = null,
+        model: Model,
+    ): String {
+        model.addAttribute("rows", journalService.journal(status, channel, type))
+        model.addAttribute("statusFilter", status)
+        model.addAttribute("channelFilter", channel)
+        model.addAttribute("typeFilter", type)
+        return "admin/notifications"
+    }
+
+    /**
+     * Ручная переотправка ERROR-записи: status→PENDING, `next_retry_at`=now — sender подхватит
+     * её на ближайшем poll'е; остальные поля (attempts/error_message) не меняются (история
+     * доставки сохраняется — семантика в KDoc [NotificationJournalService.retry]).
+     * Фильтры журнала сохраняются в redirect (оператор остаётся в своём срезе записей).
+     */
+    @PostMapping("/notifications/{id}/retry")
+    fun retryNotification(
+        @PathVariable("id") id: Long,
+        @RequestParam("status") status: String? = null,
+        @RequestParam("channel") channel: String? = null,
+        @RequestParam("type") type: String? = null,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val retried = journalService.retry(id)
+        if (retried) {
+            redirectAttributes.addFlashAttribute("retrySuccess", "Уведомление поставлено в очередь повторной отправки")
+        } else {
+            redirectAttributes.addFlashAttribute("retryError", "Переотправка не выполнена: запись не найдена или не в статусе ERROR")
+        }
+        val query = buildString {
+            if (!status.isNullOrBlank()) append("status=${UriUtils.encodeQueryParam(status, StandardCharsets.UTF_8)}&")
+            if (!channel.isNullOrBlank()) append("channel=${UriUtils.encodeQueryParam(channel, StandardCharsets.UTF_8)}&")
+            if (!type.isNullOrBlank()) append("type=${UriUtils.encodeQueryParam(type, StandardCharsets.UTF_8)}")
+            if (isNotEmpty() && endsWith("&")) setLength(length - 1)
+        }
+        return if (query.isEmpty()) "redirect:/admin/notifications" else "redirect:/admin/notifications?$query"
     }
 
     // ------------------------------------------------------------------

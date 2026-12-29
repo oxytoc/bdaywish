@@ -6,9 +6,12 @@ import org.springframework.scheduling.annotation.EnableScheduling
 /**
  * Включение планировщика `@Scheduled` (PLAN.md §5 M4, §10).
  *
- * Активирует обработку `@Scheduled`-методов: ежечасный cron крона дней рождения
- * ([com.birthday.app.birthday.scheduler.BirthdayCron]) и опрос outbox'а уведомлений
- * ([com.birthday.app.notification.NotificationSender]).
+ * Активирует обработку `@Scheduled`-методов. Ежечасный cron дней рождения
+ * ([com.birthday.app.birthday.scheduler.BirthdayCron]) БОЛЬШЕ не `@Scheduled`-метод: триггер
+ * регистрирует и перепланирует без рестарта [com.birthday.app.birthday.scheduler.BirthdayCronScheduler]
+ * (отдельный `ThreadPoolTaskScheduler`, cron из настроек `app_settings` с fallback на env).
+ * Под `@Scheduled` остаётся опрос outbox'а уведомлений
+ * ([com.birthday.app.notification.NotificationSender], `app.notification.poll-seconds`).
  *
  * Свойства расписания — [SchedulerProperties] (`app.scheduler.morning-hour`, `app.scheduler.enabled`)
  * и [com.birthday.app.notification.config.NotificationProperties] (`app.notification.poll-seconds`) —

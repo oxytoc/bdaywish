@@ -118,13 +118,19 @@ app:
   developer:
     name: ${APP_DEVELOPER_NAME:}
     email: ${APP_DEVELOPER_EMAIL:}
-  # Планировщик (M4, PLAN §10): ежечасный cron + «утреннее» окно по локальному TZ команды.
+  # Планировщик (M4): cron дней рождения + «утреннее» окно по локальному TZ команды.
+  # Значения — ДЕФОЛТЫ для динамического планировщика (BirthdayCronScheduler):
+  # настройки БД (app_settings: scheduler.cron / scheduler.morning-hour / scheduler.enabled)
+  # перекрывают их и применяются без рестарта (UI /admin/scheduler).
   scheduler:
-    # false ВЫКЛЮЧАЕТ только триггеры @Scheduled (крон и sender outbox'а); бины остаются
-    # доступны для ручного вызова в тестах (src/test/resources/application.yml — enabled: false).
+    # env kill-switch авто-триггеров: false глушит поллинг sender'а outbox'а (@Scheduled)
+    # И гейт триггера крона дней рождения; бины остаются доступны для ручного вызова в тестах
+    # (src/test/resources/application.yml — enabled: false). UI-настройка scheduler.enabled
+    # глушит ТОЛЬКО триггер крона (sender outbox'а не касается).
     enabled: true
-    morning-hour: 10        # локальный час, с которого команда считается «в утре» (§10)
-    cron: "0 0 * * * *"     # ежечасно (нулевая минута); время в БД — UTC; биндится в BirthdayCron @Scheduled(cron)
+    morning-hour: 10        # дефолтный локальный час «утра»; перекрывается настройкой БД
+    cron: "0 0 * * * *"     # фактический cron — каждый час (нулевая минута); время в БД — UTC;
+    # дефолт динамического триггера BirthdayCronScheduler (перекрывается настройкой БД scheduler.cron)
   email:
     # stub — dev-заглушки (LoggingEmailSender / StubNotificationDelivery, маскированный лог);
     # smtp — реальная отправка через spring.mail.* (SmtpEmailSender / SmtpNotificationDelivery, M4, §9).

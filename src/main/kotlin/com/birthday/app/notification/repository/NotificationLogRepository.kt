@@ -158,4 +158,48 @@ interface NotificationLogRepository : JpaRepository<NotificationLog, Long> {
         nativeQuery = true,
     )
     fun fallbackToEmail(@Param("id") id: Long, @Param("errorMessage") errorMessage: String): Int
+
+    /**
+     * Последние записи журнала для админ-страницы `/admin/notifications` с необязательными
+     * фильтрами. Фильтры — строки (имена значений enum'ов); null — без фильтра. Нативные enum'ы
+     * приводятся явным `cast` в SQL (JPQL-литералы/параметры с NAMED_ENUM-колонками генерируют
+     * некорректный каст — см. примечание в шапке файла; строковый параметр + cast безопасен).
+     * Сортировка — свежие сверху, с лимитом (журнал — диагностическая страница, не архив).
+     */
+    @Query(
+        value = "select * from notification_logs " +
+            "where (:status is null or status = cast(:status as notification_status)) " +
+            "and (:channel is null or channel = cast(:channel as notification_channel)) " +
+            "and (:type is null or type = :type) " +
+            "order by created_at desc, id desc " +
+            "limit :limit",
+        nativeQuery = true,
+    )
+    fun findRecent(
+        @Param("status") status: String?,
+        @Param("channel") channel: String?,
+        @Param("type") type: String?,
+        @Param("limit") limit: Int,
+    ): List<NotificationLog>
+
+    /**
+     * Ручная переотправка ERROR-записи (админ-журнал, «Повторить»): status→PENDING,
+     * `next_retry_at`=now — sender подхватит запись на ближайшем poll'е. **Меняются ТОЛЬКО эти
+     * два поля**: `attempts`/`error_message`/`sent_at` не трогаются — история доставки сохраняется
+     * для аудита (следующая попытка доставки перезапишет `error_message`, успех очистит его —
+     * [markSent]). `attempts` НЕ сбрасывается: после исчерпания авто-ретраев ручная переотправка
+     * даёт ещё одну попытку доставки, и при повторном сбое запись возвращается в ERROR (с новой
+     * причиной) — бесконечного цикла авто-ретраев не возникает.
+     * Условие `status = 'ERROR'`: PENDING/SENT-записи не перезаписываются (возврат 0 — «Повторить»
+     * осмыслен только для ERROR).
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        value = "update notification_logs " +
+            "set status = 'PENDING', next_retry_at = :now " +
+            "where id = :id and status = 'ERROR'",
+        nativeQuery = true,
+    )
+    fun manualRetry(@Param("id") id: Long, @Param("now") now: Instant): Int
 }

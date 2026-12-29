@@ -4,13 +4,111 @@
 <body class="min-h-screen bg-base-200">
 <div th:replace="~{layouts/base :: navbar}"></div>
 
-<main class="mx-auto max-w-2xl p-4 space-y-4">
+<main class="mx-auto max-w-4xl p-4 space-y-4">
     <h1 class="text-2xl font-bold mt-4">Админ-панель</h1>
     <p class="text-sm opacity-70">
         Настройки интеграций сервиса. Изменения вступают в силу сразу — перезапуск не требуется.
         Секреты хранятся в зашифрованном виде и не отображаются после сохранения.
     </p>
 
+    <!-- Счётчики сущностей -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Статистика</h2>
+            <div class="stats stats-vertical lg:stats-horizontal shadow w-full">
+                <div class="stat">
+                    <div class="stat-title">Пользователи</div>
+                    <div class="stat-value" th:text="${overview.userCount}">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-title">Команды</div>
+                    <div class="stat-value" th:text="${overview.workspaceCount}">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-title">События</div>
+                    <div class="stat-value" th:text="${overview.eventCount}">0</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-title">Взносы</div>
+                    <div class="stat-value" th:text="${overview.contributionCount}">0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Статусы интеграций (эффективные: БД перекрывает env) -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Статус интеграций</h2>
+            <p class="text-sm">
+                Email:
+                <span class="badge badge-sm"
+                      th:classappend="${overview.emailProvider == 'smtp'} ? 'badge-success' : 'badge-ghost'"
+                      th:text="${overview.emailProvider == 'smtp'} ? 'smtp — реальная отправка' : 'stub — заглушка'"
+                      >stub</span>
+                <span th:if="${!#strings.isEmpty(overview.emailFrom)}" class="opacity-70"
+                      th:text="'отправитель: ' + ${overview.emailFrom}">отправитель: noreply@example.com</span>
+            </p>
+            <p class="text-sm">
+                VK:
+                <span class="badge badge-sm"
+                      th:classappend="${overview.vkConfigured} ? 'badge-success' : 'badge-ghost'"
+                      th:text="${overview.vkConfigured} ? 'токен задан — реальная отправка' : 'токен не задан — заглушка'"
+                      >токен не задан</span>
+                <span class="opacity-70" th:text="'API v' + ${overview.vkApiVersion}">API v5.199</span>
+            </p>
+            <p class="text-xs opacity-70">Значения эффективные: настройки БД перекрывают переменные окружения.</p>
+        </div>
+    </div>
+
+    <!-- Последние ошибки доставки (топ-5) -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Последние ошибки доставки</h2>
+            <p th:if="${#lists.isEmpty(overview.recentErrors)}" class="text-sm opacity-70">Ошибок доставки нет.</p>
+            <ul th:if="${!#lists.isEmpty(overview.recentErrors)}" class="space-y-2">
+                <li th:each="err : ${overview.recentErrors}" class="text-sm">
+                    <span class="font-medium" th:text="${err.memberName}">Иван</span>
+                    <span class="opacity-70" th:text="${err.recipientContact}">i***@example.com</span>
+                    · <span th:text="${err.type}">WISH_REQUEST</span>
+                    · <span th:text="${err.workspaceName}">Команда</span>
+                    <div class="text-error text-xs" th:text="${err.errorMessage}">причина ошибки</div>
+                </li>
+            </ul>
+            <a class="btn btn-ghost btn-sm mt-2 self-start" th:href="@{/admin/notifications(status='ERROR')}">
+                Полный журнал уведомлений →
+            </a>
+        </div>
+    </div>
+
+    <!-- Аудит изменений настроек: ключ/когда/кем — БЕЗ значений -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Последние изменения настроек</h2>
+            <p th:if="${#lists.isEmpty(overview.settingsAudit)}" class="text-sm opacity-70">Изменений настроек ещё не было.</p>
+            <div th:if="${!#lists.isEmpty(overview.settingsAudit)}" class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            <th>Настройка</th>
+                            <th>Когда</th>
+                            <th>Кем</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="entry : ${overview.settingsAudit}">
+                            <td class="font-mono text-xs" th:text="${entry.key}">email.provider</td>
+                            <td class="text-xs" th:text="${entry.updatedAt}">2026-12-29T10:00:00Z</td>
+                            <td class="text-xs" th:text="${entry.updatedBy != null ? entry.updatedBy : '—'}">admin@example.com</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-xs opacity-70">Значения настроек не отображаются (в том числе секреты).</p>
+        </div>
+    </div>
+
+    <!-- Разделы настроек -->
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title text-lg">Email-интеграция</h2>
@@ -30,6 +128,28 @@
                 подключившим VK, и тестовое сообщение.
             </p>
             <a class="btn btn-primary btn-sm mt-2 self-start" th:href="@{/admin/vk}">Настройки VK</a>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Планировщик</h2>
+            <p class="text-sm opacity-70">
+                Cron-выражение крона дней рождения, час «утра» и флаг включения.
+                Изменения применяются сразу — триггер перепланируется без рестарта.
+            </p>
+            <a class="btn btn-primary btn-sm mt-2 self-start" th:href="@{/admin/scheduler}">Настройки планировщика</a>
+        </div>
+    </div>
+
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Журнал уведомлений</h2>
+            <p class="text-sm opacity-70">
+                Очередь доставки уведомлений: статусы, попытки, ошибки, фильтры
+                и ручная переотправка записей в статусе ERROR.
+            </p>
+            <a class="btn btn-primary btn-sm mt-2 self-start" th:href="@{/admin/notifications}">Открыть журнал</a>
         </div>
     </div>
 

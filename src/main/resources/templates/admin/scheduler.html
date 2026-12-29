@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Настройки планировщика — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-2xl p-4 space-y-4">
+    <!-- Flash: сохранение настроек — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSaved}, null, 'alert')}"></th:block>
+
+    <!-- Настройки планировщика (только супер-админ; права — SecurityConfig /admin/**).
+         Значения из БД (app_settings) перекрывают env (app.scheduler.*); изменения
+         применяются сразу — триггер крона перепланируется без рестарта. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Настройки планировщика</h1>
+            <p class="text-sm opacity-70">
+                Расписание крона дней рождения и «утреннее» окно. Изменения вступают в силу
+                сразу — перезапуск не требуется. Отправка уведомлений (outbox) на эти настройки
+                не влияет — у неё свой интервал опроса.
+            </p>
+
+            <form th:action="@{/admin/scheduler}" th:object="${form}" method="post" class="space-y-4">
+                <!-- Общий блок ошибок валидации (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
+
+                <label th:replace="~{shared/forms/field :: field('Cron-выражение', 'cron', ~{:: cronControl}, 'Формат Spring CronExpression: 6 полей (секунда минута час день месяц день_недели). Пример: 0 0 * * * * — каждый час в нулевую минуту.', 'label-text-alt')}">
+                    <th:block th:fragment="cronControl">
+                        <input type="text" th:field="*{cron}" class="input input-bordered w-full font-mono"
+                               maxlength="100" placeholder="0 0 * * * *">
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Час утра', 'morningHour', ~{:: morningHourControl}, 'Локальный час команды (0..23), с которого она считается «в утре» и попадает в обработку крона. Учитывается в TZ каждой команды.', 'label-text-alt')}">
+                    <th:block th:fragment="morningHourControl">
+                        <input type="number" th:field="*{morningHour}" class="input input-bordered w-full"
+                               min="0" max="23" placeholder="10">
+                    </th:block>
+                </label>
+
+                <th:block th:replace="~{shared/forms/field :: checkField('enabled', ~{:: enabledControl}, 'Включить триггер дней рождения (выключено — cron не выполняется; sender уведомлений не затронется)')}">
+                    <th:block th:fragment="enabledControl">
+                        <input type="checkbox" th:field="*{enabled}" class="checkbox checkbox-sm">
+                    </th:block>
+                </th:block>
+
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить настройки', null)}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/admin}">← Назад в админ-панель</a>
+</main>
+
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

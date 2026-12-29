@@ -1,10 +1,10 @@
 package com.birthday.app.birthday.scheduler
 
+import com.birthday.app.admin.service.SchedulerSettingsService
 import com.birthday.app.config.PgAdvisoryLock
 import com.birthday.app.config.SchedulerProperties
 import com.birthday.app.tenant.repository.WorkspaceRepository
 import org.slf4j.LoggerFactory
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
 import java.time.LocalDate
@@ -15,11 +15,15 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Ежечасный cron дней рождения (PLAN.md §5 M4, §10, решение §13.5 — per-workspace TZ).
  *
- * Запуск по расписанию `app.scheduler.cron` (дефолт `0 0 * * * *` — нулевая минута каждого часа;
- * время в БД — UTC). В каждом запуске
+ * **Динамическое планирование:** триггер регистрирует и перепланирует
+ * [BirthdayCronScheduler] (отдельный [org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler],
+ * ручная регистрация [org.springframework.scheduling.support.CronTrigger]) — смена cron в UI
+ * `/admin/scheduler` применяется СРАЗУ, без рестарта. Расписание и «утреннее» окно читаются
+ * из настроек ([SchedulerSettingsService]: БД `app_settings` перекрывает env `app.scheduler.*`;
+ * дефолт cron — фактический `0 0 * * * *`, каждый час; время в БД — UTC). В каждом запуске
  * обрабатываются **только те команды, у которых сейчас наступило утро** по их локальному
  * `workspaces.timezone`: `localNow = ZonedDateTime.ofInstant(clock.instant(), ZoneId.of(workspace.timezone))`;
- * если `localNow.hour >= app.scheduler.morning-hour` (дефолт 10) — команда попадает в обработку.
+ * если `localNow.hour >= <эффективный morning-hour>` (дефолт 10) — команда попадает в обработку.
  * Так «за N дней» считается корректно в TZ каждой команды, без рассинхрона UTC/МСК.
  *
  * **Дедупликация «утра»:** cron запускается ежечасно, но каждое утро (10:00, 11:00, … — все часы
@@ -43,8 +47,8 @@ import java.util.concurrent.ConcurrentHashMap
  * сбой одной команды не блокирует остальные (исключение логируется, команда повторится в следующий час).
  *
  * **Тестируемость:** [run] вызывается вручную в тестах с инжектным [Clock] (MutableClock, без sleep);
- * авто-триггер [scheduledRun] гасится `app.scheduler.enabled=false` в тестах
- * (src/test/resources/application.yml).
+ * авто-триггер [scheduledRun] гасится ДВУМЯ гейтами: env `app.scheduler.enabled=false` в тестах
+ * (src/test/resources/application.yml) И настройкой БД `scheduler.enabled=false` (UI).
  */
 @Component
 class BirthdayCron(
@@ -52,6 +56,7 @@ class BirthdayCron(
     private val processor: BirthdayWorkspaceProcessor,
     private val clock: Clock,
     private val schedulerProperties: SchedulerProperties,
+    private val schedulerSettingsService: SchedulerSettingsService,
     private val advisoryLock: PgAdvisoryLock,
 ) {
 
@@ -61,14 +66,14 @@ class BirthdayCron(
     private val processedToday = ConcurrentHashMap<Long, LocalDate>()
 
     /**
-     * Авто-триггер: расписание из `app.scheduler.cron` (placeholder резолвится при регистрации
-     * планирования — ключ есть в обоих application.yml; в тестах shadow-зеркало содержит тот же
-     * ключ); выключен в тестах через `app.scheduler.enabled=false` (runtime-гейт ниже — не
-     * конфликтует: placeholder нужен только для регистрации расписания). Ревью M4, MINOR-5.
+     * Точка входа авто-триггера: регистрируется динамически [BirthdayCronScheduler]'ом
+     * (cron из настроек — БД перекрывает env; перепланирование без рестарта при смене настройки;
+     * статическая `@Scheduled`-регистрация убрана). Гейты: env `app.scheduler.enabled`
+     * (kill-switch, в тестах false) И настройка БД `scheduler.enabled` (UI `/admin/scheduler`).
      */
-    @Scheduled(cron = "\${app.scheduler.cron}")
     fun scheduledRun() {
         if (!schedulerProperties.enabled) return
+        if (!schedulerSettingsService.enabled()) return
         run()
     }
 
@@ -86,6 +91,9 @@ class BirthdayCron(
 
     /** Тело прогона (вызывается под локом [run]). */
     private fun processAllWorkspaces() {
+        // Эффективный morning-hour резолвится ОДИН раз на прогон (настройка БД перекрывает env;
+        // чтение на каждый workspace давало бы лишний запрос к app_settings в цикле).
+        val morningHour = schedulerSettingsService.morningHour()
         for (workspace in workspaceRepository.findAll()) {
             val workspaceId = workspace.id ?: continue
             val localNow = try {
@@ -95,7 +103,7 @@ class BirthdayCron(
                 continue
             }
             // Обрабатываем только «утро» по локальному TZ команды (§10).
-            if (localNow.hour < schedulerProperties.morningHour) continue
+            if (localNow.hour < morningHour) continue
             val localDate = localNow.toLocalDate()
             // Дедупликация: команда обрабатывается один раз за локальный день.
             if (processedToday[workspaceId] == localDate) continue
