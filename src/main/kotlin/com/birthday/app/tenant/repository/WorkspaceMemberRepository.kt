@@ -47,4 +47,13 @@ interface WorkspaceMemberRepository : JpaRepository<WorkspaceMember, Long> {
 
     /** Запись member'а для проверки роли (дашборд: invite_code только ADMIN, MINOR-6). */
     fun findByWorkspaceIdAndUserId(workspaceId: Long, userId: Long): WorkspaceMember?
+
+    /**
+     * Входящие приглашения в команды (M10.4, дашборд): непривязанные к аккаунту member'ы
+     * с указанным (нормализованным) email и живым invite_token. Частичный индекс V11
+     * (`email WHERE user_id IS NULL AND invite_token IS NOT NULL`) покрывает этот запрос.
+     * Изоляция: ключ выборки — email самого пользователя (до claim email — единственная
+     * связь member'а с учёткой); чужие приглашения в выборку не попадают.
+     */
+    fun findByEmailAndUserIdIsNullAndInviteTokenIsNotNull(email: String): List<WorkspaceMember>
 }

@@ -11,6 +11,13 @@ plugins {
 group = "com.birthday"
 version = "0.0.1-SNAPSHOT"
 
+// build-info.properties (META-INF/) для нижнего футера (M10.6): версия сборки берётся
+// из PROJECT-версии (единый источник — build.gradle.kts). Задача bootBuildInfo пишёт файл
+// в ресурсы main source set и привязана к classes — файл доступен и в тестах.
+springBoot {
+    buildInfo()
+}
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(21))

@@ -1,6 +1,7 @@
 package com.birthday.app.user.controller
 
 import com.birthday.app.birthday.service.EventService
+import com.birthday.app.colleague.service.MemberService
 import com.birthday.app.payment.service.PaymentService
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
@@ -32,6 +33,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
  * его командам (не только активному workspace), событие не COMPLETED; ссылка `/pay/{token}`
  * только для PENDING ([PaymentService.listMyContributions], anti-spoiler: плательщик ≠
  * именинник, wish-текст не раскрывается).
+ *
+ * M10.4: блок «Приглашения в команду» — входящие инвайты по email пользователя
+ * ([MemberService.listPendingInvitesByEmail]); после claim строка привязывается к аккаунту
+ * и из выборки выпадает — блок пустеет.
  */
 @Controller
 class DashboardController(
@@ -40,6 +45,7 @@ class DashboardController(
     private val userRepository: UserRepository,
     private val eventService: EventService,
     private val paymentService: PaymentService,
+    private val memberService: MemberService,
 ) {
 
     @GetMapping("/dashboard")
@@ -78,6 +84,14 @@ class DashboardController(
         val myContributions = paymentService.listMyContributions(userId)
         if (myContributions.isNotEmpty()) {
             model.addAttribute("myContributions", myContributions)
+        }
+
+        // M10.4: «Приглашения в команду» — входящие инвайты по email пользователя
+        // (нормализация — внутри сервиса). После claim member привязывается к аккаунту
+        // (user_id проставляется, токен гасится) и из выборки выпадает — блок пустеет.
+        val teamInvites = memberService.listPendingInvitesByEmail(email)
+        if (teamInvites.isNotEmpty()) {
+            model.addAttribute("teamInvites", teamInvites)
         }
         return "user/dashboard"
     }

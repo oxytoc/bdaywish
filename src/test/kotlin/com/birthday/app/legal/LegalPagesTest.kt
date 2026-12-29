@@ -1,8 +1,10 @@
 package com.birthday.app.legal
 
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection
@@ -29,7 +31,8 @@ import org.testcontainers.junit.jupiter.Testcontainers
  *   (паттерн — SecurityHeadersTest M6b1); регрессия: в отрендеренном HTML нет
  *   inline-скриптов и inline-обработчиков (script-src без 'unsafe-inline').
  * - **UI-ссылки:** /register содержит ссылку на /privacy (рядом с чекбоксом согласия);
- *   /login и /register — мини-футер со ссылками на /privacy и /terms.
+ *   **нижний футер (M10.6):** /login и /register — единый site-wide футер (правовые ссылки
+ *   /privacy и /terms, © год · версия); мини-футеры внутри страниц удалены как дубли.
  *
  * Паттерн — как в LoginTest/SecurityHeadersTest: реальный PostgreSQL (Testcontainers),
  * MockMvc. Rate-limit на /privacy и /terms НЕ распространяется (фильтр ограничивает только
@@ -43,6 +46,13 @@ class LegalPagesTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    /**
+     * Версия из build-info (M10.6) — тот же источник, что у FooterModelAdvice
+     * (META-INF/build-info.properties, ключ `build.version`).
+     */
+    @Value("\${build.version:0.0.0}")
+    private lateinit var buildVersion: String
 
     @Test
     fun `privacy - публичная страница доступна без аутентификации с ключевым контентом`() {
@@ -114,12 +124,21 @@ class LegalPagesTest {
     }
 
     @Test
-    fun `login и register - мини-футер со ссылками на правовые документы`() {
+    fun `login и register - нижний футер со ссылками на правовые документы, годом и версией`() {
+        // Guard (MINOR-2 ревью): версия реально пришла из build-info, а не дефолтная
+        // заглушка — иначе ассенты ниже тавтологичны (обе стороны читают один ключ)
+        assertThat(buildVersion).isNotEqualTo("0.0.0")
         for (path in listOf("/login", "/register")) {
             mockMvc.perform(get(path))
                 .andExpect(status().isOk())
+                // Правовые ссылки — из site-wide футера (shared/footer.html, M10.6)
                 .andExpect(content().string(containsString("""<a class="link" href="/privacy">Политика конфиденциальности</a>""")))
                 .andExpect(content().string(containsString("""<a class="link" href="/terms">Условия использования</a>""")))
+                // © текущий год + версия сборки (build-info) — маркеры site-wide футера
+                .andExpect(content().string(containsString("© ${java.time.Year.now().value} Birthday App")))
+                .andExpect(content().string(containsString("v$buildVersion")))
+                // Дубли удалены: старого мини-футера (внутрь страницы) больше нет
+                .andExpect(content().string(not(containsString("Мини-футер"))))
         }
     }
 

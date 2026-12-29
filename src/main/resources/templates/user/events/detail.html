@@ -146,6 +146,9 @@
     <a class="link link-primary text-sm" th:href="@{/workspaces/{id}/events(id=${workspaceId})}">← Назад к списку событий</a>
 </main>
 
+<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
 <!-- Маска телефона СБП на поле override-реквизитов (CSP-safe: внешний файл, без inline) -->
 <script th:src="@{/js/phone-mask.js}"></script>

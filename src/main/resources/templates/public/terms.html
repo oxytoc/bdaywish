@@ -182,14 +182,10 @@
             </p>
         </div>
     </div>
-
-    <!-- Мини-футер публичной страницы (ссылки на правовые документы; без inline-JS) -->
-    <footer class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm opacity-70">
-        <a class="link" th:href="@{/privacy}">Политика конфиденциальности</a>
-        <span aria-hidden="true">·</span>
-        <a class="link" th:href="@{/terms}">Условия использования</a>
-    </footer>
 </main>
+
+<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
 </body>

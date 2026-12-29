@@ -5,10 +5,12 @@ import com.birthday.app.colleague.dto.CsvImportResult
 import com.birthday.app.colleague.dto.MemberCreateForm
 import com.birthday.app.colleague.dto.MemberEditForm
 import com.birthday.app.colleague.dto.MemberRow
+import com.birthday.app.colleague.dto.TeamInviteRow
 import com.birthday.app.common.EmailNormalizer
 import com.birthday.app.tenant.model.WorkspaceMember
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.repository.WorkspaceMemberRepository
+import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.service.EmailSender
 import org.springframework.dao.DataIntegrityViolationException
@@ -41,6 +43,7 @@ import java.util.Base64
 @Service
 class MemberService(
     private val workspaceMemberRepository: WorkspaceMemberRepository,
+    private val workspaceRepository: WorkspaceRepository,
     private val workspaceService: WorkspaceService,
     private val emailSender: EmailSender,
     private val memberLinkBuilder: MemberLinkBuilder,
@@ -59,6 +62,43 @@ class MemberService(
     fun listMembers(workspaceId: Long, actorUserId: Long): List<MemberRow> {
         requireMember(workspaceId, actorUserId)
         return workspaceMemberRepository.findByWorkspaceId(workspaceId).map { it.toMemberRow() }
+    }
+
+    /**
+     * Входящие приглашения в команды для дашборда (M10.4): строки workspace_members с email
+     * пользователя, ещё не привязанные к аккаунту (user_id IS NULL) и с invite_token.
+     * Email нормализуется (trim + lowercase, [EmailNormalizer]) — member'ы хранят
+     * нормализованный email, сравнение в PostgreSQL регистрозависимо.
+     *
+     * Истечение по TTL (M6): `inviteTokenExpiresAt != null && expiresAt < now` → expired=true
+     * (для таких строк ссылка `/invite/{token}` не рендерится); legacy-строки до V9 без expiry
+     * (null) НЕ считаются истёкшими — та же семантика, что у гейта claim'а в
+     * [MemberClaimService.requireActiveInvite] (backfill V9 выставляет expiry строкам с токеном).
+     *
+     * View-строки [TeamInviteRow]: JPA-сущность [WorkspaceMember] с inviteToken/email/vkUserId
+     * в модель шаблонов не кладётся. Изоляция: выборка только по email самого пользователя —
+     * чужие приглашения не попадают (email до claim — единственная связь member'а с учёткой).
+     * Сортировка — по названию команды (детерминированный порядок блока).
+     */
+    @Transactional(readOnly = true)
+    fun listPendingInvitesByEmail(rawEmail: String): List<TeamInviteRow> {
+        val email = EmailNormalizer.normalize(rawEmail)
+        val members = workspaceMemberRepository.findByEmailAndUserIdIsNullAndInviteTokenIsNotNull(email)
+        if (members.isEmpty()) return emptyList()
+        // Названия команд одним запросом (FK workspace_id NOT NULL + ON DELETE CASCADE —
+        // сирот не бывает; mapNotNull — defensive на случай рассогласования).
+        val workspaceNames = workspaceRepository
+            .findAllById(members.mapNotNull { it.workspaceId })
+            .associate { it.id to it.name }
+        val now = Instant.now()
+        return members.mapNotNull { member ->
+            val workspaceName = workspaceNames[member.workspaceId] ?: return@mapNotNull null
+            TeamInviteRow(
+                workspaceName = workspaceName,
+                token = member.inviteToken!!, // finder гарантирует invite_token IS NOT NULL
+                expired = member.inviteTokenExpiresAt?.isBefore(now) == true,
+            )
+        }.sortedBy { it.workspaceName }
     }
 
     /**

@@ -95,6 +95,24 @@
         </div>
     </div>
 
+    <!-- Входящие приглашения в команду (M10.4): админ добавил коллегу с email пользователя —
+         строка workspace_members ждёт claim'а (user_id IS NULL, invite_token жив). После
+         «Принять» claim проставляет user_id и гасит токен — строка выпадает из выборки,
+         блок пустеет. Истёкшие по TTL — пометка без рабочей ссылки (просить админа заново). -->
+    <div th:if="${teamInvites != null and !teamInvites.isEmpty()}" class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Приглашения в команду</h2>
+            <div th:each="invite : ${teamInvites}" class="mt-3 border-t pt-3 first:mt-0 first:border-t-0 first:pt-0">
+                <p class="font-medium" th:text="${invite.workspaceName}">Команда</p>
+                <a th:if="${!invite.expired}" th:href="@{/invite/{token}(token=${invite.token})}"
+                   class="btn btn-primary btn-sm mt-2">Принять</a>
+                <p th:if="${invite.expired}" class="text-sm opacity-70 mt-2">
+                    Ссылка устарела, попросите админа выслать заново.
+                </p>
+            </div>
+        </div>
+    </div>
+
     <!-- Присоединение к команде по invite-коду: доступно и участникам (можно вступить ещё
          в одну), и пользователям без команд. -->
     <div class="card bg-base-100 shadow-xl">
@@ -164,11 +182,11 @@
         </div>
     </div>
 
-    <!-- Выход дублируется в navbar; кнопка оставлена для наглядности -->
-    <form th:action="@{/logout}" method="post">
-        <button type="submit" class="btn btn-primary">Выйти</button>
-    </form>
+    <!-- Выход — только в navbar (layouts/base); дубль-форма на дашборде удалена (M10.5) -->
 </main>
+
+<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
 <!-- Копирование invite-кода (CSP-safe: внешний файл, без inline) -->

@@ -182,6 +182,9 @@
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 
+<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<th:block th:replace="~{shared/footer :: footer}"></th:block>
+
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
 <!-- Маска телефона + копирование invite-кода (CSP-safe: внешние файлы, без inline) -->
 <script th:src="@{/js/phone-mask.js}"></script>

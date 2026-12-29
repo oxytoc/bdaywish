@@ -1,18 +1,32 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <!--
-  Каркас нижнего футера (M8.3, PLAN §5 п.8.3, §15 «Новые фрагменты (M8.3)»).
+  Нижний футер (M10.6) — единый для всех страниц: подключается каждой страницей перед
+  скриптами (layouts/base :: scripts), мини-футеры login/register/privacy/terms удалены.
 
-  Создан НАМЕРЕННО пустым: контент добавит M10.6 (PLAN §5 п.10.6, UI 6) —
-  «Условия использования», «Политика конфиденциальности», «Разработчик»,
-  «© год · vверсия» (итоговая структура/классы — на усмотрение M10.6).
-  До подключения фрагмент НИГДЕ не используется (layouts/base.html и страницы
-  его не рендерят) и на рендеринг не влияет. M10.6 подключит footer в base.html
-  или страницы и заодно устранит 4× дубль мини-футера с правовыми ссылками
-  (auth/login, auth/register, public/privacy, public/terms).
+  Содержимое: правовые ссылки /terms и /privacy; строка «Разработчик: {имя}, {email}»
+  (app.developer.* — скрывается, если контакты не заданы); «© {год} Birthday App · v{версия}»
+  (год — динамический, версия — из build-info, springBoot { buildInfo() }).
+
+  Модельные атрибуты (footerVersion, footerYear, developerName, developerEmail) ставит
+  com.birthday.app.config.FooterModelAdvice (@ControllerAdvice) — доступны на всех
+  страницах без участия контроллеров.
 -->
 <footer th:fragment="footer"
         class="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm opacity-70">
-    <!-- M10.6: контент футера (правовые ссылки, разработчик, © год · версия) -->
+    <a class="link" th:href="@{/terms}">Условия использования</a>
+    <span aria-hidden="true">·</span>
+    <a class="link" th:href="@{/privacy}">Политика конфиденциальности</a>
+    <th:block th:if="${(developerName != null and !developerName.isEmpty()) or (developerEmail != null and !developerEmail.isEmpty())}">
+        <span aria-hidden="true">·</span>
+        <span>
+            Разработчик:<span th:if="${developerName != null and !developerName.isEmpty()}"
+                              th:text="' ' + ${developerName}"> Имя</span><span
+                th:if="${developerEmail != null and !developerEmail.isEmpty()}">,
+            <span th:text="${developerEmail}">developer@example.com</span></span>
+        </span>
+    </th:block>
+    <span aria-hidden="true">·</span>
+    <span th:text="'© ' + ${footerYear} + ' Birthday App · v' + ${footerVersion}">© 2026 Birthday App · v0.0.0</span>
 </footer>
 </html>
