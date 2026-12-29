@@ -55,15 +55,17 @@ class DashboardController(
 
         model.addAttribute("email", email)
         model.addAttribute("emailVerified", userService.isEmailVerified(email))
-        model.addAttribute("isAuthenticated", true)
 
-        // ИЗОЛЯЦИЯ: только workspace'ы пользователя; активный — с fallback/dangling-логикой
+        // Navbar-атрибуты (isAuthenticated/workspaces/activeWorkspace — NavbarWorkspaceRow)
+        // ставит NavbarModelAdvice. Дашборду нужны полные данные активной команды
+        // (inviteCode под ADMIN-гейтом, timezone, реквизиты) — собственный атрибут
+        // activeWorkspaceData (сущность в navbar-модель не кладём).
+        // ИЗОЛЯЦИЯ: активный — с fallback/dangling-логикой
         // (getActiveWorkspace verifies membership перед возвратом — memberCount вызывается
         // только для верифицированного workspace, MINOR-2).
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
         val active = workspaceService.getActiveWorkspace(userId, session)
-        model.addAttribute("activeWorkspace", active)
         if (active != null) {
+            model.addAttribute("activeWorkspaceData", active)
             model.addAttribute("memberCount", workspaceService.memberCount(active.id!!))
             // Роль для role-gating invite_code в шаблоне (только ADMIN видит код, MINOR-6).
             val activeRole = workspaceService.roleInWorkspace(active.id!!, userId)

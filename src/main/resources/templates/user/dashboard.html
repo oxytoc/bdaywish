@@ -47,15 +47,15 @@
     </div>
 
     <!-- Карточка активного workspace (PLAN §5 M1.3) -->
-    <div th:if="${activeWorkspace != null}" class="card bg-base-100 shadow-xl">
+    <div th:if="${activeWorkspaceData != null}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
-            <h2 class="card-title" th:text="${activeWorkspace.name}">Команда</h2>
+            <h2 class="card-title" th:text="${activeWorkspaceData.name}">Команда</h2>
             <!-- Invite-код команды виден только ADMIN'ам активной команды: код — секрет
                  присоединения, для участников он не рендерится. Тултип поясняет назначение,
                  кнопка «Копировать» — static/js/clipboard.js (data-copy-target, CSP-safe). -->
             <div th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}" class="mt-2">
                 <span class="text-sm">Invite-код:</span>
-                <span id="invite-code" class="font-mono badge badge-outline" th:text="${activeWorkspace.inviteCode}">code</span>
+                <span id="invite-code" class="font-mono badge badge-outline" th:text="${activeWorkspaceData.inviteCode}">code</span>
                 <span class="tooltip tooltip-right align-middle" tabindex="0" role="note"
                       data-tip="Код приглашения в команду — поделитесь с коллегами, они смогут присоединиться сами">
                     <span class="badge badge-circle badge-ghost badge-xs ml-1" aria-label="Пояснение к invite-коду">?</span>
@@ -66,24 +66,24 @@
                 </p>
             </div>
             <p>Участников: <span th:text="${memberCount}">1</span></p>
-            <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspace.timezone}"></span></p>
+            <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspaceData.timezone}"></span></p>
             <!-- M2: управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
             <!-- M3: события (дни рождения) + вишлист-формы /wish/{token} -->
             <div class="flex flex-wrap gap-2 mt-2">
-                <a th:href="@{/workspaces/{id}/members(id=${activeWorkspace.id})}"
+                <a th:href="@{/workspaces/{id}/members(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm">Управление участниками</a>
-                <a th:href="@{/workspaces/{id}/events(id=${activeWorkspace.id})}"
+                <a th:href="@{/workspaces/{id}/events(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm">События</a>
                 <!-- Настройки команды (M9): только ADMIN (role-gating в сервисе, MEMBER → 403) -->
                 <a th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
-                   th:href="@{/workspaces/{id}/settings(id=${activeWorkspace.id})}"
+                   th:href="@{/workspaces/{id}/settings(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm btn-outline">Настройки</a>
             </div>
             <!-- Удаление команды (M6, PLAN.md §5 M6/§13.12): только ADMIN (role-gating в сервисе);
                  каскад всех данных команды — БД; JS-подтверждение (необратимо) — M6b1:
                  data-confirm → static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
             <form th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
-                  th:action="@{/workspaces/{id}/delete(id=${activeWorkspace.id})}" method="post"
+                  th:action="@{/workspaces/{id}/delete(id=${activeWorkspaceData.id})}" method="post"
                   class="mt-3"
                   data-confirm="Удалить команду и все её данные (коллеги, события, сборы)? Действие необратимо.">
                 <button type="submit" class="btn btn-sm btn-outline btn-error">Удалить команду</button>
@@ -140,7 +140,7 @@
                    : 'Назначьте ответственного за сбор — без него сбор не стартует автоматически.'">
                 Назначьте ответственного за сбор — без него сбор не стартует автоматически.
             </p>
-            <form th:action="@{/workspaces/{id}/events/{eid}/treasurer(id=${activeWorkspace.id}, eid=${ownTreasurer.eventId})}"
+            <form th:action="@{/workspaces/{id}/events/{eid}/treasurer(id=${activeWorkspaceData.id}, eid=${ownTreasurer.eventId})}"
                   method="post" class="space-y-2 mt-2">
                 <label class="form-control w-full">
                     <span class="label-text mb-1">Ответственный за сбор</span>

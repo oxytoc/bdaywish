@@ -4,9 +4,7 @@ import com.birthday.app.tenant.dto.WorkspaceJoinForm
 import com.birthday.app.tenant.service.WorkspaceJoinEmailTakenException
 import com.birthday.app.tenant.service.WorkspaceJoinResult
 import com.birthday.app.tenant.service.WorkspaceJoinService
-import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
-import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
@@ -41,14 +39,12 @@ import java.time.LocalDate
 @RequestMapping("/join")
 class JoinController(
     private val joinService: WorkspaceJoinService,
-    private val workspaceService: WorkspaceService,
     private val userRepository: UserRepository,
 ) {
 
     /** Форма присоединения (доступна всем аутентифицированным — и участникам, и новичкам). */
     @GetMapping
-    fun joinPage(authentication: Authentication, session: HttpSession, model: Model): String {
-        addNavbarModel(authentication, session, model)
+    fun joinPage(authentication: Authentication, model: Model): String {
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", WorkspaceJoinForm())
         }
@@ -64,11 +60,9 @@ class JoinController(
         @ModelAttribute("form") @Valid form: WorkspaceJoinForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
         redirectAttributes: RedirectAttributes,
     ): String {
-        addNavbarModel(authentication, session, model)
         rejectTooOldBirthDate(binding, form.birthDate)
         if (binding.hasErrors()) {
             return "user/join"
@@ -117,14 +111,6 @@ class JoinController(
                 "Слишком старый день рождения: не более $MAX_AGE_YEARS лет",
             )
         }
-    }
-
-    /** Атрибуты navbar (список команд + активный) — как в остальных экранах. */
-    private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {
-        val userId = currentUserId(authentication)
-        model.addAttribute("isAuthenticated", true)
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
-        model.addAttribute("activeWorkspace", workspaceService.getActiveWorkspace(userId, session))
     }
 
     private fun currentUserId(authentication: Authentication): Long =

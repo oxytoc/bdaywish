@@ -228,12 +228,11 @@ class ProfileController(
         val userId = currentUserId(authentication)
         val email = authentication.name
 
-        model.addAttribute("isAuthenticated", true)
         model.addAttribute("email", email)
         model.addAttribute("emailVerified", userService.isEmailVerified(email))
 
+        // Navbar-атрибуты (isAuthenticated/workspaces/activeWorkspace) ставит NavbarModelAdvice.
         val workspaces = workspaceService.listWorkspacesForUser(userId)
-        model.addAttribute("workspaces", workspaces)
 
         // Членства: команда + роль (roleInWorkspace non-null, т.к. workspace из listWorkspacesForUser).
         val memberships = workspaces.map { ws ->
@@ -248,9 +247,9 @@ class ProfileController(
         // Активный workspace + member текущего пользователя в нём (предзаполнение VK-формы).
         // В модель кладётся ТОЛЬКО факт наличия member'а (boolean), не JPA-сущность
         // (DTO вместо JPA-сущностей): inviteToken/vkUserId в модель не попадают;
-        // сущность используется исключительно для предзаполнения vkForm.
+        // сущность используется исключительно для предзаполнения vkForm (activeWorkspace в
+        // модели — NavbarWorkspaceRow из NavbarModelAdvice, его достаточно для имени в шаблоне).
         val active = workspaceService.getActiveWorkspace(userId, session)
-        model.addAttribute("activeWorkspace", active)
         val activeMember = if (active != null) memberService.findMember(active.id!!, userId) else null
         model.addAttribute("hasActiveMember", activeMember != null)
 

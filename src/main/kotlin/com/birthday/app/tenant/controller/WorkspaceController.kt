@@ -11,8 +11,10 @@ import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.TransferAdminException
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
+import org.springframework.http.HttpHeaders
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
+import org.springframework.web.util.UriComponentsBuilder
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -50,7 +53,6 @@ class WorkspaceController(
 
     @GetMapping("/new")
     fun createPage(authentication: Authentication, session: HttpSession, model: Model): String {
-        addNavbarModel(authentication, session, model)
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", WorkspaceCreateForm())
         }
@@ -65,7 +67,6 @@ class WorkspaceController(
         session: HttpSession,
         model: Model,
     ): String {
-        addNavbarModel(authentication, session, model)
         rejectTooOldBirthDate(binding, form.birthDate)
         if (binding.hasErrors()) {
             return "user/workspaces/new"
@@ -80,11 +81,23 @@ class WorkspaceController(
         return "redirect:/dashboard"
     }
 
-    /** Переключение активного workspace (navbar-dropdown; решение §13.6). */
+    /**
+     * Переключение активного workspace (navbar-dropdown). Возврат — на страницу-источник
+     * переключения (Referer) с same-origin-валидацией: host Referer обязан совпадать с host
+     * текущего запроса (иначе — open redirect через подделанный заголовок), путь берётся
+     * только из Referer. Нет Referer / чужой host / битый заголовок / корень сайта →
+     * `/dashboard`.
+     * Контракт без изменений: POST + CSRF, изоляция — в activateWorkspace (чужой → 403).
+     */
     @PostMapping("/{id}/activate")
-    fun activate(@PathVariable id: Long, authentication: Authentication, session: HttpSession): String {
+    fun activate(
+        @PathVariable id: Long,
+        authentication: Authentication,
+        session: HttpSession,
+        request: HttpServletRequest,
+    ): String {
         workspaceService.activateWorkspace(id, currentUserId(authentication), session)
-        return "redirect:/dashboard"
+        return "redirect:" + contextReturnPath(request)
     }
 
     /**
@@ -113,7 +126,7 @@ class WorkspaceController(
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         val settings = workspaceService.getSettings(id, userId)
         model.addAttribute("form", settings.form)
         model.addAttribute("inviteCode", settings.inviteCode)
@@ -141,7 +154,7 @@ class WorkspaceController(
         redirectAttributes: RedirectAttributes,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         validateTimezone(form, binding)
         validateFundraisingWindow(form, binding)
         if (binding.hasErrors()) {
@@ -294,12 +307,20 @@ class WorkspaceController(
         }
     }
 
-    /** Атрибуты navbar (список команд + активный) — как в DashboardController. */
-    private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {
-        val userId = currentUserId(authentication)
-        model.addAttribute("isAuthenticated", true)
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
-        model.addAttribute("activeWorkspace", workspaceService.getActiveWorkspace(userId, session))
+    /** Путь возврата после переключения: Referer только с текущего host, иначе дашборд. */
+    private fun contextReturnPath(request: HttpServletRequest): String {
+        val referer = request.getHeader(HttpHeaders.REFERER) ?: return DASHBOARD_PATH
+        val uri = try {
+            UriComponentsBuilder.fromUriString(referer).build()
+        } catch (e: IllegalArgumentException) {
+            return DASHBOARD_PATH
+        }
+        val refererHost = uri.host ?: return DASHBOARD_PATH
+        if (!refererHost.equals(request.serverName, ignoreCase = true)) {
+            return DASHBOARD_PATH
+        }
+        val path = uri.path.orEmpty()
+        return if (path.isBlank() || path == "/") DASHBOARD_PATH else path
     }
 
     private fun currentUserId(authentication: Authentication): Long =
@@ -307,6 +328,9 @@ class WorkspaceController(
             ?: throw AccessDeniedException("Пользователь не найден: ${authentication.name}")
 
     companion object {
+        /** Fallback возврата после переключения команды (нет/чужой Referer). */
+        private const val DASHBOARD_PATH = "/dashboard"
+
         /** Верхняя возрастная граница ДР создателя команды (реалистичный максимум). */
         const val MAX_AGE_YEARS = 120L
 

@@ -16,7 +16,6 @@ import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
-import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
@@ -60,9 +59,9 @@ class EventController(
 
     /** Список событий — всем членам workspace (чужой → 403 в сервисе; anti-spoiler — в сервисе). */
     @GetMapping
-    fun list(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
+    fun list(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         val members = memberService.listMembers(workspaceId, userId)
         val names = members.associate { it.id to it.displayName }
         val events = eventService.listEventsForUser(workspaceId, userId).map { event ->
@@ -94,9 +93,9 @@ class EventController(
 
     /** Форма создания события (только ADMIN — проверка в сервисе при POST). */
     @GetMapping("/new")
-    fun createPage(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
+    fun createPage(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         requireAdmin(workspaceId, userId)
         model.addAttribute("members", memberService.listMembers(workspaceId, userId))
         if (!model.containsAttribute("form")) {
@@ -112,12 +111,11 @@ class EventController(
         @ModelAttribute("form") @Valid form: EventCreateForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
         redirectAttributes: RedirectAttributes,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         requireAdmin(workspaceId, userId)
         if (binding.hasErrors()) {
@@ -208,12 +206,11 @@ class EventController(
         @ModelAttribute("treasurerForm") @Valid form: TreasurerAssignmentForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
         redirectAttributes: RedirectAttributes,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         requireAdmin(workspaceId, userId)
         if (binding.hasErrors()) {
@@ -244,11 +241,10 @@ class EventController(
         @PathVariable workspaceId: Long,
         @PathVariable eventId: Long,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         val detail = eventService.getEventDetail(workspaceId, eventId, userId)
         model.addAttribute("detail", detail)
@@ -303,12 +299,11 @@ class EventController(
         @ModelAttribute("form") @Valid form: EventSettingsForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
         redirectAttributes: RedirectAttributes,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         requireAdmin(workspaceId, userId)
         val method = form.paymentMethod?.trim()?.takeIf { it.isNotEmpty() }
@@ -366,13 +361,6 @@ class EventController(
         if (workspaceService.roleInWorkspace(workspaceId, userId) != WorkspaceMemberRole.ADMIN) {
             throw AccessDeniedException("Доступно только администратору команды")
         }
-    }
-
-    private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {
-        val userId = currentUserId(authentication)
-        model.addAttribute("isAuthenticated", true)
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
-        model.addAttribute("activeWorkspace", workspaceService.getActiveWorkspace(userId, session))
     }
 
     private fun currentUserId(authentication: Authentication): Long =

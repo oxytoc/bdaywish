@@ -51,27 +51,35 @@
             <a class="btn btn-ghost text-lg" th:href="@{/dashboard}">Birthday App</a>
         </div>
         <div class="flex-none px-4 flex items-center gap-2">
-            <!-- Переключатель команд (PLAN §13.6): dropdown со списком workspace'ов
-                 пользователя; активный выделен. Двойной th:if: внешний — как у выхода
-                 (на публичных страницах isAuthenticated нет → блок скрыт, внутренний
-                 не вычисляется); внутренний — workspaces ставит DashboardController/
-                 WorkspaceController. Переключение — обычные POST-формы: скрытый _csrf
-                 добавляет Spring Security через th:action (правило 3 AGENTS.md). -->
+            <!-- Переключатель команд: dropdown со списком команд пользователя
+                 (NavbarWorkspaceRow — id/имя); активный выделен. Атрибуты ставит
+                 NavbarModelAdvice на все аутентифицированные страницы. Двойной th:if: внешний —
+                 как у выхода (на публичных страницах isAuthenticated нет → блок скрыт, внутренний
+                 не вычисляется); внутренний — workspaces null-safe (страницы ошибок рендерятся
+                 вне MVC-модели). Переключение — обычные POST-формы: скрытый _csrf добавляет
+                 Spring Security через th:action (правило 3 AGENTS.md). -->
             <div th:if="${isAuthenticated}">
                 <div th:if="${workspaces != null and !workspaces.isEmpty()}"
                      class="dropdown dropdown-end">
-                    <label tabindex="0" class="btn btn-ghost gap-1">
+                    <!-- A11y/тач: aria-haspopup/aria-expanded поддерживает static/js/dropdown-a11y.js
+                         (закрытие по клику вне/Escape — DaisyUI-CSS на тач-устройствах «залипает»);
+                         активный пункт помечен aria-current. -->
+                    <label tabindex="0" class="btn btn-ghost gap-1"
+                           aria-haspopup="true" aria-expanded="false" aria-label="Переключить команду">
                         <span th:text="${activeWorkspace != null ? activeWorkspace.name : 'Команды'}">Команды</span>
                         <span aria-hidden="true">▾</span>
                     </label>
-                    <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow w-72 p-2 z-50">
+                    <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box shadow w-72 p-2 z-50"
+                        aria-label="Список команд">
                         <li th:each="ws : ${workspaces}">
                             <form th:action="@{/workspaces/{id}/activate(id=${ws.id})}" method="post" class="w-full">
                                 <button type="submit"
                                         class="w-full justify-between"
-                                        th:classappend="${activeWorkspace != null and activeWorkspace.id == ws.id} ? 'font-bold' : ''">
+                                        th:classappend="${activeWorkspace != null and activeWorkspace.id == ws.id} ? 'font-bold' : ''"
+                                        th:attr="aria-current=${activeWorkspace != null and activeWorkspace.id == ws.id} ? 'true' : null">
                                     <span th:text="${ws.name}">Команда</span>
-                                    <span th:if="${activeWorkspace != null and activeWorkspace.id == ws.id}">✓</span>
+                                    <span aria-hidden="true"
+                                          th:if="${activeWorkspace != null and activeWorkspace.id == ws.id}">✓</span>
                                 </button>
                             </form>
                         </li>
@@ -112,6 +120,8 @@
     <script th:src="@{/js/confirm-forms.js}"></script>
     <!-- HTMX 2.x не свопит 4xx/5xx по умолчанию — разрешаем своп HTML-фрагментов ошибок -->
     <script th:src="@{/js/htmx-error-swap.js}"></script>
+    <!-- A11y/тач-dropdown переключателя команд (закрытие по клику вне/Escape, aria-expanded) -->
+    <script th:src="@{/js/dropdown-a11y.js}"></script>
 </th:block>
 </body>
 </html>

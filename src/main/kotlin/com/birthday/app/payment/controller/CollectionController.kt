@@ -7,7 +7,6 @@ import com.birthday.app.payment.service.RemindResult
 import com.birthday.app.tenant.model.WorkspaceMemberRole
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
-import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.Authentication
@@ -48,11 +47,10 @@ class CollectionController(
         @PathVariable workspaceId: Long,
         @PathVariable eventId: Long,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         model.addAttribute("eventId", eventId)
         // Права (treasurer события / ADMIN workspace; чужой → 403) — внутри сервисного listCollections.
@@ -133,12 +131,11 @@ class CollectionController(
         @ModelAttribute("amountForm") @Valid form: AmountForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
         redirectAttributes: RedirectAttributes,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         if (binding.hasErrors()) {
             return rerenderCollections(workspaceId, eventId, userId, model, INVALID_AMOUNT_MESSAGE)
         }
@@ -175,13 +172,6 @@ class CollectionController(
         model.addAttribute("isAdmin", workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN)
         model.addAttribute("collectionError", error)
         return "admin/events/collections"
-    }
-
-    private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {
-        val userId = currentUserId(authentication)
-        model.addAttribute("isAuthenticated", true)
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
-        model.addAttribute("activeWorkspace", workspaceService.getActiveWorkspace(userId, session))
     }
 
     private fun currentUserId(authentication: Authentication): Long =

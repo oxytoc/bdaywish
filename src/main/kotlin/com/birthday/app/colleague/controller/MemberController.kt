@@ -11,7 +11,6 @@ import com.birthday.app.tenant.repository.WorkspaceRepository
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
-import jakarta.servlet.http.HttpSession
 import jakarta.validation.Valid
 import org.slf4j.LoggerFactory
 import org.springframework.security.access.AccessDeniedException
@@ -66,9 +65,9 @@ class MemberController(
      * системная TZ сервера, в Docker — UTC, что давало неверное время не по поясу команды).
      */
     @GetMapping
-    fun list(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
+    fun list(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         val members = memberService.listMembers(workspaceId, userId)
         val zone = workspaceZone(workspaceId)
         model.addAttribute("members", members)
@@ -82,9 +81,9 @@ class MemberController(
 
     /** Форма добавления коллеги (только ADMIN — проверка в сервисе при POST). */
     @GetMapping("/new")
-    fun createPage(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
+    fun createPage(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         requireAdmin(workspaceId, userId)
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", MemberCreateForm())
@@ -100,11 +99,10 @@ class MemberController(
         @ModelAttribute("form") @Valid form: MemberCreateForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         model.addAttribute("isCreate", true)
         requireAdmin(workspaceId, userId)
@@ -128,11 +126,10 @@ class MemberController(
         @PathVariable workspaceId: Long,
         @PathVariable memberId: Long,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         requireAdmin(workspaceId, userId)
         // Сущность (не MemberRow): форме правки нужен notifyChannels (PLAN.md §5 M8.4 —
         // сущность в модель не кладётся, контроллер строит из неё MemberEditForm).
@@ -161,11 +158,10 @@ class MemberController(
         @ModelAttribute("form") @Valid form: MemberEditForm,
         binding: BindingResult,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         model.addAttribute("workspaceId", workspaceId)
         model.addAttribute("memberId", memberId)
         model.addAttribute("isCreate", false)
@@ -213,9 +209,9 @@ class MemberController(
 
     /** Форма CSV-импорта (только ADMIN): file input + описание формата. */
     @GetMapping("/import")
-    fun importPage(@PathVariable workspaceId: Long, authentication: Authentication, session: HttpSession, model: Model): String {
+    fun importPage(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         requireAdmin(workspaceId, userId)
         model.addAttribute("workspaceId", workspaceId)
         return "admin/members/import"
@@ -231,11 +227,10 @@ class MemberController(
         @PathVariable workspaceId: Long,
         @RequestParam("file") file: MultipartFile?,
         authentication: Authentication,
-        session: HttpSession,
         model: Model,
     ): String {
         val userId = currentUserId(authentication)
-        addNavbarModel(authentication, session, model)
+
         requireAdmin(workspaceId, userId)
         model.addAttribute("workspaceId", workspaceId)
 
@@ -311,13 +306,6 @@ class MemberController(
         if (birthDate != null && birthDate.isBefore(LocalDate.now().minusYears(MAX_AGE_YEARS))) {
             binding.rejectValue("birthDate", "birthDate.tooOld", "Слишком старый день рождения: не более $MAX_AGE_YEARS лет")
         }
-    }
-
-    private fun addNavbarModel(authentication: Authentication, session: HttpSession, model: Model) {
-        val userId = currentUserId(authentication)
-        model.addAttribute("isAuthenticated", true)
-        model.addAttribute("workspaces", workspaceService.listWorkspacesForUser(userId))
-        model.addAttribute("activeWorkspace", workspaceService.getActiveWorkspace(userId, session))
     }
 
     private fun currentUserId(authentication: Authentication): Long =
