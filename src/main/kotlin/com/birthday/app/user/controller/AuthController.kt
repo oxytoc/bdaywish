@@ -3,6 +3,7 @@ package com.birthday.app.user.controller
 import com.birthday.app.user.dto.ForgotPasswordForm
 import com.birthday.app.user.dto.RegisterForm
 import com.birthday.app.user.dto.ResetPasswordForm
+import com.birthday.app.user.dto.ResendVerificationForm
 import com.birthday.app.user.service.DuplicateEmailException
 import com.birthday.app.user.service.InvalidAuthTokenException
 import com.birthday.app.user.service.PasswordResetService
@@ -137,6 +138,42 @@ class AuthController(
             model.addAttribute("error", INVALID_TOKEN_MESSAGE)
             "auth/reset-password"
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Повторная отправка письма верификации email (публично, без логина)
+    // ------------------------------------------------------------------
+
+    /**
+     * Публичная повторная отправка письма верификации email (M10.3): для пользователя,
+     * который не подтвердил email и не может/не хочет войти. Форма — email.
+     *
+     * **Одинаковый ответ во всех случаях** (редирект `?sent` — паттерн `/forgot-password`):
+     * не раскрывает существование email и статус верификации (user enumeration).
+     * Rate-limit — [com.birthday.app.config.RateLimitFilter]
+     * (`/resend-verification-email`, `app.rate-limit.resend-verification-email-per-minute`).
+     */
+    @GetMapping("/resend-verification-email")
+    fun resendVerificationEmailPage(model: Model): String {
+        if (!model.containsAttribute("form")) {
+            model.addAttribute("form", ResendVerificationForm())
+        }
+        return "auth/resend-verification"
+    }
+
+    @PostMapping("/resend-verification-email")
+    fun resendVerificationEmail(
+        @ModelAttribute("form") @Valid form: ResendVerificationForm,
+        binding: BindingResult,
+    ): String {
+        if (binding.hasErrors()) {
+            return "auth/resend-verification"
+        }
+        // Одинаковый ответ для существующего/несуществующего email и верифицированного
+        // (user enumeration): [UserService.resendVerificationByEmail] — no-op
+        // для всех случаев кроме «email есть и не подтверждён».
+        userService.resendVerificationByEmail(form.email)
+        return "redirect:/resend-verification-email?sent"
     }
 
     // ------------------------------------------------------------------

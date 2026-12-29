@@ -105,7 +105,7 @@ class AccountDeletionTest {
         // Аутентифицированный запрос — сессия регистрируется трекинг-фильтром
         mockMvc.perform(get("/profile").session(session)).andExpect(status().isOk())
 
-        mockMvc.perform(post("/profile/delete").session(session).with(csrf()))
+        mockMvc.perform(post("/profile/delete").session(session).with(csrf()).param("password", PASSWORD))
             .andExpect(status().is3xxRedirection())
             .andExpect(redirectedUrl("/login?account-deleted"))
 

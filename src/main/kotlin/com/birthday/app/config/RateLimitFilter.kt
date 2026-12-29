@@ -92,6 +92,7 @@ class RateLimitFilter(
             LOGIN_PATH -> properties.loginPerMinute
             FORGOT_PASSWORD_PATH -> properties.forgotPasswordPerMinute
             RESEND_VERIFICATION_PATH -> properties.resendVerificationPerMinute
+            RESEND_VERIFICATION_EMAIL_PATH -> properties.resendVerificationEmailPerMinute
             else -> null
         }
     }
@@ -193,6 +194,13 @@ class RateLimitFilter(
 
         /** POST `/resend-verification` — повторная отправка письма верификации email (M4, §5). */
         const val RESEND_VERIFICATION_PATH = "/resend-verification"
+
+        /**
+         * POST `/resend-verification-email` — публичная повторная отправка письма верификации
+         * email без логина (M10.3). Отдельный путь и бакет (не путать с
+         * [RESEND_VERIFICATION_PATH] — дашборд-версия для залогиненных).
+         */
+        const val RESEND_VERIFICATION_EMAIL_PATH = "/resend-verification-email"
 
         /** Префикс claim-flow `/invite/{token}` (PLAN §5 M2). */
         const val INVITE_PATH = "/invite"

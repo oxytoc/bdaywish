@@ -31,6 +31,13 @@ data class RateLimitProperties(
     var resendVerificationPerMinute: Int = 3,
 
     /**
+     * POST /resend-verification-email — публичная повторная отправка письма верификации
+     * email БЕЗ логина в минуту на IP (M10.3). Отдельный бакет (не общий с
+     * [resendVerificationPerMinute] и /register): путь свой, лимит тот же — 3/мин.
+     */
+    var resendVerificationEmailPerMinute: Int = 3,
+
+    /**
      * /invite/{token} — запросов в минуту на IP (claim-flow, PLAN §5 M2, §7). Лимитируются
      * И GET (перебор токенов — основной вектор), и POST (сабмит активации). Ключ — только IP
      * (не IP+path), иначе перебор РАЗНЫХ токенов обходил бы пер-токенный бакет.

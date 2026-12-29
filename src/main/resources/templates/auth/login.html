@@ -25,9 +25,17 @@
                  разрешён, поэтому guard на обёртке, а в фрагмент идёт статичный текст. -->
             <th:block th:if="${param.registered}">
                 <th:block th:replace="~{shared/alerts :: alert('success', 'Регистрация прошла успешно. Проверьте почту и подтвердите email, затем войдите.', null, null)}"></th:block>
+                <!-- M10.3: подсказка — письмо можно запросить повторно без логина -->
+                <div class="text-sm -mt-2">
+                    <a class="link link-primary" th:href="@{/resend-verification-email}">Не пришло письмо подтверждения? Запросить повторно</a>
+                </div>
             </th:block>
             <th:block th:if="${param.reset}">
                 <th:block th:replace="~{shared/alerts :: alert('success', 'Пароль изменён. Войдите с новым паролем.', null, null)}"></th:block>
+            </th:block>
+            <!-- M10.2: email сменён в профиле — все сессии погашены, нужен вход с новым адресом. -->
+            <th:block th:if="${param.emailChanged}">
+                <th:block th:replace="~{shared/alerts :: alert('info', 'Email изменён. Войдите с новым адресом — на него отправлено письмо для подтверждения.', null, null)}"></th:block>
             </th:block>
             <th:block th:if="${param.error}">
                 <th:block th:replace="~{shared/alerts :: alert('error', 'Неверный email или пароль.', null, null)}"></th:block>
@@ -62,6 +70,8 @@
             <div class="mt-4 flex flex-col gap-2 text-sm">
                 <a class="link link-primary" th:href="@{/register}">Зарегистрироваться</a>
                 <a class="link" th:href="@{/forgot-password}">Забыли пароль?</a>
+                <!-- M10.3: повторное письмо подтверждения без логина (публичная страница) -->
+                <a class="link" th:href="@{/resend-verification-email}">Не пришло письмо подтверждения?</a>
             </div>
         </div>
     </div>

@@ -11,12 +11,94 @@
         <div class="card-body">
             <h1 class="card-title text-xl">Профиль</h1>
             <p class="mt-2">
+                Имя: <span class="font-medium" th:text="${fullName != null ? fullName : '—'}">—</span>
+            </p>
+            <p class="mt-2">
                 Email: <span class="font-mono" th:text="${email}"></span>
             </p>
             <p class="mt-2">
                 <span th:if="${emailVerified}" class="badge badge-success">Email подтверждён</span>
                 <span th:unless="${emailVerified}" class="badge badge-warning">Подтвердите email</span>
             </p>
+        </div>
+    </div>
+
+    <!-- Изменение имени (M10.2): опциональное поле, пустое значение очищает имя -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Имя</h2>
+            <th:block th:replace="~{shared/alerts :: alert('success', ${nameSuccess}, 'mt-2', null)}"></th:block>
+            <form th:action="@{/profile/name}" th:object="${nameForm}" method="post" class="space-y-3 mt-2">
+                <label th:replace="~{shared/forms/field :: field('Имя', 'fullName', ~{:: nameControl}, 'Отображается в интерфейсе; можно оставить пустым', 'label-text-alt mt-1')}">
+                    <th:block th:fragment="nameControl">
+                        <input type="text" th:field="*{fullName}" class="input input-bordered w-full">
+                    </th:block>
+                </label>
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить имя', 'btn btn-primary btn-sm')}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <!-- Смена email (M10.2): новый email + текущий пароль (подтверждение владением).
+         После смены emailVerified=false, письмо уходит на новый адрес, все сессии гасятся
+         (email — идентичность логина) → повторный вход с новым адресом. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Смена email</h2>
+            <p class="text-sm opacity-70">
+                Для подтверждения укажите текущий пароль. На новый адрес придёт письмо со
+                ссылкой подтверждения; до подтверждения email будет считаться неподтверждённым.
+                После смены потребуется войти заново с новым адресом.
+            </p>
+            <form th:action="@{/profile/email}" th:object="${emailForm}" method="post" class="space-y-3 mt-2">
+                <label th:replace="~{shared/forms/field :: field('Новый email', 'newEmail', ~{:: newEmailControl}, null, null)}">
+                    <th:block th:fragment="newEmailControl">
+                        <input type="email" th:field="*{newEmail}" class="input input-bordered w-full"
+                               autocomplete="email">
+                    </th:block>
+                </label>
+                <label th:replace="~{shared/forms/field :: field('Текущий пароль', 'currentPassword', ~{:: emailCurrentPassControl}, null, null)}">
+                    <th:block th:fragment="emailCurrentPassControl">
+                        <input type="password" th:field="*{currentPassword}" class="input input-bordered w-full"
+                               autocomplete="current-password">
+                    </th:block>
+                </label>
+                <th:block th:replace="~{shared/forms/submit :: submit('Сменить email', 'btn btn-primary btn-sm')}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <!-- Смена пароля (M10.2): текущий + новый + подтверждение. Остальные сессии гасятся,
+         текущая сохраняется (пользователь остаётся в системе). -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Смена пароля</h2>
+            <p class="text-sm opacity-70">
+                После смены пароля остальные устройства и сессии будут разлогинены,
+                текущая — сохранится.
+            </p>
+            <th:block th:replace="~{shared/alerts :: alert('success', ${passwordSuccess}, 'mt-2', null)}"></th:block>
+            <form th:action="@{/profile/password}" th:object="${passwordForm}" method="post" class="space-y-3 mt-2">
+                <label th:replace="~{shared/forms/field :: field('Текущий пароль', 'currentPassword', ~{:: currentPassControl}, null, null)}">
+                    <th:block th:fragment="currentPassControl">
+                        <input type="password" th:field="*{currentPassword}" class="input input-bordered w-full"
+                               autocomplete="current-password">
+                    </th:block>
+                </label>
+                <label th:replace="~{shared/forms/field :: field('Новый пароль', 'newPassword', ~{:: newPassControl}, 'Не менее 8 символов', 'label-text-alt mt-1')}">
+                    <th:block th:fragment="newPassControl">
+                        <input type="password" th:field="*{newPassword}" class="input input-bordered w-full"
+                               autocomplete="new-password">
+                    </th:block>
+                </label>
+                <label th:replace="~{shared/forms/field :: field('Подтверждение нового пароля', 'newPasswordConfirm', ~{:: confirmPassControl}, null, null)}">
+                    <th:block th:fragment="confirmPassControl">
+                        <input type="password" th:field="*{newPasswordConfirm}" class="input input-bordered w-full"
+                               autocomplete="new-password">
+                    </th:block>
+                </label>
+                <th:block th:replace="~{shared/forms/submit :: submit('Сменить пароль', 'btn btn-primary btn-sm')}"></th:block>
+            </form>
         </div>
     </div>
 
@@ -72,8 +154,9 @@
     </div>
 
     <!-- Удаление аккаунта (M6, PLAN.md §5 M6/§13.12): учётка + токены удаляются; записи-коллеги
-         в командах остаются (данные команды), сессии гасятся. JS-подтверждение (необратимо) —
-         M6b1: data-confirm → static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
+         в командах остаются (данные команды), сессии гасятся. M10.2: подтверждение паролем
+         (сверка BCrypt). JS-подтверждение (необратимо) — M6b1: data-confirm →
+         static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
     <div class="card bg-base-100 shadow-xl border border-error/30">
         <div class="card-body">
             <h2 class="card-title text-lg text-error">Опасная зона</h2>
@@ -82,8 +165,16 @@
                 будут удалены. Записи о вас как о коллеге в командах останутся (данные команд);
                 для удаления команды целиком — «Удалить команду» на дашборде (только для ADMIN).
             </p>
-            <form th:action="@{/profile/delete}" method="post" class="mt-2"
+            <form th:action="@{/profile/delete}" th:object="${deleteForm}" method="post" class="space-y-3 mt-2"
                   data-confirm="Удалить аккаунт? Это действие необратимо.">
+                <!-- Ошибка «неверный пароль» рендерится как ошибка поля password
+                     (перерисовка профиля с BindingResult — см. ProfileController.deleteAccount) -->
+                <label th:replace="~{shared/forms/field :: field('Пароль', 'password', ~{:: deletePassControl}, 'Подтвердите удаление паролем', 'label-text-alt mt-1')}">
+                    <th:block th:fragment="deletePassControl">
+                        <input type="password" th:field="*{password}" class="input input-bordered w-full"
+                               autocomplete="current-password">
+                    </th:block>
+                </label>
                 <button type="submit" class="btn btn-error btn-sm">Удалить аккаунт</button>
             </form>
         </div>

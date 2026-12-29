@@ -39,6 +39,7 @@ class RateLimitConfig {
             RateLimitFilter.LOGIN_PATH,
             RateLimitFilter.FORGOT_PASSWORD_PATH,
             RateLimitFilter.RESEND_VERIFICATION_PATH, // /resend-verification — повтор верификации (M4)
+            RateLimitFilter.RESEND_VERIFICATION_EMAIL_PATH, // /resend-verification-email — публичный повтор верификации (M10.3)
             "${RateLimitFilter.INVITE_PATH}/*", // /invite/{token} — GET и POST (claim-flow, M2)
             "${RateLimitFilter.WISH_PATH}/*", // /wish/{token} — GET и POST (вишлист-форма, M3)
             "${RateLimitFilter.PAY_PATH}/*", // /pay/{token} — GET и POST (взнос без логина, M5)

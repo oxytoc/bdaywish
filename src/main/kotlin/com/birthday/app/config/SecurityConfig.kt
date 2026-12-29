@@ -88,6 +88,7 @@ class SecurityConfig {
                         "/forgot-password",
                         "/reset-password",
                         "/verify-email",
+                        "/resend-verification-email", // публичный повтор верификации без логина (M10.3); rate-limit в RateLimitFilter
                         "/invite/**", // claim-flow: публичный /invite/{token} (PLAN §5 M2); rate-limit в RateLimitFilter
                         "/wish/**", // вишлист-форма: публичный /wish/{token} (PLAN §5 M3); rate-limit в RateLimitFilter
                         "/pay/**", // взносы: публичный /pay/{payment_token} (PLAN §5 M5, §13.10); rate-limit в RateLimitFilter

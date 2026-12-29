@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Письмо подтверждения — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Письмо подтверждения</h1>
+            <p class="text-sm opacity-70 mt-1">
+                Укажите email, на который зарегистрированы, — отправим письмо со ссылкой
+                для подтверждения адреса ещё раз.
+            </p>
+
+            <!-- Одинаковый ответ для существующего и несуществующего email, а также для
+                 уже верифицированного (защита от user enumeration) — M8.3:
+                 shared/alerts. Условие `th:if="${param.sent}"` на обёртке, в фрагмент —
+                 статичный текст: `param` запрещён внутри параметров fragment-выражения
+                 (RESTRICTED-контекст — подробности см. в комментарии auth/login.html). -->
+            <th:block th:if="${param.sent}">
+                <th:block th:replace="~{shared/alerts :: alert('info', 'Если этот адрес есть в системе и не подтверждён, мы отправили письмо со ссылкой для подтверждения.', null, null)}"></th:block>
+            </th:block>
+
+            <form th:action="@{/resend-verification-email}" th:object="${form}" method="post" class="space-y-4 mt-2">
+                <!-- Общая ошибка (серверная валидация) — alert внутри form с th:object
+                     (паттерн auth/forgot-password.html). -->
+                <div th:if="${#fields.hasErrors('email')}" class="alert alert-error">
+                    <span>Укажите корректный email.</span>
+                </div>
+
+                <!-- M8.3: поле через shared/forms/field -->
+                <label th:replace="~{shared/forms/field :: field('Email', 'email', ~{:: emailControl}, null, null)}">
+                    <th:block th:fragment="emailControl">
+                        <input type="email" th:field="*{email}" class="input input-bordered w-full"
+                               autocomplete="username" required>
+                    </th:block>
+                </label>
+                <th:block th:replace="~{shared/forms/submit :: submit('Отправить письмо', null)}"></th:block>
+            </form>
+
+            <div class="mt-4 flex flex-col gap-2 text-sm">
+                <a class="link link-primary" th:href="@{/login}">Вернуться к входу</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>
