@@ -1,8 +1,14 @@
 package com.birthday.app.tenant.controller
 
+import com.birthday.app.birthday.scheduler.WorkspaceSyncResult
+import com.birthday.app.birthday.scheduler.WorkspaceSyncService
+import com.birthday.app.colleague.dto.MemberRow
 import com.birthday.app.colleague.service.MemberService
+import com.birthday.app.tenant.dto.TransferAdminForm
 import com.birthday.app.tenant.dto.WorkspaceCreateForm
 import com.birthday.app.tenant.dto.WorkspaceSettingsForm
+import com.birthday.app.tenant.model.WorkspaceMemberRole
+import com.birthday.app.tenant.service.TransferAdminException
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
 import jakarta.servlet.http.HttpSession
@@ -39,6 +45,7 @@ class WorkspaceController(
     private val workspaceService: WorkspaceService,
     private val userRepository: UserRepository,
     private val memberService: MemberService,
+    private val syncService: WorkspaceSyncService,
 ) {
 
     @GetMapping("/new")
@@ -110,7 +117,9 @@ class WorkspaceController(
         val settings = workspaceService.getSettings(id, userId)
         model.addAttribute("form", settings.form)
         model.addAttribute("inviteCode", settings.inviteCode)
-        model.addAttribute("members", memberService.listMembers(id, userId))
+        val members = memberService.listMembers(id, userId)
+        model.addAttribute("members", members)
+        model.addAttribute("transferCandidates", transferCandidates(members, id, userId))
         model.addAttribute("workspaceId", id)
         return "user/workspaces/settings"
     }
@@ -185,9 +194,90 @@ class WorkspaceController(
     private fun rerenderSettings(workspaceId: Long, userId: Long, model: Model): String {
         val settings = workspaceService.getSettings(workspaceId, userId)
         model.addAttribute("inviteCode", settings.inviteCode)
-        model.addAttribute("members", memberService.listMembers(workspaceId, userId))
+        val members = memberService.listMembers(workspaceId, userId)
+        model.addAttribute("members", members)
+        model.addAttribute("transferCandidates", transferCandidates(members, workspaceId, userId))
         model.addAttribute("workspaceId", workspaceId)
         return "user/workspaces/settings"
+    }
+
+    /**
+     * Кандидаты передачи прав администратора: заявленные коллеги (claimed — с учётной
+     * записью) без роли ADMIN, кроме самого actor'а (себе передать права нельзя — проверка
+     * и в сервисе; UI не предлагает заведомо некорректный вариант).
+     */
+    private fun transferCandidates(members: List<MemberRow>, workspaceId: Long, userId: Long): List<MemberRow> {
+        val myMemberId = workspaceService.findMemberId(workspaceId, userId)
+        return members.filter { it.claimed && it.role != WorkspaceMemberRole.ADMIN && it.id != myMemberId }
+    }
+
+    /**
+     * Ручная синхронизация дней рождения команды (только ADMIN — изоляция в
+     * [WorkspaceSyncService.syncWorkspace]: MEMBER / чужой workspace → 403). Прогон — под тем
+     * же advisory-локом, что и cron; rate-limit — не чаще раза в минуту на команду. Результат —
+     * flash на странице настроек: счётчики («Создано событий: N; сборов запущено: M;
+     * пропущено (нет treasurer): K») либо дружелюбная ошибка (лок занят — «Синхронизация уже
+     * идет, подождите»; лимит; невалидный TZ команды).
+     */
+    @PostMapping("/{id}/sync")
+    fun sync(
+        @PathVariable id: Long,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        val result = syncService.syncWorkspace(id, userId)
+        when (result.status) {
+            WorkspaceSyncResult.Status.SUCCESS -> redirectAttributes.addFlashAttribute(
+                "syncResult",
+                "Создано событий: ${result.createdEvents}; сборов запущено: ${result.fundraisingStarted}; " +
+                    "пропущено (нет treasurer): ${result.skippedNoTreasurer}",
+            )
+            WorkspaceSyncResult.Status.BUSY -> redirectAttributes.addFlashAttribute("syncError", SYNC_BUSY_MESSAGE)
+            WorkspaceSyncResult.Status.RATE_LIMITED ->
+                redirectAttributes.addFlashAttribute("syncError", SYNC_RATE_LIMIT_MESSAGE)
+            WorkspaceSyncResult.Status.ERROR -> redirectAttributes.addFlashAttribute(
+                "syncError", result.message ?: "Не удалось выполнить синхронизацию команды",
+            )
+        }
+        return "redirect:/workspaces/$id/settings"
+    }
+
+    /**
+     * Передача прав администратора команды (только ADMIN — изоляция в
+     * [WorkspaceService.transferAdmin]: MEMBER / чужой workspace → 403). Цель — заявленный
+     * коллега этой команды; опционально actor понижается до MEMBER («передать права и стать
+     * участником» — confirm в UI). Бизнес-ошибки (незаявленная цель / сам себе / гард
+     * последнего ADMIN) — flash-ошибка на странице настроек (паттерн удаления коллеги).
+     */
+    @PostMapping("/{id}/transfer-admin")
+    fun transferAdmin(
+        @PathVariable id: Long,
+        @ModelAttribute("transferForm") @Valid form: TransferAdminForm,
+        binding: BindingResult,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        if (binding.hasErrors()) {
+            redirectAttributes.addFlashAttribute("transferError", "Выберите коллегу, которому передаёте права")
+            return "redirect:/workspaces/$id/settings"
+        }
+        try {
+            workspaceService.transferAdmin(id, userId, form.targetMemberId!!, form.demoteSelf)
+            redirectAttributes.addFlashAttribute(
+                "transferSuccess",
+                if (form.demoteSelf) "Права переданы — вы стали участником команды"
+                else "Права администратора переданы",
+            )
+            // После понижения себя actor больше не ADMIN — страница настроек для него
+            // недоступна (403), поэтому при понижении редирект на дашборд (flash рендерится
+            // там); без понижения — остаётся на странице настроек.
+            return if (form.demoteSelf) "redirect:/dashboard" else "redirect:/workspaces/$id/settings"
+        } catch (e: TransferAdminException) {
+            redirectAttributes.addFlashAttribute("transferError", e.message)
+            return "redirect:/workspaces/$id/settings"
+        }
     }
 
     /**
@@ -222,5 +312,11 @@ class WorkspaceController(
 
         const val INVALID_TIMEZONE_MESSAGE = "Невалидный часовой пояс (например, Europe/Moscow)"
         const val WINDOW_MESSAGE = "Окно сбора не может быть больше окна вишлиста"
+
+        /** Advisory-лок занят (крон / другой ручной прогон) — дружелюбное сообщение, не ошибка. */
+        const val SYNC_BUSY_MESSAGE = "Синхронизация уже идет, подождите"
+
+        /** Rate-limit ручной синхронизации: не чаще одного прогона в минуту на команду. */
+        const val SYNC_RATE_LIMIT_MESSAGE = "Синхронизация запускается не чаще одного раза в минуту — подождите"
     }
 }

@@ -94,19 +94,32 @@ class BirthdayWorkspaceProcessor(
      * ([applyPaymentReminders]) — MINOR-3 ревью M5: в день перехода плательщик уже получает
      * FUNDRAISING_START (remind 0); PAYMENT_REMINDER «вы ещё не отметили перевод» в тот же день
      * — сбивающий дубль. Напоминания начинаются со следующего дня.
+     *
+     * @return счётчики прогона для [WorkspaceProcessResult] (кроном результат игнорируется;
+     *         ручная синхронизация [WorkspaceSyncService] показывает их админу).
      */
     @Transactional
-    fun processWorkspace(workspace: Workspace, localToday: LocalDate) {
-        val workspaceId = workspace.id ?: return
-        autoCreateEvents(workspace, localToday)
-        val startedFundraising = applyWindowTransitions(workspace, localToday)
+    fun processWorkspace(workspace: Workspace, localToday: LocalDate): WorkspaceProcessResult {
+        val workspaceId = workspace.id ?: return WorkspaceProcessResult()
+        val createdEvents = autoCreateEvents(workspace, localToday)
+        val transitions = applyWindowTransitions(workspace, localToday)
         completePastEvents(workspace, localToday)
-        applyPaymentReminders(workspace, localToday, startedFundraising)
+        applyPaymentReminders(workspace, localToday, transitions.startedFundraising)
+        return WorkspaceProcessResult(
+            createdEvents = createdEvents,
+            fundraisingStarted = transitions.startedFundraising.size,
+            skippedNoTreasurer = transitions.skippedNoTreasurer,
+        )
     }
 
-    /** Шаг 1: автосоздание события на ближайший год для каждого member'а без события на этот год. */
-    private fun autoCreateEvents(workspace: Workspace, localToday: LocalDate) {
+    /**
+     * Шаг 1: автосоздание события на ближайший год для каждого member'а без события на этот год.
+     *
+     * @return количество событий, созданных В ЭТОМ прогоне (уже существовавшие не считаются).
+     */
+    private fun autoCreateEvents(workspace: Workspace, localToday: LocalDate): Int {
         val workspaceId = workspace.id!!
+        var created = 0
         for (member in workspaceMemberRepository.findByWorkspaceId(workspaceId)) {
             val memberId = member.id!!
             // Ближайший ДР: этот год, если дата не в прошлом, иначе следующий (§10, примечание M4).
@@ -118,58 +131,92 @@ class BirthdayWorkspaceProcessor(
             }
             try {
                 eventService.createEventInternal(workspaceId, memberId, year)
+                created++
             } catch (e: BirthdayEventDuplicateException) {
                 // TOCTOU-гонка (уникат (member, event_date) V5) — событие уже создано; пропускаем.
                 log.debug("Cron: событие для member={} на {} уже создано (гонка)", memberId, targetDate)
             }
         }
+        return created
+    }
+
+    /** Итог шага 2: id событий, перешедших в FUNDRAISING в этом прогоне, + число skip'ов без treasurer'а. */
+    private class WindowTransitions(
+        val startedFundraising: Set<Long>,
+        val skippedNoTreasurer: Int,
+    )
+
+    /** Исход перехода одного события в прогоне. */
+    private enum class TransitionOutcome {
+        /** Перешло в FUNDRAISING В ЭТОМ вызове. */
+        STARTED,
+
+        /** Перешло в WISH_REQUESTED (запрошен вишлист). */
+        WISH_REQUESTED,
+
+        /** Сбор не запущен: treasurer не назначен (событие остаётся в WISH_*). */
+        SKIPPED_NO_TREASURER,
+
+        /** Перехода не было (вне окна / статус не подходит / skip без treasurer-причины). */
+        NOT_APPLIED,
     }
 
     /**
      * Шаг 2: оконные переходы статусов для всех не-COMPLETED событий с `days_until >= 0`.
      *
-     * @return id событий, перешедших в FUNDRAISING В ЭТОМ прогоне (MINOR-3 ревью M5 —
-     *         исключаются из напоминаний [applyPaymentReminders]).
+     * @return [WindowTransitions] — id событий, перешедших в FUNDRAISING В ЭТОМ прогоне
+     *         (MINOR-3 ревью M5 — исключаются из напоминаний [applyPaymentReminders]),
+     *         и число событий, для которых сбор не запущен из-за отсутствия treasurer'а.
      */
-    private fun applyWindowTransitions(workspace: Workspace, localToday: LocalDate): Set<Long> {
+    private fun applyWindowTransitions(workspace: Workspace, localToday: LocalDate): WindowTransitions {
         val workspaceId = workspace.id!!
         val startedFundraising = mutableSetOf<Long>()
+        var skippedNoTreasurer = 0
         for (event in birthdayEventRepository.findByWorkspaceId(workspaceId)) {
             if (event.status == BirthdayEventStatus.COMPLETED) continue
             val eventId = event.id ?: continue
             val daysUntil = ChronoUnit.DAYS.between(localToday, event.eventDate)
             if (daysUntil < 0) continue // день рождения уже прошёл — завершает completePastEvents (M6, шаг 3)
             try {
-                if (applyTransitionForEvent(workspace, event, eventId, daysUntil)) {
-                    startedFundraising += eventId
+                when (applyTransitionForEvent(workspace, event, eventId, daysUntil)) {
+                    TransitionOutcome.STARTED -> startedFundraising += eventId
+                    TransitionOutcome.SKIPPED_NO_TREASURER -> skippedNoTreasurer++
+                    else -> Unit
                 }
             } catch (e: com.birthday.app.birthday.service.InvalidEventTransitionException) {
                 // Статус сменился параллельно (или недопустимый переход) — пропускаем, следующий прогон сверит.
                 log.debug("Cron: пропущен переход события {} (daysUntil={}): {}", eventId, daysUntil, e.message)
             }
         }
-        return startedFundraising
+        return WindowTransitions(startedFundraising, skippedNoTreasurer)
     }
 
     /**
      * Переход одного события в окне.
      *
-     * @return `true` если событие перешло в FUNDRAISING В ЭТОМ вызове (MINOR-3 — исключение
-     *         из напоминаний этого прогона); `false` — переход вишлиста, skip или вне окна.
+     * @return [TransitionOutcome] — STARTED (перешло в FUNDRAISING В ЭТОМ вызове; MINOR-3 —
+     *         исключение из напоминаний этого прогона), SKIPPED_NO_TREASURER (сбор не запущен —
+     *         treasurer не назначен) либо любой другой исход без перехода.
      */
-    private fun applyTransitionForEvent(workspace: Workspace, event: BirthdayEvent, eventId: Long, daysUntil: Long): Boolean {
+    private fun applyTransitionForEvent(
+        workspace: Workspace,
+        event: BirthdayEvent,
+        eventId: Long,
+        daysUntil: Long,
+    ): TransitionOutcome {
         val workspaceId = workspace.id!!
         // Взаимно исключающие переходы (else if): один переход на событие за прогон (см. KDoc класса).
         if (daysUntil <= workspace.askWishDaysBefore && event.status == BirthdayEventStatus.UPCOMING) {
             val updated = eventService.markWishRequestedInternal(eventId, workspaceId)
-            val birthdayMemberId = event.birthdayMemberId ?: return false
-            val member = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, birthdayMemberId)
+            val birthdayMemberId = event.birthdayMemberId
+            val member = birthdayMemberId?.let { workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, it) }
             if (member != null) {
                 // Outbox в той же транзакции (§4.6): WISH_REQUEST + ссылка вишлиста; канал по VK-правилу.
                 dispatcher.enqueueWishRequest(updated, member)
             } else {
                 log.warn("Cron: именинник member={} события {} не найден — WISH_REQUEST не поставлен", birthdayMemberId, eventId)
             }
+            return TransitionOutcome.WISH_REQUESTED
         } else if (daysUntil <= workspace.startFundraisingDaysBefore &&
             (event.status == BirthdayEventStatus.WISH_REQUESTED || event.status == BirthdayEventStatus.WISH_RECEIVED)
         ) {
@@ -184,7 +231,7 @@ class BirthdayWorkspaceProcessor(
             // ------------------------------------------------------------------
             val result = fundraisingTrigger.tryStartForEvent(event, workspace)
             if (result == FundraisingTriggerResult.STARTED) {
-                return true // перешло в FUNDRAISING этим прогоном — напоминания пропускаются (MINOR-3)
+                return TransitionOutcome.STARTED // перешло в FUNDRAISING этим прогоном — напоминания пропускаются (MINOR-3)
             }
             if (result == FundraisingTriggerResult.SKIPPED_NO_TREASURER) {
                 log.warn(
@@ -192,10 +239,11 @@ class BirthdayWorkspaceProcessor(
                         "(назначьте ответственного за сбор на странице события)",
                     eventId,
                 )
+                return TransitionOutcome.SKIPPED_NO_TREASURER
             }
-            return false
+            return TransitionOutcome.NOT_APPLIED
         }
-        return false
+        return TransitionOutcome.NOT_APPLIED
     }
 
     /**

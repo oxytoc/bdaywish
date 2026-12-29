@@ -8,6 +8,23 @@
     <!-- Flash: сохранение настроек / ротация invite-кода — M8.3: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSuccess}, null, 'alert')}"></th:block>
     <th:block th:replace="~{shared/alerts :: alert('info', ${inviteCodeRotated}, null, 'alert')}"></th:block>
+    <!-- Flash: передача прав администратора (успех/ошибка) — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${transferSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('error', ${transferError}, null, 'alert')}"></th:block>
+    <!-- Flash: ошибка ручной синхронизации (лок занят / rate-limit / невалидный TZ) — shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('error', ${syncError}, null, 'alert')}"></th:block>
+    <!-- Результат ручной синхронизации: счётчики + ссылки (дашборд / настройки / список событий).
+         Со ссылками внутри — вне shared/alerts (фрагмент для простого текста, см. его KDoc). -->
+    <div th:if="${syncResult != null}" class="alert alert-success" role="alert">
+        <div class="flex-1">
+            <span th:text="${syncResult}">Создано событий: 0; сборов запущено: 0; пропущено (нет treasurer): 0</span>
+            <div class="mt-2 flex flex-wrap gap-2">
+                <a class="btn btn-xs btn-ghost" th:href="@{/dashboard}">Дашборд</a>
+                <a class="btn btn-xs btn-ghost" th:href="@{/workspaces/{id}/settings(id=${workspaceId})}">Настройки команды</a>
+                <a class="btn btn-xs btn-ghost" th:href="@{/workspaces/{id}/events(id=${workspaceId})}">Список событий</a>
+            </div>
+        </div>
+    </div>
 
     <!-- Настройки команды (только ADMIN; права — в сервисе, MEMBER/чужой workspace → 403) -->
     <div class="card bg-base-100 shadow-xl">
@@ -80,6 +97,60 @@
 
                 <th:block th:replace="~{shared/forms/submit :: submit('Сохранить настройки', null)}"></th:block>
             </form>
+        </div>
+    </div>
+
+    <!-- Ручная синхронизация дней рождения команды (только ADMIN; права — в сервисе).
+         Прогон — под тем же advisory-локом, что и у планировщика: если команда сейчас
+         обрабатывается, появится сообщение «Синхронизация уже идет, подождите».
+         Не чаще одного раза в минуту на команду. -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Синхронизация дней рождения</h2>
+            <p class="text-sm opacity-70">
+                Ручной запуск обработки команды на её локальную дату: создание событий на ближайшие
+                дни рождения, переходы статусов, запуск сборов. Если планировщик сейчас обрабатывает
+                команду — повторите позже. Не чаще одного раза в минуту.
+            </p>
+            <form th:action="@{/workspaces/{id}/sync(id=${workspaceId})}" method="post" class="mt-2"
+                  data-confirm="Запустить синхронизацию команды сейчас?">
+                <button type="submit" class="btn btn-primary btn-sm">Синхронизировать</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Передача прав администратора команды (только ADMIN; права — в сервисе).
+         Цель — заявленный коллега с учётной записью (claimed); опционально actor понижается
+         до MEMBER. Гард «последний ADMIN»: понижение происходит только после повышения цели
+         (атомарно, в одной транзакции). -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Передача прав администратора</h2>
+            <p class="text-sm opacity-70">
+                Права администратора можно передать только заявленному коллеге — тому, кто активировал
+                учётную запись по инвайту.
+            </p>
+            <form th:action="@{/workspaces/{id}/transfer-admin(id=${workspaceId})}" method="post"
+                  class="space-y-3 mt-2"
+                  data-confirm="Передать права администратора выбранному коллеге?">
+                <label class="form-control w-full">
+                    <span class="label-text mb-1">Новый администратор</span>
+                    <select name="targetMemberId" class="select select-bordered w-full" required>
+                        <option value="">— выберите коллегу —</option>
+                        <option th:each="m : ${transferCandidates}" th:value="${m.id}"
+                                th:text="${m.displayName}">Коллега</option>
+                    </select>
+                </label>
+                <label class="label cursor-pointer justify-start gap-2">
+                    <input type="checkbox" name="demoteSelf" class="checkbox checkbox-sm">
+                    <span class="label-text">Передать права и стать участником (понизить себя до участника)</span>
+                </label>
+                <button type="submit" class="btn btn-primary btn-sm">Передать права</button>
+            </form>
+            <p th:if="${transferCandidates.isEmpty()}" class="text-sm opacity-70 mt-2">
+                Пока некому передать права — пригласите коллегу и дождитесь, пока он активирует
+                учётную запись по инвайту.
+            </p>
         </div>
     </div>
 

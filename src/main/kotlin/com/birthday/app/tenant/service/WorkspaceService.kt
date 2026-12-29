@@ -271,6 +271,52 @@ class WorkspaceService(
         return workspace.inviteCode
     }
 
+    /**
+     * Передача прав администратора команды. Только **ADMIN** этого workspace (изоляция:
+     * не-member / MEMBER → [AccessDeniedException] → 403).
+     *
+     * Цель — заявленный коллега ([userId] != null) ЭТОГО workspace (изоляция: коллега
+     * другой команды не найден по `findByWorkspaceIdAndId` → 403). Цель повышается до ADMIN;
+     * при [demoteSelf] actor понижается до MEMBER («передать права и стать участником»).
+     *
+     * **Гард «последний ADMIN» сохраняется порядком операций:** цель повышается ДО понижения
+     * actor'а, поэтому после понижения в команде остаётся хотя бы один ADMIN (цель) — понижение
+     * единственного админа «в пустоту» невозможно. Defensive-проверка счётчика ADMIN'ов после
+     * понижения откатывает транзакцию в аномальном случае (параллельная замена ролей) —
+     * команда никогда не остаётся без администратора. Мульти-ADMIN допустим (повторная передача
+     * уже ADMIN'у — no-op повышения + опциональное понижение actor'а).
+     *
+     * @throws TransferAdminException некорректная цель передачи (незаявленный коллега / сам
+     *         себе / после понижения не осталось ADMIN'ов) — контроллер показывает flash-ошибку.
+     * @throws AccessDeniedException actor не ADMIN workspace; цель — не member этого workspace.
+     */
+    @Transactional
+    fun transferAdmin(workspaceId: Long, actorUserId: Long, targetMemberId: Long, demoteSelf: Boolean) {
+        requireAdmin(workspaceId, actorUserId, "Передача прав доступна только администратору команды")
+        val self = workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, actorUserId)
+            ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        if (targetMemberId == self.id) {
+            throw TransferAdminException("Нельзя передать права самому себе")
+        }
+        // Изоляция: коллега ДРУГОЙ команды не найден в этом workspace → 403.
+        val target = workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, targetMemberId)
+            ?: throw AccessDeniedException("Коллега не найдена в этой команде")
+        if (target.userId == null) {
+            throw TransferAdminException("Права можно передать только заявленному коллеге с учётной записью")
+        }
+
+        // Атомарно в одной транзакции: сначала повышение цели, затем (опционально) понижение себя.
+        target.role = WorkspaceMemberRole.ADMIN
+        if (demoteSelf) {
+            self.role = WorkspaceMemberRole.MEMBER
+            // Defensive-гард: после понижения должен остаться хотя бы один ADMIN (по порядку
+            // операций он уже есть — цель; проверка страхует от параллельных изменений ролей).
+            if (workspaceMemberRepository.countByWorkspaceIdAndRole(workspaceId, WorkspaceMemberRole.ADMIN) == 0L) {
+                throw TransferAdminException("В команде должен остаться хотя бы один администратор")
+            }
+        }
+    }
+
     private fun requireAdmin(workspaceId: Long, actorUserId: Long, message: String) {
         val role = roleInWorkspace(workspaceId, actorUserId)
             ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
@@ -314,6 +360,13 @@ class WorkspaceService(
      */
     fun roleInWorkspace(workspaceId: Long, userId: Long): WorkspaceMemberRole? =
         workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)?.role
+
+    /**
+     * Id записи member'а пользователя в workspace (null — не member). Для UI: исключение
+     * самого себя из кандидатов передачи прав администратора.
+     */
+    fun findMemberId(workspaceId: Long, userId: Long): Long? =
+        workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)?.id
 
     private fun isMember(workspaceId: Long, userId: Long): Boolean =
         workspaceMemberRepository.existsByWorkspaceIdAndUserId(workspaceId, userId)
