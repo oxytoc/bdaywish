@@ -265,9 +265,8 @@ class EventController(
                 EventSettingsForm(
                     treasurerMemberId = detail.treasurerMemberId,
                     paymentMethod = detail.customPaymentMethod?.name,
-                    paymentAccount = detail.customPaymentAccount,
                     paymentBank = detail.customPaymentBank,
-                ),
+                ).also { it.paymentAccount = detail.customPaymentAccount },
             )
         }
         // Права на таблицу сбора (§13.7): ADMIN workspace или treasurer ЭТОГО события —
@@ -401,7 +400,6 @@ class EventController(
         const val INVALID_PAYMENT_METHOD_MESSAGE = "Некорректный способ оплаты"
         private val VALID_PAYMENT_METHODS = setOf(
             PaymentMethodType.PHONE_SBP.name,
-            PaymentMethodType.CARD.name,
         )
         private const val FALLBACK_MEMBER_NAME = "Коллега"
     }

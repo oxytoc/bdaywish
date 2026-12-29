@@ -99,18 +99,27 @@
 
                 <label th:replace="~{shared/forms/field :: field('Способ оплаты (переопределение)', 'paymentMethod', ~{:: paymentMethodControl}, null, null)}">
                     <th:block th:fragment="paymentMethodControl">
+                        <!-- Реквизиты — только СБП: legacy-CARD не предлагается (read-only).
+                             Если у события сохранён legacy-CARD — показываем его как есть
+                             (инфо-блок ниже), новый выбор недоступен. -->
                         <select th:field="*{paymentMethod}" class="select select-bordered w-full">
                             <option value="">— из команды —</option>
                             <option value="PHONE_SBP">СБП</option>
-                            <option value="CARD">Карта</option>
                         </select>
                     </th:block>
                 </label>
 
-                <label th:replace="~{shared/forms/field :: field('Счёт / телефон / маска карты (переопределение)', 'paymentAccount', ~{:: paymentAccountControl}, 'Полный номер карты не храним (PCI DSS, §4.2).', 'label-text-alt mt-1')}">
+                <!-- Legacy-переопределение «Карта»: отображается как есть, редактированию не подлежит -->
+                <div th:if="${detail.customPaymentMethod != null and detail.customPaymentMethod.name() == 'CARD'}"
+                     class="alert alert-info">
+                    <span>У события сохранён устаревший способ оплаты «Карта» — отображается плательщикам как есть.
+                        Выбор «— из команды —» сбросит переопределение; новый способ — только СБП.</span>
+                </div>
+
+                <label th:replace="~{shared/forms/field :: field('Телефон СБП (переопределение)', 'paymentAccount', ~{:: paymentAccountControl}, 'Формат +7XXXXXXXXXX. Пустое поле → реквизиты команды.', 'label-text-alt mt-1')}">
                     <th:block th:fragment="paymentAccountControl">
-                        <input th:field="*{paymentAccount}" type="text" class="input input-bordered w-full"
-                               placeholder="Например: +7 900 ...-..-.. или 1234 56**">
+                        <input th:field="*{paymentAccount}" type="tel" class="input input-bordered w-full"
+                               inputmode="tel" data-phone-mask placeholder="+7 (900) 000-00-00">
                     </th:block>
                 </label>
 
@@ -138,5 +147,7 @@
 </main>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>
+<!-- Маска телефона СБП на поле override-реквизитов (CSP-safe: внешний файл, без inline) -->
+<script th:src="@{/js/phone-mask.js}"></script>
 </body>
 </html>

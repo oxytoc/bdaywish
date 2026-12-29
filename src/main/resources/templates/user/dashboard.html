@@ -59,6 +59,10 @@
                    class="btn btn-primary btn-sm">Управление участниками</a>
                 <a th:href="@{/workspaces/{id}/events(id=${activeWorkspace.id})}"
                    class="btn btn-primary btn-sm">События</a>
+                <!-- Настройки команды (M9): только ADMIN (role-gating в сервисе, MEMBER → 403) -->
+                <a th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
+                   th:href="@{/workspaces/{id}/settings(id=${activeWorkspace.id})}"
+                   class="btn btn-primary btn-sm btn-outline">Настройки</a>
             </div>
             <!-- Удаление команды (M6, PLAN.md §5 M6/§13.12): только ADMIN (role-gating в сервисе);
                  каскад всех данных команды — БД; JS-подтверждение (необратимо) — M6b1:

@@ -1,6 +1,8 @@
 package com.birthday.app.tenant.controller
 
+import com.birthday.app.colleague.service.MemberService
 import com.birthday.app.tenant.dto.WorkspaceCreateForm
+import com.birthday.app.tenant.dto.WorkspaceSettingsForm
 import com.birthday.app.tenant.service.WorkspaceService
 import com.birthday.app.user.repository.UserRepository
 import jakarta.servlet.http.HttpSession
@@ -15,7 +17,9 @@ import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Экраны создания и переключения команды (PLAN.md §5 M1.3, §6 сценарий 1).
@@ -34,6 +38,7 @@ import java.time.LocalDate
 class WorkspaceController(
     private val workspaceService: WorkspaceService,
     private val userRepository: UserRepository,
+    private val memberService: MemberService,
 ) {
 
     @GetMapping("/new")
@@ -88,6 +93,104 @@ class WorkspaceController(
     }
 
     /**
+     * Страница настроек команды (только ADMIN — изоляция в
+     * [WorkspaceService.getSettings]: MEMBER / чужой workspace → 403). Модель: предзаполненная
+     * форма, invite-код, кандидаты treasurer'а (все коллеги команды — для каждого события
+     * именинник исключается автоматически при создании события).
+     */
+    @GetMapping("/{id}/settings")
+    fun settingsPage(
+        @PathVariable id: Long,
+        authentication: Authentication,
+        session: HttpSession,
+        model: Model,
+    ): String {
+        val userId = currentUserId(authentication)
+        addNavbarModel(authentication, session, model)
+        val settings = workspaceService.getSettings(id, userId)
+        model.addAttribute("form", settings.form)
+        model.addAttribute("inviteCode", settings.inviteCode)
+        model.addAttribute("members", memberService.listMembers(id, userId))
+        model.addAttribute("workspaceId", id)
+        return "user/workspaces/settings"
+    }
+
+    /**
+     * Сохранение настроек команды (только ADMIN — изоляция в
+     * [WorkspaceService.updateSettings]). Кросс-валидации вне jakarta-аннотаций:
+     * часовой пояс — валидный ZoneId; окно сбора ≤ окно вишлиста. Ошибки → перерисовка
+     * страницы с submitted-значениями (атрибут `form` уже связан @ModelAttribute).
+     */
+    @PostMapping("/{id}/settings")
+    fun saveSettings(
+        @PathVariable id: Long,
+        @ModelAttribute("form") @Valid form: WorkspaceSettingsForm,
+        binding: BindingResult,
+        authentication: Authentication,
+        session: HttpSession,
+        model: Model,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        addNavbarModel(authentication, session, model)
+        validateTimezone(form, binding)
+        validateFundraisingWindow(form, binding)
+        if (binding.hasErrors()) {
+            return rerenderSettings(id, userId, model)
+        }
+        workspaceService.updateSettings(id, userId, form)
+        redirectAttributes.addFlashAttribute("settingsSuccess", "Настройки команды сохранены")
+        return "redirect:/workspaces/$id/settings"
+    }
+
+    /**
+     * Ротация invite-кода (только ADMIN): новый код вместо старого — старый перестаёт
+     * находится по `findByInviteCode`. После ротации — редирект на страницу настроек
+     * с flash-сообщением (новый код рендерится из свежего чтения БД).
+     */
+    @PostMapping("/{id}/settings/invite-code/rotate")
+    fun rotateInviteCode(
+        @PathVariable id: Long,
+        authentication: Authentication,
+        redirectAttributes: RedirectAttributes,
+    ): String {
+        val userId = currentUserId(authentication)
+        workspaceService.rotateInviteCode(id, userId)
+        redirectAttributes.addFlashAttribute("inviteCodeRotated", "Invite-код обновлён")
+        return "redirect:/workspaces/$id/settings"
+    }
+
+    /** Часовой пояс — валидный `ZoneId` (иначе расчёт «за N дней» и кроны сломаются). */
+    private fun validateTimezone(form: WorkspaceSettingsForm, binding: BindingResult) {
+        val timezone = form.timezone.trim()
+        if (timezone.isEmpty() || runCatching { ZoneId.of(timezone) }.isFailure) {
+            binding.rejectValue("timezone", "settings.timezone.invalid", INVALID_TIMEZONE_MESSAGE)
+        }
+    }
+
+    /** Окно сбора не может быть больше окна вишлиста (сбор стартует внутри окна вишлиста). */
+    private fun validateFundraisingWindow(form: WorkspaceSettingsForm, binding: BindingResult) {
+        val ask = form.askWishDaysBefore
+        val fundraising = form.startFundraisingDaysBefore
+        if (ask != null && fundraising != null && fundraising > ask) {
+            binding.rejectValue("startFundraisingDaysBefore", "settings.window.invalid", WINDOW_MESSAGE)
+        }
+    }
+
+    /**
+     * Перерисовка страницы настроек с ошибками формы: `form` уже в модели (submitted-значения
+     * + BindingResult); добавляются invite-код и кандидаты treasurer'а. requireAdmin внутри
+     * [WorkspaceService.getSettings] — MEMBER / чужой workspace получают 403 вместо рендера.
+     */
+    private fun rerenderSettings(workspaceId: Long, userId: Long, model: Model): String {
+        val settings = workspaceService.getSettings(workspaceId, userId)
+        model.addAttribute("inviteCode", settings.inviteCode)
+        model.addAttribute("members", memberService.listMembers(workspaceId, userId))
+        model.addAttribute("workspaceId", workspaceId)
+        return "user/workspaces/settings"
+    }
+
+    /**
      * Возрастная граница ДР создателя (~120 лет): ДР раньше, чем today − 120 лет, — ошибка.
      * Стандартной jakarta-валидации на «не старше N лет» нет, поэтому вручную.
      */
@@ -116,5 +219,8 @@ class WorkspaceController(
     companion object {
         /** Верхняя возрастная граница ДР создателя команды (реалистичный максимум). */
         const val MAX_AGE_YEARS = 120L
+
+        const val INVALID_TIMEZONE_MESSAGE = "Невалидный часовой пояс (например, Europe/Moscow)"
+        const val WINDOW_MESSAGE = "Окно сбора не может быть больше окна вишлиста"
     }
 }

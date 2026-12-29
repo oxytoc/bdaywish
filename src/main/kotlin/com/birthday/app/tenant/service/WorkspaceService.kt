@@ -1,5 +1,7 @@
 package com.birthday.app.tenant.service
 
+import com.birthday.app.tenant.dto.WorkspaceSettingsData
+import com.birthday.app.tenant.dto.WorkspaceSettingsForm
 import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.Workspace
 import com.birthday.app.tenant.model.WorkspaceMember
@@ -10,6 +12,7 @@ import com.birthday.app.user.repository.UserRepository
 import jakarta.servlet.http.HttpSession
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
+import java.time.ZoneId
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -174,6 +177,107 @@ class WorkspaceService(
      */
     internal fun memberCount(workspaceId: Long): Int =
         workspaceMemberRepository.findByWorkspaceId(workspaceId).size
+
+    /**
+     * Данные страницы настроек команды: предзаполненная форма + invite-код.
+     *
+     * Только **ADMIN** workspace (изоляция: не-member / MEMBER → [AccessDeniedException] → 403 —
+     * страница настроек не должна рендериться тому, кто не может её сохранять).
+     *
+     * Реквизиты формы предзаполняются из сущности; телефон проходит через сеттер формы
+     * (нормализация — legacy-значение вида `8XXXXXXXXXX` отображается канонично).
+     */
+    @Transactional(readOnly = true)
+    fun getSettings(workspaceId: Long, actorUserId: Long): WorkspaceSettingsData {
+        requireAdmin(workspaceId, actorUserId, "Настройки команды доступны только администратору команды")
+        val workspace = workspaceRepository.findById(workspaceId)
+            .orElseThrow { AccessDeniedException("Workspace $workspaceId не найден") }
+        return WorkspaceSettingsData(
+            form = WorkspaceSettingsForm(
+                name = workspace.name,
+                timezone = workspace.timezone,
+                askWishDaysBefore = workspace.askWishDaysBefore,
+                startFundraisingDaysBefore = workspace.startFundraisingDaysBefore,
+                defaultAmount = workspace.defaultAmount,
+                defaultTreasurerMemberId = workspace.defaultTreasurerMemberId,
+                paymentBank = workspace.paymentBankName,
+            ).also { it.paymentAccount = workspace.paymentAccount },
+            inviteCode = workspace.inviteCode,
+        )
+    }
+
+    /**
+     * Сохранение настроек команды. Только **ADMIN** workspace (изоляция: не-member / MEMBER /
+     * чужой workspace → [AccessDeniedException] → 403).
+     *
+     * Инварианты (помимо валидаций формы): окно сбора не может быть больше окна вишлиста;
+     * treasurer по умолчанию обязан быть членом ЭТОГО workspace; часовой пояс — валидный
+     * `ZoneId`. Реквизиты СБП пишутся через сущность — at-rest шифрование обеспечивает
+     * [com.birthday.app.common.EncryptedStringConverter]. Способ сбора после сохранения —
+     * всегда `PHONE_SBP` (реквизиты команды — только перевод по телефону СБП; legacy-CARD
+     * в БД остаётся до первого сохранения настроек и миграет на СБП).
+     *
+     * @throws IllegalArgumentException нарушены инварианты (защита от прямого вызова сервиса
+     *         мимо формы с её кросс-валидациями).
+     */
+    @Transactional
+    fun updateSettings(workspaceId: Long, actorUserId: Long, form: WorkspaceSettingsForm): Workspace {
+        requireAdmin(workspaceId, actorUserId, "Настройки команды доступны только администратору команды")
+        val workspace = workspaceRepository.findById(workspaceId)
+            .orElseThrow { AccessDeniedException("Workspace $workspaceId не найден") }
+
+        val askDays = form.askWishDaysBefore
+            ?: throw IllegalArgumentException("Не задано окно запроса вишлиста")
+        val fundraisingDays = form.startFundraisingDaysBefore
+            ?: throw IllegalArgumentException("Не задано окно старта сбора")
+        require(fundraisingDays <= askDays) {
+            "Окно сбора ($fundraisingDays дн.) не может быть больше окна вишлиста ($askDays дн.)"
+        }
+        val amount = form.defaultAmount ?: throw IllegalArgumentException("Не задана сумма взноса по умолчанию")
+        val timezone = form.timezone.trim()
+        runCatching { ZoneId.of(timezone) }.getOrElse {
+            throw IllegalArgumentException("Невалидный часовой пояс: $timezone")
+        }
+        val treasurerId = form.defaultTreasurerMemberId
+        if (treasurerId != null) {
+            // Treasurer по умолчанию — член ЭТОГО workspace (изоляция, правило 1 AGENTS.md).
+            workspaceMemberRepository.findByWorkspaceIdAndId(workspaceId, treasurerId)
+                ?: throw AccessDeniedException("Коллега не найдена в этом workspace")
+        }
+
+        workspace.name = form.name.trim()
+        workspace.timezone = timezone
+        workspace.askWishDaysBefore = askDays
+        workspace.startFundraisingDaysBefore = fundraisingDays
+        workspace.defaultAmount = amount
+        workspace.defaultTreasurerMemberId = treasurerId
+        workspace.paymentAccount = form.paymentAccount
+        workspace.paymentBankName = form.paymentBank?.trim()?.takeIf { it.isNotEmpty() }
+        workspace.paymentMethodType = PaymentMethodType.PHONE_SBP
+        return workspace
+    }
+
+    /**
+     * Ротация invite-кода команды: новый криптостойкий уникальный код (старый перестаёт
+     * находится по `findByInviteCode`). Только **ADMIN** workspace (изоляция: не-member /
+     * MEMBER → [AccessDeniedException] → 403). Возвращает новый код.
+     */
+    @Transactional
+    fun rotateInviteCode(workspaceId: Long, actorUserId: Long): String {
+        requireAdmin(workspaceId, actorUserId, "Ротация invite-кода доступна только администратору команды")
+        val workspace = workspaceRepository.findById(workspaceId)
+            .orElseThrow { AccessDeniedException("Workspace $workspaceId не найден") }
+        workspace.inviteCode = generateUniqueInviteCode()
+        return workspace.inviteCode
+    }
+
+    private fun requireAdmin(workspaceId: Long, actorUserId: Long, message: String) {
+        val role = roleInWorkspace(workspaceId, actorUserId)
+            ?: throw AccessDeniedException("Нет доступа к workspace $workspaceId")
+        if (role != WorkspaceMemberRole.ADMIN) {
+            throw AccessDeniedException(message)
+        }
+    }
 
     /**
      * Удаляет workspace ВМЕСТЕ со всеми данными команды (M6, PLAN.md §5 M6/§13.12, §4.7

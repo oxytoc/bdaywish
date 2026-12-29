@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layouts/base :: head('Настройки команды — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<div th:replace="~{layouts/base :: navbar}"></div>
+
+<main class="mx-auto max-w-2xl p-4 space-y-4">
+    <!-- Flash: сохранение настроек / ротация invite-кода — M8.3: shared/alerts -->
+    <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSuccess}, null, 'alert')}"></th:block>
+    <th:block th:replace="~{shared/alerts :: alert('info', ${inviteCodeRotated}, null, 'alert')}"></th:block>
+
+    <!-- Настройки команды (только ADMIN; права — в сервисе, MEMBER/чужой workspace → 403) -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h1 class="card-title text-xl">Настройки команды</h1>
+
+            <form th:action="@{/workspaces/{id}/settings(id=${workspaceId})}" th:object="${form}" method="post"
+                  class="space-y-4">
+                <!-- M8.3: общий блок ошибок валидации (shared/forms/errors) -->
+                <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
+
+                <!-- M8.3: обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint -->
+                <label th:replace="~{shared/forms/field :: field('Название команды', 'name', ~{:: nameControl}, null, null)}">
+                    <th:block th:fragment="nameControl">
+                        <input type="text" th:field="*{name}" class="input input-bordered w-full"
+                               maxlength="100" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Часовой пояс', 'timezone', ~{:: timezoneControl}, 'IANA-формат, например Europe/Moscow. Используется для расчёта «за N дней до ДР» и запуска сборов.', 'label-text-alt')}">
+                    <th:block th:fragment="timezoneControl">
+                        <input type="text" th:field="*{timezone}" class="input input-bordered w-full"
+                               placeholder="Europe/Moscow" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Запрос вишлиста — за N дней до ДР', 'askWishDaysBefore', ~{:: askWishControl}, 'От 1 до 365 дней.', 'label-text-alt')}">
+                    <th:block th:fragment="askWishControl">
+                        <input type="number" th:field="*{askWishDaysBefore}" class="input input-bordered w-full"
+                               min="1" max="365" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Старт сбора — за N дней до ДР', 'startFundraisingDaysBefore', ~{:: fundraisingControl}, 'От 1 до 365 дней. Не может быть больше окна вишлиста.', 'label-text-alt')}">
+                    <th:block th:fragment="fundraisingControl">
+                        <input type="number" th:field="*{startFundraisingDaysBefore}" class="input input-bordered w-full"
+                               min="1" max="365" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Сумма взноса по умолчанию, ₽', 'defaultAmount', ~{:: amountControl}, 'Больше нуля. Используется при создании взносов события.', 'label-text-alt')}">
+                    <th:block th:fragment="amountControl">
+                        <input type="number" th:field="*{defaultAmount}" class="input input-bordered w-full"
+                               min="1" required>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Treasurer по умолчанию', 'defaultTreasurerMemberId', ~{:: treasurerControl}, 'Для каждого события именинник исключается автоматически.', 'label-text-alt')}">
+                    <th:block th:fragment="treasurerControl">
+                        <select th:field="*{defaultTreasurerMemberId}" class="select select-bordered w-full">
+                            <option value="">— не назначен —</option>
+                            <option th:each="m : ${members}" th:value="${m.id}" th:text="${m.displayName}">Коллега</option>
+                        </select>
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Телефон СБП', 'paymentAccount', ~{:: phoneControl}, 'Формат +7XXXXXXXXXX. Хранится в зашифрованном виде; показывается плательщикам на странице взноса.', 'label-text-alt')}">
+                    <th:block th:fragment="phoneControl">
+                        <input type="tel" th:field="*{paymentAccount}" class="input input-bordered w-full"
+                               inputmode="tel" data-phone-mask placeholder="+7 (900) 000-00-00">
+                    </th:block>
+                </label>
+
+                <label th:replace="~{shared/forms/field :: field('Банк / получатель', 'paymentBank', ~{:: bankControl}, null, null)}">
+                    <th:block th:fragment="bankControl">
+                        <input type="text" th:field="*{paymentBank}" class="input input-bordered w-full"
+                               maxlength="200" placeholder="Например: Т-Банк, Иван И.">
+                    </th:block>
+                </label>
+
+                <th:block th:replace="~{shared/forms/submit :: submit('Сохранить настройки', null)}"></th:block>
+            </form>
+        </div>
+    </div>
+
+    <!-- Invite-код команды: показать + копировать (static/js/clipboard.js) + ротация -->
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+            <h2 class="card-title text-lg">Invite-код команды</h2>
+            <p class="text-sm opacity-70">
+                Код приглашения в команду — поделитесь с коллегами, они смогут присоединиться сами.
+            </p>
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+                <span id="invite-code" class="font-mono badge badge-outline" th:text="${inviteCode}">code</span>
+                <button type="button" class="btn btn-sm btn-outline" data-copy-target="invite-code">Копировать</button>
+            </div>
+            <!-- Ротация: новый код вместо старого (data-confirm → static/js/confirm-forms.js) -->
+            <form th:action="@{/workspaces/{id}/settings/invite-code/rotate(id=${workspaceId})}" method="post"
+                  class="mt-3"
+                  data-confirm="Выпустить новый invite-код? Старый код перестанет действовать.">
+                <button type="submit" class="btn btn-sm btn-outline btn-error">Выпустить новый код</button>
+            </form>
+        </div>
+    </div>
+
+    <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+<!-- Маска телефона + копирование invite-кода (CSP-safe: внешние файлы, без inline) -->
+<script th:src="@{/js/phone-mask.js}"></script>
+<script th:src="@{/js/clipboard.js}"></script>
+</body>
+</html>

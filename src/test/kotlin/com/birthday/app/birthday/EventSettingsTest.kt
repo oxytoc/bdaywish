@@ -4,6 +4,7 @@ import com.birthday.app.birthday.model.BirthdayEventStatus
 import com.birthday.app.birthday.repository.BirthdayEventRepository
 import com.birthday.app.birthday.service.BirthdayMemberTreasurerException
 import com.birthday.app.birthday.service.EventService
+import com.birthday.app.payment.service.PaymentDetailsResolver
 import com.birthday.app.tenant.model.PaymentMethodType
 import com.birthday.app.tenant.model.Workspace
 import com.birthday.app.tenant.model.WorkspaceMember
@@ -83,6 +84,9 @@ class EventSettingsTest {
     private lateinit var eventService: EventService
 
     @Autowired
+    private lateinit var paymentDetailsResolver: PaymentDetailsResolver
+
+    @Autowired
     private lateinit var passwordEncoder: PasswordEncoder
 
     @BeforeEach
@@ -98,15 +102,15 @@ class EventSettingsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `settings — ADMIN назначает treasurer и кастомные реквизиты (jsonb round-trip)`() {
+    fun `settings — ADMIN назначает treasurer и кастомные реквизиты (jsonb round-trip, телефон нормализуется)`() {
         val s = setup()
         val newTreasurer = newMember(s.ws.id!!, "Новый казначей", LocalDate.of(1990, 8, 8))
 
         mockMvc.perform(
             post(settingsPath(s)).session(s.adminSession).with(csrf())
                 .param("treasurerMemberId", newTreasurer.id.toString())
-                .param("paymentMethod", "CARD")
-                .param("paymentAccount", "5555 44**")
+                .param("paymentMethod", "PHONE_SBP")
+                .param("paymentAccount", "8 (999) 123-45-67")
                 .param("paymentBank", "Личный банк")
         )
             .andExpect(status().is3xxRedirection())
@@ -114,9 +118,104 @@ class EventSettingsTest {
 
         val event = reload(s.event.id!!)
         assertThat(event.treasurerMemberId).isEqualTo(newTreasurer.id)
+        // Телефон нормализован до валидации/сохранения: 8 (999) 123-45-67 → +79991234567
         assertThat(event.customPaymentDetails).isEqualTo(
-            mapOf("method" to "CARD", "account" to "5555 44**", "bank" to "Личный банк"),
+            mapOf("method" to "PHONE_SBP", "account" to "+79991234567", "bank" to "Личный банк"),
         )
+    }
+
+    @Test
+    fun `settings — CARD (legacy) в форме → ошибка валидации, реквизиты не сохранены (только СБП)`() {
+        val s = setup()
+
+        mockMvc.perform(
+            post(settingsPath(s)).session(s.adminSession).with(csrf())
+                .param("paymentMethod", "CARD")
+                .param("paymentAccount", "+79991234567")
+        )
+            .andExpect(status().isOk())
+            .andExpect(view().name("user/events/detail"))
+            .andExpect(model().attributeHasFieldErrors("form", "paymentMethod"))
+            .andExpect(content().string(containsString("Некорректный способ оплаты")))
+
+        assertThat(reload(s.event.id!!).customPaymentDetails).isNull()
+    }
+
+    @Test
+    fun `settings — legacy CARD в БД читается и отображается как есть (read-only, без выбора CARD в UI)`() {
+        val s = setup()
+        val event = reload(s.event.id!!)
+        event.customPaymentDetails = mapOf("method" to "CARD", "account" to "5555 44**", "bank" to "Личный банк")
+        birthdayEventRepository.saveAndFlush(event)
+
+        // Резолвер legacy-CARD отображает как есть (способ + реквизиты без изменений)
+        val details = paymentDetailsResolver.resolve(
+            reload(s.event.id!!),
+            workspaceRepository.findById(s.ws.id!!).orElseThrow(),
+        )
+        assertThat(details.method).isEqualTo(PaymentMethodType.CARD)
+        assertThat(details.account).isEqualTo("5555 44**")
+
+        // Детальная страница: legacy-значение в форме (prefill) + инфо-блок, опции CARD в select нет
+        mockMvc.perform(get(eventPath(s)).session(s.adminSession))
+            .andExpect(status().isOk())
+            .andExpect(view().name("user/events/detail"))
+            // Legacy-значение prefill-ится в форму (телефон не нормализуется — маска карты)
+            .andExpect(content().string(containsString("5555 44**")))
+            .andExpect(content().string(containsString("устаревший способ оплаты «Карта»")))
+            .andExpect(content().string(not(containsString("<option value=\"CARD\">"))))
+    }
+
+    @Test
+    fun `settings — legacy-CARD override события — очистка полей снимает override, treasurer сохраняется`() {
+        val s = setup()
+        val event = reload(s.event.id!!)
+        event.customPaymentDetails = mapOf("method" to "CARD", "account" to "5555 44**", "bank" to "Личный банк")
+        birthdayEventRepository.saveAndFlush(event)
+        val treasurer = newMember(s.ws.id!!, "Казначей", LocalDate.of(1991, 2, 2))
+
+        // Пустые реквизиты (legacy-маска карты очищена) + treasurer → сохранение проходит;
+        // override сбрасывается (customPaymentDetails = null → method/account/bank — fallback на workspace)
+        mockMvc.perform(
+            post(settingsPath(s)).session(s.adminSession).with(csrf())
+                .param("treasurerMemberId", treasurer.id.toString())
+                .param("paymentMethod", "")
+                .param("paymentAccount", "")
+                .param("paymentBank", "")
+        )
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl(eventPath(s)))
+
+        val reloaded = reload(s.event.id!!)
+        assertThat(reloaded.treasurerMemberId).isEqualTo(treasurer.id)
+        assertThat(reloaded.customPaymentDetails).isNull()
+    }
+
+    @Test
+    fun `settings — телефон СБП — мусор → ошибка поля, валидный телефон проходит`() {
+        val s = setup()
+
+        // Мусор → ошибка поля paymentAccount, реквизиты не сохранены
+        mockMvc.perform(
+            post(settingsPath(s)).session(s.adminSession).with(csrf())
+                .param("paymentMethod", "PHONE_SBP")
+                .param("paymentAccount", "abc")
+        )
+            .andExpect(status().isOk())
+            .andExpect(view().name("user/events/detail"))
+            .andExpect(model().attributeHasFieldErrors("form", "paymentAccount"))
+            .andExpect(content().string(containsString("Телефон СБП в формате +7XXXXXXXXXX")))
+        assertThat(reload(s.event.id!!).customPaymentDetails).isNull()
+
+        // Валидный телефон (с маской) проходит и нормализуется
+        mockMvc.perform(
+            post(settingsPath(s)).session(s.adminSession).with(csrf())
+                .param("paymentMethod", "PHONE_SBP")
+                .param("paymentAccount", "+7 (912) 345-67-89")
+        )
+            .andExpect(status().is3xxRedirection())
+        assertThat(reload(s.event.id!!).customPaymentDetails)
+            .isEqualTo(mapOf("method" to "PHONE_SBP", "account" to "+79123456789"))
     }
 
     @Test
@@ -125,8 +224,8 @@ class EventSettingsTest {
         // Сначала сохраняем override
         mockMvc.perform(
             post(settingsPath(s)).session(s.adminSession).with(csrf())
-                .param("paymentMethod", "CARD")
-                .param("paymentAccount", "5555 44**")
+                .param("paymentMethod", "PHONE_SBP")
+                .param("paymentAccount", "+79991234567")
         )
             .andExpect(status().is3xxRedirection())
         assertThat(reload(s.event.id!!).customPaymentDetails).isNotNull()
@@ -238,7 +337,7 @@ class EventSettingsTest {
 
         mockMvc.perform(
             post(settingsPath(s)).session(s.adminSession).with(csrf())
-                .param("paymentMethod", "CARD")
+                .param("paymentMethod", "PHONE_SBP")
                 .param("paymentAccount", tooLong)
                 .param("paymentBank", tooLong)
         )
@@ -249,11 +348,12 @@ class EventSettingsTest {
             .andExpect(content().string(containsString("не длиннее 200 символов")))
         assertThat(reload(s.event.id!!).customPaymentDetails).isNull()
 
-        // Граница: ровно 200 символов — валидно (сохраняется)
+        // Граница: банк ровно 200 символов + валидный телефон — валидно (сохраняется)
         mockMvc.perform(
             post(settingsPath(s)).session(s.adminSession).with(csrf())
-                .param("paymentMethod", "CARD")
-                .param("paymentAccount", "x".repeat(200))
+                .param("paymentMethod", "PHONE_SBP")
+                .param("paymentAccount", "+79991234567")
+                .param("paymentBank", "x".repeat(200))
         )
             .andExpect(status().is3xxRedirection())
         assertThat(reload(s.event.id!!).customPaymentDetails).isNotNull()
