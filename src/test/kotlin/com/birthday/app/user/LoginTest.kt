@@ -167,7 +167,10 @@ class LoginTest {
     }
 
     @Test
-    fun `csrf - POST register без CSRF токена даёт 403`() {
+    fun `csrf - POST register без CSRF токена отклоняется дружелюбным редиректом`() {
+        // Формат отказа — редирект на /login?expired (CustomAccessDeniedHandler: HTML-запрос
+        // без Accept → browser-ветка «сессия истекла»; раньше был голый 403). Отказ намерен:
+        // запрос НЕ обрабатывается (пользователь не создаётся).
         mockMvc.perform(
             post("/register")
                 .param("email", "csrf-${UUID.randomUUID()}@example.com")
@@ -176,7 +179,8 @@ class LoginTest {
                 .param("consent", "true")
             // намеренно БЕЗ .with(csrf())
         )
-            .andExpect(status().isForbidden())
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/login?expired"))
     }
 
     @Test

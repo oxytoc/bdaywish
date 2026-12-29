@@ -26,9 +26,13 @@ class RateLimitConfig {
     fun rateLimitClock(): Clock = Clock.systemUTC()
 
     @Bean
-    fun rateLimitFilterRegistration(properties: RateLimitProperties, clock: Clock): FilterRegistrationBean<RateLimitFilter> {
+    fun rateLimitFilterRegistration(
+        properties: RateLimitProperties,
+        clock: Clock,
+        errorResponder: ErrorResponder,
+    ): FilterRegistrationBean<RateLimitFilter> {
         val registration = FilterRegistrationBean(
-            RateLimitFilter(properties, clock),
+            RateLimitFilter(properties, clock, errorResponder),
         )
         registration.addUrlPatterns(
             RateLimitFilter.REGISTER_PATH,

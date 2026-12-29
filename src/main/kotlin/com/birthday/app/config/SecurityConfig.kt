@@ -75,7 +75,10 @@ class SecurityConfig {
      * Контроллер — `com.birthday.app.legal.LegalController`.
      */
     @Bean
-    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
+    fun securityFilterChain(
+        http: HttpSecurity,
+        accessDeniedHandler: CustomAccessDeniedHandler,
+    ): SecurityFilterChain {
         http
             .authorizeHttpRequests { auth ->
                 auth
@@ -114,6 +117,14 @@ class SecurityConfig {
             }
             .csrf { csrf ->
                 csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+            }
+            .exceptionHandling { exceptions ->
+                // Branded-обработка отказов (403-страница / JSON / HTMX-фрагмент; протухший
+                // CSRF — дружелюбный редирект на /login?expired). AuthenticationEntryPoint
+                // (редирект анонимов на /login) НЕ меняется — дефолтный от formLogin.
+                // Тот же хендлер подхватывается CsrfFilter-ом (CsrfConfigurer 6.x берёт
+                // accessDeniedHandler из ExceptionHandlingConfigurer).
+                exceptions.accessDeniedHandler(accessDeniedHandler)
             }
             .sessionManagement { session ->
                 // Fixation protection: после логина id сессии меняется (дефолт Spring Security,

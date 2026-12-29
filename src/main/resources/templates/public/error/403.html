@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!-- Страница 403: доступ запрещён (нет прав / чужой workspace). Navbar — только
+     аутентифицированным (анонимы до этой страницы через AccessDeniedHandler не доходят —
+     их редиректит AuthenticationEntryPoint на /login; каркас на случай sendError-403).
+     Без внутренних деталей: только статус, понятный текст и навигация. -->
+<head th:replace="~{layouts/base :: head('Доступ запрещён — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
+<th:block th:if="${isAuthenticated}">
+    <div th:replace="~{layouts/base :: navbar}"></div>
+</th:block>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body items-center gap-4 text-center">
+            <div class="text-6xl font-bold opacity-20" aria-hidden="true">403</div>
+            <h1 class="card-title text-xl">Доступ запрещён</h1>
+            <p class="opacity-70">У вас нет прав для доступа к этой странице или выполнения этого действия.</p>
+            <div class="card-actions justify-center">
+                <a th:if="${isAuthenticated}" class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
+                <a th:unless="${isAuthenticated}" class="btn btn-primary" th:href="@{/login}">На страницу входа</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

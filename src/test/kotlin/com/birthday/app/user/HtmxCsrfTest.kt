@@ -105,12 +105,13 @@ class HtmxCsrfTest {
     }
 
     @Test
-    fun `csrf - raw значение из cookie в заголовке X-XSRF-TOKEN отклоняется (403)`() {
+    fun `csrf - raw значение из cookie в заголовке X-XSRF-TOKEN отклоняется (редирект на login)`() {
         // Негатив к позитивному тесту: cookie XSRF-TOKEN хранит RAW-токен, но в заголовок
         // нужно МАСКИРОВАННОЕ значение (XorCsrfTokenRequestAttributeHandler, BREACH-защита).
-        // Raw из cookie в заголовке → CSRF-отказ 403 (правило 3 AGENTS.md). Доказывает, что
-        // CSRF активен: без этого теста позитивный кейс теоретически мог бы пройти и при
-        // выключенном CSRF.
+        // Raw из cookie в заголовке → CSRF-отказ. Доказывает, что CSRF активен: без этого
+        // теста позитивный кейс теоретически мог бы пройти и при выключенном CSRF.
+        // Формат отказа — дружелюбный редирект на /login?expired (CustomAccessDeniedHandler:
+        // HTML-запрос без Accept → browser-ветка; раньше был голый 403).
         val page = mockMvc.perform(get("/login"))
             .andExpect(status().isOk())
             .andReturn()
@@ -126,7 +127,8 @@ class HtmxCsrfTest {
                 .param("username", "nobody-${UUID.randomUUID()}@example.com")
                 .param("password", "wrong-password")
         )
-            .andExpect(status().isForbidden())
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/login?expired"))
     }
 
     @Test

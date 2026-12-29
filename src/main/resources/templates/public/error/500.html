@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!-- Страница 5xx: необработанная ошибка сервера (ErrorController покрывает status 500-599;
+     доменные исключения контроллеров ловятся их @ExceptionHandler и сюда не попадают).
+     Никаких стектрейсов и сообщений исключений — только понятный текст и навигация. -->
+<head th:replace="~{layouts/base :: head('Внутренняя ошибка сервера — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
+<th:block th:if="${isAuthenticated}">
+    <div th:replace="~{layouts/base :: navbar}"></div>
+</th:block>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body items-center gap-4 text-center">
+            <div class="text-6xl font-bold opacity-20" aria-hidden="true">500</div>
+            <h1 class="card-title text-xl">Внутренняя ошибка сервера</h1>
+            <p class="opacity-70">Произошла непредвиденная ошибка. Попробуйте позже.</p>
+            <div class="card-actions justify-center">
+                <a th:if="${isAuthenticated}" class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
+                <a th:unless="${isAuthenticated}" class="btn btn-primary" th:href="@{/login}">На страницу входа</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

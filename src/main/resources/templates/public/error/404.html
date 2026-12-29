@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!-- Страница 404 (общий layout; navbar — только аутентифицированным: анонимному
+     ссылка на дашборд лишь редиректит на /login, упрощённый каркас не светит структуру
+     приложения и не путает посетителей с протухшей сессией). Без внутренних деталей:
+     только статус, понятный текст и навигация. -->
+<head th:replace="~{layouts/base :: head('Страница не найдена — Birthday App')}"></head>
+<body class="min-h-screen bg-base-200">
+<!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
+<th:block th:if="${isAuthenticated}">
+    <div th:replace="~{layouts/base :: navbar}"></div>
+</th:block>
+
+<main class="mx-auto max-w-md p-4">
+    <div class="card bg-base-100 shadow-xl">
+        <div class="card-body items-center gap-4 text-center">
+            <div class="text-6xl font-bold opacity-20" aria-hidden="true">404</div>
+            <h1 class="card-title text-xl">Страница не найдена</h1>
+            <p class="opacity-70">Запрошенная страница не существует или была перемещена.</p>
+            <div class="card-actions justify-center">
+                <a th:if="${isAuthenticated}" class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
+                <a th:unless="${isAuthenticated}" class="btn btn-primary" th:href="@{/login}">На страницу входа</a>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{layouts/base :: scripts}"></th:block>
+</body>
+</html>

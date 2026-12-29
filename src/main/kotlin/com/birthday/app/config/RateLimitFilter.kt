@@ -16,8 +16,9 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Ключ счётчика — IP + path; для /invite/{token}, /wish/{token} и /pay/{token} — только IP
  * (перебор токенов с одного IP делит один бакет; см. [rateLimitKey]). Окно — 60 секунд (все
- * лимиты «в минуту», [RateLimitProperties]). Превышение → 429 + простая HTML-страница (без
- * обращения к БД/сессии).
+ * лимиты «в минуту», [RateLimitProperties]). Превышение → 429 + единый шаблон ошибки
+ * ([ErrorResponder]: HTML-страница / JSON / HTMX-фрагмент по типу клиента; Retry-After —
+ * заголовок), без обращения к БД/сессии.
  *
  * IP берётся из `request.remoteAddr`: при `forward-headers-strategy: native` (application.yml)
  * Tomcat (RemoteIpValve) сам применяет `X-Forwarded-For` от Caddy, поэтому remoteAddr —
@@ -41,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong
 class RateLimitFilter(
     private val properties: RateLimitProperties,
     private val clock: Clock,
+    private val errorResponder: ErrorResponder,
 ) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(RateLimitFilter::class.java)
@@ -69,7 +71,7 @@ class RateLimitFilter(
         enforceKeyCap(now)
 
         if (!allowed) {
-            respondTooManyRequests(response)
+            respondTooManyRequests(request, response)
             return
         }
         filterChain.doFilter(request, response)
@@ -179,17 +181,9 @@ class RateLimitFilter(
         )
     }
 
-    private fun respondTooManyRequests(response: HttpServletResponse) {
-        response.status = HttpStatus.TOO_MANY_REQUESTS.value()
+    private fun respondTooManyRequests(request: HttpServletRequest, response: HttpServletResponse) {
         response.setHeader("Retry-After", "${WINDOW_MILLIS / 1000}")
-        response.contentType = "text/html;charset=UTF-8"
-        response.writer.write(
-            "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"UTF-8\">" +
-                "<title>Слишком много запросов</title></head><body>" +
-                "<h1>429 — Слишком много запросов</h1>" +
-                "<p>Превышен лимит запросов. Повторите попытку позже.</p>" +
-                "</body></html>"
-        )
+        errorResponder.respond(request, response, HttpStatus.TOO_MANY_REQUESTS.value())
     }
 
     companion object {

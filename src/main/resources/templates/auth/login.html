@@ -35,6 +35,11 @@
             <th:block th:if="${param.logout}">
                 <th:block th:replace="~{shared/alerts :: alert('info', 'Вы вышли из системы.', null, null)}"></th:block>
             </th:block>
+            <!-- Протухший CSRF (CustomAccessDeniedHandler → редирект /login?expired):
+                 сессия/токен устарели — нужно войти заново и повторить действие. -->
+            <th:block th:if="${param.expired}">
+                <th:block th:replace="~{shared/alerts :: alert('warning', 'Сессия истекла. Войдите заново и повторите попытку.', null, null)}"></th:block>
+            </th:block>
 
             <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action).
                  Поля БЕЗ th:object (plain name=) — не переведены на shared/forms/field

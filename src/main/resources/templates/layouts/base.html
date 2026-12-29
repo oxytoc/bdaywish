@@ -110,6 +110,8 @@
          inline onsubmit="return confirm(...)"). -->
     <script th:src="@{/js/csrf-htmx.js}"></script>
     <script th:src="@{/js/confirm-forms.js}"></script>
+    <!-- HTMX 2.x не свопит 4xx/5xx по умолчанию — разрешаем своп HTML-фрагментов ошибок -->
+    <script th:src="@{/js/htmx-error-swap.js}"></script>
 </th:block>
 </body>
 </html>
