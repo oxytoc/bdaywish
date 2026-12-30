@@ -30,11 +30,9 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import java.util.UUID
 
 /**
- * Интеграционные тесты resend-flow верификации email (PLAN.md §5 M4 чек-лист: «Верификация email:
- * resend-flow»): POST `/resend-verification` (залогиненный пользователь, кнопка на дашборде) создаёт
+ * Интеграционные тесты resend-flow верификации email (чек-лист: «Верификация email: resend-flow»): POST `/resend-verification` (залогиненный пользователь, кнопка на дашборде) создаёт
  * НОВЫЙ токен EMAIL_VERIFY и гасит старый; rate-limit (`app.rate-limit.resend-verification-per-minute`);
- * **общий ответ** — одинаковый редирект+flash независимо от статуса верификации (без раскрытия
- * существования/статуса email, PLAN §7 user enumeration — паттерн `/forgot-password`).
+ * **общий ответ** — одинаковый редирект+flash независимо от статуса верификации (без раскрытия существования/статуса email, user enumeration, паттерн `/forgot-password`).
  *
  * Выбор подхода (задокументирован): resend-КНОПКА для залогиненного пользователя (его же email) —
  * вместо публичного POST по email; общий ответ не раскрывает статус верификации.

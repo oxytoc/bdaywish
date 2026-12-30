@@ -24,7 +24,7 @@
 
             <!-- Ошибка: инвайт не найден / устарел / не для этого аккаунта -->
             <div th:if="${error != null}" class="space-y-3">
-                <!-- M8.3: shared/alerts (model-driven: message=${error}) -->
+                <!-- shared/alerts (model-driven: message=${error}) -->
                 <th:block th:replace="~{shared/alerts :: alert('error', ${error}, null, null)}"></th:block>
                 <div class="text-center">
                     <a class="btn btn-primary" th:href="@{/dashboard}">На дашборд</a>
@@ -39,12 +39,12 @@
                 </p>
 
                 <form th:action="@{/invite/{token}(token=${token})}" th:object="${form}" method="post" class="space-y-4">
-                    <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                    <!-- общий блок ошибок (shared/forms/errors) -->
                     <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
                     <!-- Поля пароля — только в публичном режиме активации -->
                     <th:block th:if="${consentMode != true}">
-                        <!-- M8.3: поля через shared/forms/field -->
+                        <!-- поля через shared/forms/field -->
                         <label th:replace="~{shared/forms/field :: field('Пароль', 'password', ~{:: passwordControl}, 'Минимум 8 символов', 'label-text-alt')}">
                             <th:block th:fragment="passwordControl">
                                 <input type="password" th:field="*{password}" class="input input-bordered w-full"
@@ -68,14 +68,14 @@
                     </th:block>
 
                     <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное.
-                         M8.3: shared/forms/field :: checkField (label + span ошибок после). -->
+shared/forms/field :: checkField (label + span ошибок после). -->
                     <th:block th:replace="~{shared/forms/field :: checkField('consent', ~{:: consentCheck}, 'Я даю согласие на обработку персональных данных в соответствии с Федеральным законом №152-ФЗ «О персональных данных»')}">
                         <th:block th:fragment="consentCheck">
                             <input type="checkbox" th:field="*{consent}" class="checkbox checkbox-primary">
                         </th:block>
                     </th:block>
 
-                    <!-- VK-стаб (до M4: реальный VK ID OAuth + разрешение боту — PLAN §8) -->
+                    <!-- VK-стаб (реальный VK ID OAuth + разрешение боту) -->
                     <div class="border-t border-base-300 pt-3 space-y-2">
                         <p class="text-sm font-semibold">Подключить VK (опционально)</p>
                         <label th:replace="~{shared/forms/field :: field('VK ID', 'vkUserId', ~{:: vkUserIdControl}, null, null)}">
@@ -99,7 +99,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

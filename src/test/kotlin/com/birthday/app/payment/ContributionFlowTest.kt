@@ -41,18 +41,18 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Интеграционные тесты сборов (PLAN.md §5 M5, §4.5, §6 сценарий 3, решения §13.2/§13.10/§13.11):
+ * Интеграционные тесты сборов:
  * создание взносов (все кроме именинника, amount=default, payment_token ≥128 бит уникальный,
  * идемпотентность), хук крона FUNDRAISING → взносы + FUNDRAISING_START (remind_no=0, контент:
  * сумма/реквизиты/ссылка /pay/{token}; текст пожелания GIFT / «пожелание не указано»),
- * treasurer-null skip (§4.4), treasurer из workspace-defaults при создании события,
+ * treasurer-null skip, treasurer из workspace-defaults при создании события,
  * напоминания PAYMENT_REMINDER с инкрементом remind_no + дедуп дня, идемпотентность outbox,
  * jsonb round-trip custom_payment_details + приоритет override над реквизитами workspace.
  *
- * Ревью M5 (MINOR): в день перехода в FUNDRAISING PAYMENT_REMINDER НЕ ставится — только
- * FUNDRAISING_START, напоминание со следующего дня (MINOR-3); «Через N дн.» в контенте —
- * по дате в TZ workspace, не UTC (MINOR-6); явные ассерты контента PAYMENT_REMINDER,
- * включая ссылку СВОЕГО /pay/{token} (MINOR-7c).
+ * Ревью (MINOR): в день перехода в FUNDRAISING PAYMENT_REMINDER НЕ ставится — только
+ * FUNDRAISING_START, напоминание со следующего дня; «Через N дн.» в контенте —
+ * по дате в TZ workspace, не UTC; явные ассерты контента PAYMENT_REMINDER,
+ * включая ссылку СВОЕГО /pay/{token} (c).
  *
  * Часы — @Primary [MutableClock] (паттерн BirthdayCronTest): [setClockMoscow] ставит локальное
  * время Europe/Moscow; триггеры @Scheduled выключены (test-yml) — cron дёргается вручную.
@@ -105,12 +105,12 @@ class ContributionFlowTest {
 
         val contributions = paymentService.createContributionsForEvent(event)
 
-        assertThat(contributions).hasSize(2) // все кроме именинника (anti-spoiler, §7)
+        assertThat(contributions).hasSize(2) // все кроме именинника (anti-spoiler)
         val payerIds = contributions.map { it.payerMemberId }.toSet()
         assertThat(payerIds).containsExactlyInAnyOrder(payer1.id, payer2.id)
         assertThat(payerIds).doesNotContain(bday.id)
         for (c in contributions) {
-            assertThat(c.amount).isEqualTo(ws.defaultAmount) // 500 — дефолт §4.2
+            assertThat(c.amount).isEqualTo(ws.defaultAmount) // 500 — дефолт
             assertThat(c.status).isEqualTo(PaymentStatus.PENDING)
             // 16 байт = 128 бит → ≥22 символа Base64-url (правило 4 AGENTS.md)
             assertThat(c.paymentToken.length).isGreaterThanOrEqualTo(22)
@@ -146,8 +146,8 @@ class ContributionFlowTest {
         val event = eventService.createEventInternal(ws.id!!, bday.id!!, 2026)
         assertThat(event.treasurerMemberId).isEqualTo(treasurer.id)
 
-        // Workspace без дефолтного treasurer'а → treasurer события null (M5: FUNDRAISING без него
-        // кроном пропускается — §4.4)
+        // Workspace без дефолтного treasurer'а → treasurer события null (FUNDRAISING без него
+        // кроном пропускается —)
         val ws2 = createWorkspace()
         val bday2 = createMember(ws2.id!!, "Именинник 2")
         val event2 = eventService.createEventInternal(ws2.id!!, bday2.id!!, 2026)
@@ -182,7 +182,7 @@ class ContributionFlowTest {
                 event.id!!, payerMember.id!!, NotificationType.FUNDRAISING_START, 0,
             )
             assertThat(log).describedAs("FUNDRAISING_START для member=${payerMember.id}").isNotNull()
-            // Контент: сумма, реквизиты workspace, ссылка /pay/{token} (§6 сценарий 3)
+            // Контент: сумма, реквизиты workspace, ссылка /pay/{token}
             val prepared = contentBuilder.prepare(log!!)
             assertThat(prepared.content.text).contains("500 ₽")
             assertThat(prepared.content.text).contains("СБП")
@@ -232,7 +232,7 @@ class ContributionFlowTest {
         cron.run()
 
         val updated = reload(event.id!!)
-        assertThat(updated.wishType).isEqualTo(WishType.MONEY) // §13.2
+        assertThat(updated.wishType).isEqualTo(WishType.MONEY) //
         val log = notificationLogRepository.findByEventIdAndMemberIdAndTypeAndRemindNo(
             event.id!!, payer.id!!, NotificationType.FUNDRAISING_START, 0,
         )!!
@@ -271,7 +271,7 @@ class ContributionFlowTest {
     }
 
     @Test
-    fun `контент FUNDRAISING_START — «Через N дней» считается по дате в TZ workspace (Europe Moscow, не UTC) (MINOR-6)`() {
+    fun `контент FUNDRAISING_START — «Через N дней» считается по дате в TZ workspace (Europe Moscow, не UTC)`() {
         val ws = createWorkspace() // timezone = Europe/Moscow
         appointTreasurer(ws.id!!, "Treasurer TZ")
         val bday = createMember(ws.id!!, "Именинник", month = 6, day = 20)
@@ -293,7 +293,7 @@ class ContributionFlowTest {
     }
 
     @Test
-    fun `контент PAYMENT_REMINDER — «вы ещё не отметили перевод», сумма, эффективные реквизиты, ссылка СВОЕГО pay-токена (MINOR-7)`() {
+    fun `контент PAYMENT_REMINDER — «вы ещё не отметили перевод», сумма, эффективные реквизиты, ссылка СВОЕГО pay-токена`() {
         val ws = createWorkspace() // реквизиты: СБП +7 900 123-45-67, банк «Банк команды»
         val treasurer = appointTreasurer(ws.id!!, "Treasurer Reminder Content")
         val bday = createMember(ws.id!!, "Именинник", month = 6, day = 20)
@@ -353,7 +353,7 @@ class ContributionFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // treasurer == null: переход пропускается (§4.4)
+    // treasurer == null: переход пропускается
     // ------------------------------------------------------------------
 
     @Test
@@ -383,7 +383,7 @@ class ContributionFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Напоминания PAYMENT_REMINDER (§5 M5)
+    // Напоминания PAYMENT_REMINDER
     // ------------------------------------------------------------------
 
     @Test
@@ -458,7 +458,7 @@ class ContributionFlowTest {
     }
 
     @Test
-    fun `напоминания — день перехода только FUNDRAISING_START без PAYMENT_REMINDER, следующий день — напоминание (MINOR-3)`() {
+    fun `напоминания — день перехода только FUNDRAISING_START без PAYMENT_REMINDER, следующий день — напоминание`() {
         val ws = createWorkspace()
         appointTreasurer(ws.id!!, "Treasurer Transition Day")
         val bday = createMember(ws.id!!, "Именинник", month = 6, day = 20) // days_until=5 ≤ 7
@@ -467,7 +467,7 @@ class ContributionFlowTest {
         setEventStatus(event.id!!, BirthdayEventStatus.WISH_REQUESTED)
 
         // День перехода: FUNDRAISING + FUNDRAISING_START (remind 0), но БЕЗ PAYMENT_REMINDER
-        // (MINOR-3: событие перешло В ЭТОМ прогоне — «вы ещё не отметили перевод» был бы дублём)
+        // (событие перешло В ЭТОМ прогоне, «вы ещё не отметили перевод» был бы дублём)
         setClockMoscow(LOCAL_TODAY, hour = 10)
         cron.run()
         assertThat(reload(event.id!!).status).isEqualTo(BirthdayEventStatus.FUNDRAISING)
@@ -541,7 +541,7 @@ class ContributionFlowTest {
         )
 
     /**
-     * Назначает treasurer'а workspace (M5, §4.4): member с ДР в декабре (вне окна вишлиста/сбора —
+     * Назначает treasurer'а workspace: member с ДР в декабре (вне окна вишлиста/сбора —
      * его автособытие остаётся UPCOMING и не мешает assertions) + `default_treasurer_member_id`.
      * Вызывать ДО создания целевых событий (createEventInternal берёт treasurer из defaults).
      */

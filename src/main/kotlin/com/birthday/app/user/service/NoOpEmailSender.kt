@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component
  * «Молчащий» EmailSender для профиля `prod` при `app.email.provider=stub` (дефолт): НЕ логирует
  * ссылки и токены — [LoggingEmailSender] под prod мог бы утекать сырыми токенами в логи.
  *
- * Заменён реальным SMTP-sender'ом при `provider=smtp` ([SmtpEmailSender], PLAN §5 M4, §9):
+ * Заменён реальным SMTP-sender'ом при `provider=smtp` ([SmtpEmailSender]):
  * бины EmailSender взаимно исключаются через `@ConditionalOnProperty`. Активен под `prod`
  * И при `provider=stub` (или свойстве отсутствует); при `provider=smtp` работает [SmtpEmailSender].
  *
@@ -37,19 +37,19 @@ class NoOpEmailSender(
     override fun sendVerification(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.VERIFICATION_SUBJECT, AuthEmailMessages.VERIFICATION_INTRO, link)) {
             // Без email/ссылки в логе: под prod сырые токены и ПДн не логируем.
-            log.warn("EMAIL (prod, заглушка до M4): письмо верификации НЕ отправлено — настройте SMTP (PLAN §9)")
+            log.warn("EMAIL (prod, заглушка): письмо верификации НЕ отправлено — настройте SMTP")
         }
     }
 
     override fun sendPasswordReset(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.PASSWORD_RESET_SUBJECT, AuthEmailMessages.PASSWORD_RESET_INTRO, link)) {
-            log.warn("EMAIL (prod, заглушка до M4): письмо сброса пароля НЕ отправлено — настройте SMTP (PLAN §9)")
+            log.warn("EMAIL (prod, заглушка): письмо сброса пароля НЕ отправлено — настройте SMTP")
         }
     }
 
     override fun sendMemberInvite(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.MEMBER_INVITE_SUBJECT, AuthEmailMessages.MEMBER_INVITE_INTRO, link)) {
-            log.warn("EMAIL (prod, заглушка до M4): инвайт коллеги НЕ отправлен — настройте SMTP (PLAN §9)")
+            log.warn("EMAIL (prod, заглушка): инвайт коллеги НЕ отправлен — настройте SMTP")
         }
     }
 

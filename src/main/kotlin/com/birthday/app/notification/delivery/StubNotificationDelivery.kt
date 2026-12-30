@@ -9,10 +9,10 @@ import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 
 /**
- * Dev-заглушка email-доставки уведомлений (`app.email.provider=stub`, дефолт — PLAN.md §5 M4).
- * Логирует тип/тему уведомления и **маскированный** email (PLAN §7: маскирование ПДн в логах).
+ * Dev-заглушка email-доставки уведомлений (`app.email.provider=stub`, дефолт).
+ * Логирует тип/тему уведомления и **маскированный** email (маскирование ПДн в логах).
  *
- * **Под prod-профилем НЕ логирует полные токены** из ссылок (чек-лист M4): ссылка `/wish/{token}`
+ * **Под prod-профилем НЕ логирует полные токены** из ссылок (чек-лист): ссылка `/wish/{token}`
  * содержит magic_token, поэтому под `prod` логируется только тип + маскированный email, а полная
  * ссылка — нет. В dev (`!prod`) ссылка логируется целиком — по ней можно вручную пройти вишлист-форму
  * (тот же паттерн, что у [com.birthday.app.user.service.LoggingEmailSender]).
@@ -57,7 +57,7 @@ class StubNotificationDelivery(
         return SendResult.Success("stub")
     }
 
-    /** Маскирование email (PLAN §7): `ivan@example.com` → `i***@example.com` (паттерн LoggingEmailSender). */
+    /** Маскирование email: `ivan@example.com` → `i***@example.com` (паттерн LoggingEmailSender). */
     private fun maskEmail(email: String): String {
         val at = email.indexOf('@')
         if (at <= 0) return "***"

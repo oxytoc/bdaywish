@@ -54,12 +54,12 @@ import javax.sql.DataSource
  * Интеграционные тесты настроек планировщика (`/admin/scheduler`, только супер-админ):
  * - GET: форма предзаполнена эффективными значениями (дефолты env — cron каждый час);
  * - POST: сохранение в `app_settings` (at-rest шифрование единым паттерном таблицы),
- *   аудит updated_at/updated_by и **перепланирование триггера без рестарта**
- *   ([BirthdayCronScheduler.activeCron()] — новый cron после сохранения);
+ * аудит updated_at/updated_by и **перепланирование триггера без рестарта**
+ * ([BirthdayCronScheduler.activeCron()] — новый cron после сохранения);
  * - валидация: невалидный cron → ошибка поля `cron` (CronExpression), час утра вне 0..23 → ошибка поля;
  * - гейты триггера: настройка БД `scheduler.enabled=false` глушит прогон, `true` возвращает
- *   (env kill-switch в этом контексте принудительно true — @TestPropertySource, поэтому
- *   проверяется именно UI-флаг); morning-hour из БД влияет на «утреннее» окно прогона;
+ * (env kill-switch в этом контексте принудительно true — @TestPropertySource, поэтому
+ * проверяется именно UI-флаг); morning-hour из БД влияет на «утреннее» окно прогона;
  * - права: не-супер-админ → 403.
  *
  * Часы — @Primary [MutableClock] (паттерн BirthdayCronTest): детерминированное «утро» MSK.

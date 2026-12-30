@@ -9,7 +9,7 @@ import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 
 /**
- * Unit-тесты [AuthLinkBuilder] (M1.2, пункт ревью «b»): ссылка строится из контекста
+ * Unit-тесты [AuthLinkBuilder] (пункт ревью «b»): ссылка строится из контекста
  * ТЕКУЩЕГО запроса (схема/хост/порт/contextPath) + path + query-параметр token.
  *
  * Заменяем RequestContextHolder мок-запросом с известными.scheme/host/port —

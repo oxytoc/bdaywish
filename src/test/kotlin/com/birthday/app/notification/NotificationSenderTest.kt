@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 
 /**
- * Юнит-тест backoff-последовательности sender'а outbox'а (PLAN.md §4.6, §5 M4): 1м/5м/15м/60м/240м,
+ * Юнит-тест backoff-последовательности sender'а outbox'а: 1м/5м/15м/60м/240м,
  * с cap на последней (для попыток за пределами последовательности). Чистая функция
  * [NotificationSender.backoffFor] — без Spring-контекста и БД.
  */

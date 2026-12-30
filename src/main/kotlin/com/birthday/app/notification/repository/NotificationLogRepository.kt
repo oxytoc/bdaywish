@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 /**
- * Репозиторий outbox'а уведомлений (PLAN.md §4.6, §5 M4).
+ * Репозиторий outbox'а уведомлений.
  *
  * Записи привязаны к `(event_id, member_id, type, remind_no)` — unique-ключ идемпотентности V7.
  * Sender — системный актор (без пользовательского контекста), поэтому легальны «глобальные»
@@ -25,8 +25,7 @@ import java.time.Instant
  * биндинг (не литерал) и корректны как есть.
  *
  * Все мутации статуса — **условные UPDATE** с `WHERE` по `status`/`next_retry_at`: защита от
- * двойной отправки при гонке poll'ов (single-instance assumption; M6: ShedLock — см. KDoc
- * [com.birthday.app.notification.NotificationSender]).
+ * двойной отправки при гонке poll'ов (single-instance assumption, ShedLock, см. KDoc [com.birthday.app.notification.NotificationSender]).
  */
 interface NotificationLogRepository : JpaRepository<NotificationLog, Long> {
 
@@ -47,9 +46,9 @@ interface NotificationLogRepository : JpaRepository<NotificationLog, Long> {
     ): NotificationLog?
 
     /**
-     * Количество записей данного типа для пары `(event, member)` — счётчик напоминаний M5:
-     * `remind_no = 1 + count(PAYMENT_REMINDER)` (§5 M5). Derived-метод — параметр-биндинг
-     * enum'а корректен (примечание M4: некорректны лишь JPQL-ЛИТЕРАЛЫ с NAMED_ENUM).
+     * Количество записей данного типа для пары `(event, member)` — счётчик напоминаний:
+     * `remind_no = 1 + count(PAYMENT_REMINDER)`. Derived-метод — параметр-биндинг
+     * enum'а корректен (примечание: некорректны лишь JPQL-ЛИТЕРАЛЫ с NAMED_ENUM).
      */
     fun countByEventIdAndMemberIdAndType(
         eventId: Long,
@@ -137,14 +136,14 @@ interface NotificationLogRepository : JpaRepository<NotificationLog, Long> {
     fun markTerminalError(@Param("id") id: Long, @Param("errorMessage") errorMessage: String): Int
 
     /**
-     * VK→Email fallback (§8): при исчерпании попыток VK-канал ПЕРЕЗАПИСЫВАЕТ ту же запись
+     * VK→Email fallback: при исчерпании попыток VK-канал ПЕРЕЗАПИСЫВАЕТ ту же запись
      * (unique-ключ `(event_id, member_id, type, remind_no)` сохранён — это тот же row):
      * channel→EMAIL, status→PENDING, attempts→0, `next_retry_at`=null (сразу готова к отправке),
-     * `error_message`=причина VK-неудачи (аудит). Возвращает 1 при успехе.
+     * `error_message`=причина VK-неудачи. Возвращает 1 при успехе.
      *
-     * **Атомарность (ревью M4, MINOR-1):** единственный условный UPDATE fallback'а — БЕЗ
+     * **Атомарность:** единственный условный UPDATE fallback'а — БЕЗ
      * предшествующего [markTerminalError]. Crash между двумя раздельными вызовами оставил бы
-     * терминальный ERROR без fallback (нарушение §8); один conditional UPDATE либо переписывает
+     * терминальный ERROR без fallback (нарушение); один conditional UPDATE либо переписывает
      * запись целиком, либо не меняет ничего. Условие `status <> 'SENT'` — защита от перезаписи
      * уже доставленной записи (те же гарантии, что у [markRetryableError]/[markTerminalError]).
      */

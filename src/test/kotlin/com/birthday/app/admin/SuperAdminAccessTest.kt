@@ -38,10 +38,10 @@ import java.util.UUID
 /**
  * Интеграционные тесты роли SUPERADMIN (админ-панель проекта):
  * - пути админ-панели `/admin/` с wildcards закрыты ролевой проверкой: MEMBER/ADMIN
- *   команды → 403, супер-админ → 200, аноним → редирект на логин;
+ * команды → 403, супер-админ → 200, аноним → редирект на логин;
  * - ссылка «Админ-панель» в navbar видна только супер-админу (NavbarModelAdvice + layouts/base);
  * - startup-компонент [SuperAdminBootstrap]: `app.superadmin.email` проставляет
- *   `users.is_superadmin` существующей учётке (идемпотентно), отсутствующая учётка — не ошибка.
+ * `users.is_superadmin` существующей учётке (идемпотентно), отсутствующая учётка — не ошибка.
  *
  * Паттерн — как WorkspaceSettingsTest: реальный PostgreSQL (Testcontainers), MockMvc, логин
  * через POST /login → серверная сессия. Роли команды (workspace_members.role ADMIN/MEMBER)

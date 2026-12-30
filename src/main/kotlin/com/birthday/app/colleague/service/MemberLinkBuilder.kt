@@ -4,7 +4,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder
 
 /**
- * Сборка ссылок-инвайтов для писем (PLAN.md §5 M2, §9).
+ * Сборка ссылок-инвайтов для писем.
  *
  * Ссылка строится из ТЕКУЩЕГО запроса ([ServletUriComponentsBuilder.fromCurrentContextPath]) —
  * паттерн [com.birthday.app.user.service.AuthLinkBuilder]: сервисы вызываются из контроллеров

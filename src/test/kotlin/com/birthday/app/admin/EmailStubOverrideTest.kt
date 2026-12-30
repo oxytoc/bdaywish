@@ -42,11 +42,11 @@ import java.util.UUID
  * [com.birthday.app.notification.delivery.SmtpNotificationDelivery]) — реальная отправка
  * ДОЛЖНА быть выключена:
  * - (а) доставка уведомлений ([NotificationDelivery]) не обращается к SMTP: возвращает
- *   Success(`stub`) — та же семантика, что у заглушки (outbox помечает SENT); при регрессии
- *   (гейт провайдера отсутствует) попытка реальной отправки на закрытый порт 127.0.0.1:1
- *   дала бы Error;
+ * Success(`stub`) — та же семантика, что у заглушки (outbox помечает SENT); при регрессии
+ * (гейт провайдера отсутствует) попытка реальной отправки на закрытый порт 127.0.0.1:1
+ * дала бы Error;
  * - (б) «тестовое письмо» из админ-панели даёт flash «реальная отправка выключена»
- *   (а не «отправлено» вопреки показанному provider=stub).
+ * (а не «отправлено» вопреки показанному provider=stub).
  *
  * Отдельный контекст: `app.email.provider=smtp` (TestPropertySource) — бин-топология
  * env=smtp (SmtpNotificationDelivery/SmtpEmailSender активны).

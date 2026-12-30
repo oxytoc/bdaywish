@@ -3,13 +3,13 @@ package com.birthday.app.config
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
- * Свойства rate limiting публичных форм (PLAN.md §5 M1, §7; `app.rate-limit.*`).
+ * Свойства rate limiting публичных форм (`app.rate-limit.*`).
  *
  * Лимит — число POST-запросов в минуту на ключ IP+path (sliding window).
  *
  * ВАЖНО: реализация single-instance in-memory (ConcurrentHashMap внутри
  * [RateLimitFilter]) — счётчики живут в памяти одного процесса. При нескольких
- * инстансах приложения (M6) нужен внешний стор (Redis и т.п.) либо shared session
+ * инстансах приложения нужен внешний стор (Redis и т.п.) либо shared session
  * storage; до тех пор лимит деградирует до «на инстанс», что для MVP достаточно.
  */
 @ConfigurationProperties(prefix = "app.rate-limit")
@@ -26,33 +26,33 @@ data class RateLimitProperties(
 
     /**
      * POST /resend-verification — повторных отправок письма верификации email в минуту на IP
-     * (M4, PLAN §5). Лимит ниже, чем у /register: письмо выдаёт новый токен, спам дороже.
+     *. Лимит ниже, чем у /register: письмо выдаёт новый токен, спам дороже.
      */
     var resendVerificationPerMinute: Int = 3,
 
     /**
      * POST /resend-verification-email — публичная повторная отправка письма верификации
-     * email БЕЗ логина в минуту на IP (M10.3). Отдельный бакет (не общий с
+     * email БЕЗ логина в минуту на IP. Отдельный бакет (не общий с
      * [resendVerificationPerMinute] и /register): путь свой, лимит тот же — 3/мин.
      */
     var resendVerificationEmailPerMinute: Int = 3,
 
     /**
-     * /invite/{token} — запросов в минуту на IP (claim-flow, PLAN §5 M2, §7). Лимитируются
+     * /invite/{token} — запросов в минуту на IP (claim-flow). Лимитируются
      * И GET (перебор токенов — основной вектор), и POST (сабмит активации). Ключ — только IP
      * (не IP+path), иначе перебор РАЗНЫХ токенов обходил бы пер-токенный бакет.
      */
     var invitePerMinute: Int = 10,
 
     /**
-     * /wish/{token} — запросов в минуту на IP (вишлист-форма, PLAN §5 M3, §7). Лимитируются
+     * /wish/{token} — запросов в минуту на IP (вишлист-форма). Лимитируются
      * И GET (перебор magic-токенов — основной вектор), и POST (сабмит вишлиста). Ключ — только
      * IP (не IP+path), как у /invite: перебор РАЗНЫХ wish-токенов с одного IP делит один бакет.
      */
     var wishPerMinute: Int = 10,
 
     /**
-     * /pay/{payment_token} — запросов в минуту на IP (страница взноса, PLAN §5 M5, §13.10, §7).
+     * /pay/{payment_token} — запросов в минуту на IP (страница взноса).
      * Лимитируются И GET (перебор payment-токенов — основной вектор), и POST («Я перевёл»).
      * Ключ — только IP (не IP+path), как у /invite и /wish: перебор РАЗНЫХ payment-токенов
      * с одного IP делит один бакет.
@@ -61,7 +61,7 @@ data class RateLimitProperties(
 
     /**
      * Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса
-     * (ревью M1.3, MINOR-3). При превышении [RateLimitFilter] принудительно чистит
+     *. При превышении [RateLimitFilter] принудительно чистит
      * stale-ключи, а если и после этого размер больше cap'а — evict'ит самые старые
      * по last-hit.
      *

@@ -7,7 +7,7 @@ import jakarta.persistence.AttributeConverter
 
 /**
  * JPA-конвертер шифрования `birthday_events.custom_payment_details` (jsonb) at-rest
- * (PLAN.md §5 M6, §4.4/§7, MINOR-5 ревью M5) — реквизиты КОНКРЕТНОГО сбора
+ * — реквизиты КОНКРЕТНОГО сбора
  * (формат `{method, account, bank}`, см. [com.birthday.app.birthday.model.BirthdayEvent]).
  *
  * **Схема jsonb сохраняется** (миграция не нужна — V10 не потребовалась): шифртекст кладётся
@@ -15,9 +15,9 @@ import jakarta.persistence.AttributeConverter
  * (в формате `{method, account, bank}` такого ключа нет). Чтение:
  * - есть `__enc` (String) → расшифровать → распарсить JSON → Map;
  * - нет `__enc` → **legacy plaintext jsonb-карта** → вернуть как есть (dual-read).
- *   [convertToDatabaseColumn] шифрует ВСЕГДА → строка мигрирует на шифртекст при первом РЕАЛЬНОМ
- *   UPDATE; при неизменном атрибуте UPDATE не происходит (dirty-check) — plaintext останется до
- *   первого изменения (функционально безопасно, нюанс ревью M6a).
+ * [convertToDatabaseColumn] шифрует ВСЕГДА → строка мигрирует на шифртекст при первом РЕАЛЬНОМ
+ * UPDATE; при неизменном атрибуте UPDATE не происходит (dirty-check) — plaintext останется до
+ * первого изменения (функционально безопасно, нюанс).
  *
  * Map ↔ jsonb биндит `@JdbcTypeCode(SqlTypes.JSON)` сущности (конверт — тоже Map, jsonb-объект);
  * [FieldEncryption] — AES-256-GCM (статический холдер). Шифрование выключено (dev без ключа) →

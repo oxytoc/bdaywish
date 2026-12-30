@@ -29,7 +29,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты подтверждения email (PLAN.md §5 M1.2, §7): валидный токен →
+ * Интеграционные тесты подтверждения email: валидный токен →
  * emailVerified=true + usedAt; невалидный/истёкший/повторно использованный/чужого типа/
  * отсутствующий токен → одинаковое сообщение об ошибке, флаг не меняется.
  *
@@ -114,7 +114,7 @@ class EmailVerificationTest {
     }
 
     @Test
-    fun `валидный токен используется дважды - второй раз ошибка (атомарное потребление, M3)`() {
+    fun `валидный токен используется дважды - второй раз ошибка (атомарное потребление)`() {
         val (userId, rawToken) = createToken(AuthTokenType.EMAIL_VERIFY)
 
         mockMvc.perform(get("/verify-email").param("token", rawToken))

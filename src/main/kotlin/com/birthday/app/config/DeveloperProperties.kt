@@ -4,7 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.stereotype.Component
 
 /**
- * Контакты разработчика для нижнего футера (`app.developer.*`, M10.6).
+ * Контакты разработчика для нижнего футера (`app.developer.*`).
  *
  * Пустые значения (дефолт) — строка «Разработчик: ...» в футере СКРЫВАЕТСЯ: данных
  * оператора пока нет, вымышленные контакты подставлять нельзя; правовые плейсхолдеры

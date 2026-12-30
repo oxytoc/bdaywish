@@ -17,24 +17,23 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 
 /**
- * Дашборд (PLAN.md §5 M1.2–M1.3): email пользователя, бейдж статуса верификации email,
- * карточка активного workspace (название, число members; invite_code — только для роли
- * ADMIN, ревью M1.3 MINOR-6) либо CTA создания команды, если команд нет. Переключение
+ * Дашборд: email пользователя, бейдж статуса верификации email,
+ * карточка активного workspace (название, число members, invite_code, только для роли ADMIN) либо CTA создания команды, если команд нет. Переключение
  * команд — dropdown в navbar (layouts/base.html), списки кладёт [WorkspaceService]
  * с фильтрацией по membership (изоляция, правило 1 AGENTS.md).
  *
- * Логин без email_verified НЕ блокируется (решение M1.2) — вместо блокировки
+ * Логин без email_verified НЕ блокируется — вместо блокировки
  * показываем бейдж «подтвердите email».
  *
- * M2-примечание (MINOR-6): когда invite_code станет join-секретом — оценить ротацию
+ * -примечание: когда invite_code станет join-секретом — оценить ротацию
  * кода и строгий role-gating на всех экранах (см. KDoc WorkspaceService).
  *
- * M7.5 (§0.2 п.6, §5 M7.5): блок «Мои взносы» — взносы пользователя как плательщика ПО ВСЕМ
+ *: блок «Мои взносы» — взносы пользователя как плательщика ПО ВСЕМ
  * его командам (не только активному workspace), событие не COMPLETED; ссылка `/pay/{token}`
  * только для PENDING ([PaymentService.listMyContributions], anti-spoiler: плательщик ≠
  * именинник, wish-текст не раскрывается).
  *
- * M10.4: блок «Приглашения в команду» — входящие инвайты по email пользователя
+ *: блок «Приглашения в команду» — входящие инвайты по email пользователя
  * ([MemberService.listPendingInvitesByEmail]); после claim строка привязывается к аккаунту
  * и из выборки выпадает — блок пустеет.
  */
@@ -62,15 +61,15 @@ class DashboardController(
         // activeWorkspaceData (сущность в navbar-модель не кладём).
         // ИЗОЛЯЦИЯ: активный — с fallback/dangling-логикой
         // (getActiveWorkspace verifies membership перед возвратом — memberCount вызывается
-        // только для верифицированного workspace, MINOR-2).
+        // только для верифицированного workspace).
         val active = workspaceService.getActiveWorkspace(userId, session)
         if (active != null) {
             model.addAttribute("activeWorkspaceData", active)
             model.addAttribute("memberCount", workspaceService.memberCount(active.id!!))
-            // Роль для role-gating invite_code в шаблоне (только ADMIN видит код, MINOR-6).
+            // Роль для role-gating invite_code в шаблоне (только ADMIN видит код).
             val activeRole = workspaceService.roleInWorkspace(active.id!!, userId)
             model.addAttribute("activeRole", activeRole)
-            // M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
+            // (управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
             // workspace — назначить treasurer'а своего события БЕЗ спойлерных данных (детали
             // своего активного события остаются 403 — anti-spoiler (b) сохраняется).
             if (activeRole == WorkspaceMemberRole.ADMIN) {
@@ -80,15 +79,15 @@ class DashboardController(
             }
         }
 
-        // M7.5 (§0.2 п.6): «Мои взносы» — по ВСЕМ командам пользователя (не только активной),
-        // событие не COMPLETED; ссылка /pay/{token} — только для PENDING (одноразовость §13.10).
+        // «Мои взносы» — по ВСЕМ командам пользователя (не только активной),
+        // событие не COMPLETED; ссылка /pay/{token} — только для PENDING (одноразовость).
         // Плательщик никогда не именинник — свой активный сбор блок не раскрывает (anti-spoiler (b)).
         val myContributions = paymentService.listMyContributions(userId)
         if (myContributions.isNotEmpty()) {
             model.addAttribute("myContributions", myContributions)
         }
 
-        // M10.4: «Приглашения в команду» — входящие инвайты по email пользователя
+        // «Приглашения в команду» — входящие инвайты по email пользователя
         // (нормализация — внутри сервиса). После claim member привязывается к аккаунту
         // (user_id проставляется, токен гасится) и из выборки выпадает — блок пустеет.
         val teamInvites = memberService.listPendingInvitesByEmail(email)
@@ -99,13 +98,12 @@ class DashboardController(
     }
 
     /**
-     * Повторная отправка письма верификации email (M4, PLAN §5 M4) — кнопка «Отправить письмо
+     * Повторная отправка письма верификации email — кнопка «Отправить письмо
      * повторно» на дашборде для **неподтверждённого** email. Выдаёт новый EMAIL_VERIFY-токен
      * (старые гасятся) и отправляет письмо ([UserService.resendVerification]).
      *
      * **Общий ответ во всех случаях** (редирект на дашборд + одинаковый flash): не раскрывает ни
-     * статус верификации, ни существование email (PLAN §7, user enumeration — паттерн
-     * `/forgot-password`). Rate-limit — [com.birthday.app.config.RateLimitFilter]
+     * статус верификации, ни существование email (user enumeration, паттерн `/forgot-password`). Rate-limit — [com.birthday.app.config.RateLimitFilter]
      * (`/resend-verification`, `app.rate-limit.resend-verification-per-minute`).
      */
     @PostMapping("/resend-verification")

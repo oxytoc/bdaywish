@@ -12,7 +12,7 @@ import org.hibernate.type.SqlTypes
 import java.time.Instant
 
 /**
- * Токен email-верификации / сброса пароля (таблица `auth_tokens`, PLAN.md §4.7, миграция V4).
+ * Токен email-верификации / сброса пароля (таблица `auth_tokens`, миграция V4).
  *
  * В БД хранится только ХЭШ токена ([tokenHash]); открытый токен — только в письме.
  * [expiresAt] — обязательный TTL; [usedAt] — одноразовость.

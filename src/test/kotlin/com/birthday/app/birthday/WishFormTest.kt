@@ -36,18 +36,16 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты публичной вишлист-формы `/wish/{token}` (PLAN.md §5 M3, §6 сценарий 2, §7,
- * §13.15/M7.3): GET/POST по magic-токену БЕЗ логина, сохранение вишлиста (GIFT + текст / MONEY
- * без текста → WISH_RECEIVED), валидация (GIFT без текста → ошибка формы HTMX-фрагмента; NONE
- * отклоняется — решение M3), истёкший/невалидный токен → «Ссылка недействительна или устарела»,
+ * Интеграционные тесты публичной вишлист-формы `/wish/{token}`: GET/POST по magic-токену БЕЗ логина, сохранение вишлиста (GIFT + текст / MONEY
+ * без текста → WISH_RECEIVED), валидация (GIFT без текста → ошибка формы HTMX-фрагмента, NONE отклоняется), истёкший/невалидный токен → «Ссылка недействительна или устарела»,
  * закрытый статус (UPCOMING/FUNDRAISING/COMPLETED) → «Приём пожеланий закрыт», ОДНОРАЗОВСТЬ
- * токена (§13.15, M7.3): после успешного сохранения токен гасится — повторный GET/POST →
+ * токена: после успешного сохранения токен гасится — повторный GET/POST →
  * «Пожелание уже сохранено. Ссылка больше не действует» (данные вишлиста не меняются; полный
  * цикл перевыпуска — WishLinkResendTest) и **anti-spoiler путь (a)** — в модели/контенте
  * страницы НЕТ treasurer'а, взносов и настроек workspace (гарантия
  * [com.birthday.app.birthday.dto.WishPageData]).
  *
- * События создаются ВРУЧНУГ через репозиторий в нужном статусе (логика крона M4/M6 не реализована);
+ * События создаются ВРУЧНУГ через репозиторий в нужном статусе (логика крона не реализована);
  * rate-limit приподнят @TestPropertySource (механика лимита — отдельный RateLimitTest).
  */
 @SpringBootTest
@@ -113,8 +111,8 @@ class WishFormTest {
     }
 
     @Test
-    fun `GET валидный токен - hx-post содержит ОТРЕНДЕРЕННЫЙ URL без литералов выражений (регрессия — th-префикс HTMX-атрибута)`() {
-        // Регрессия (баг M3): hx-post БЕЗ th:-префикса не является Thymeleaf-атрибутом —
+    fun `GET валидный токен - hx-post содержит ОТРЕНДЕРЕННЫЙ URL без литералов выражений (th-префикс HTMX-атрибута)`() {
+        // Регрессия (баг): hx-post БЕЗ th:-префикса не является Thymeleaf-атрибутом —
         // выражение @{...}/${token} НЕ вычисляется и попадает в HTML буквально; HTMX в живом
         // браузере постит на строку-литерал → 404, вишлист не сохраняется. юнит-тесты с прямым
         // POST на эндпоинт этот баг не ловили — проверяем именно ОТРЕНДЕРЕННУЮ страницу.
@@ -132,7 +130,7 @@ class WishFormTest {
     }
 
     @Test
-    fun `GET при WISH_RECEIVED - форма с предзаполнением (повторное редактирование, решение M3)`() {
+    fun `GET при WISH_RECEIVED - форма с предзаполнением (повторное редактирование)`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
         val event = newEventRaw(
@@ -179,7 +177,7 @@ class WishFormTest {
         val bday = newMemberRaw(ws.id!!, "Именинник")
 
         listOf(
-            BirthdayEventStatus.UPCOMING to LocalDate.of(2026, 5, 15), // опрос ещё не начат (крон M4)
+            BirthdayEventStatus.UPCOMING to LocalDate.of(2026, 5, 15), // опрос ещё не начат (крон)
             BirthdayEventStatus.FUNDRAISING to LocalDate.of(2026, 6, 15), // сбор уже идёт
             BirthdayEventStatus.COMPLETED to LocalDate.of(2026, 7, 15), // событие завершено
         ).forEach { (status, date) ->
@@ -191,7 +189,7 @@ class WishFormTest {
     }
 
     // ------------------------------------------------------------------
-    // Регрессия дубля контента (баг M3/M5): хвостовое определение th:fragment="content"
+    // Регрессия дубля контента (баг): хвостовое определение th:fragment="content"
     // после </html> рендерилось ДОПОЛНИТЕЛЬНО к инстансу из хоста th:replace — два
     // id="wish-content" (невалидный HTML, дубль h1); HTMX заменял только первую копию.
     // Фрагмент-див жив ВНУТРЬ <main> — на странице он РОВНО один.
@@ -286,7 +284,7 @@ class WishFormTest {
         mockMvc.perform(
             post("/wish/${event.magicToken}").with(csrf())
                 .param("wishType", "GIFT")
-                // wishText намеренно пуст — обязателен при GIFT (решение M3)
+                // wishText намеренно пуст — обязателен при GIFT
         )
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("Опишите подарок или укажите ссылку")))
@@ -297,7 +295,7 @@ class WishFormTest {
     }
 
     @Test
-    fun `POST wishType NONE - отклоняется («нет ответа» проставляет крон M4, не человек)`() {
+    fun `POST wishType NONE - отклоняется («нет ответа» проставляет крон, не человек)`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
         val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.WISH_REQUESTED)
@@ -378,13 +376,13 @@ class WishFormTest {
     }
 
     @Test
-    fun `POST невалидный wishType на ЗАКРЫТУЮ форму (FUNDRAISING) - closed-состояние вместо перерисовки формы (MINOR-3)`() {
+    fun `POST невалидный wishType на ЗАКРЫТУЮ форму (FUNDRAISING) - closed-состояние вместо перерисовки формы`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
         val event = newEventRaw(ws.id!!, bday.id!!, BirthdayEventStatus.FUNDRAISING)
 
         // Crafted POST: NONE и пустой wishType — обе ветки ошибок идут через rerenderFormWithError,
-        // которая при formOpen=false должна рендерить closed-состояние, а не форму (MINOR-3 ревью M3).
+        // которая при formOpen=false должна рендерить closed-состояние, а не форму.
         listOf("NONE", null).forEach { wishType ->
             val request = post("/wish/${event.magicToken}").with(csrf())
                 .param("wishText", "что-нибудь")
@@ -421,8 +419,8 @@ class WishFormTest {
         val savedAfterFirst = birthdayEventRepository.findById(event.id!!).orElseThrow()
         assertThat(savedAfterFirst.magicTokenConsumedAt).isNotNull() // токен погашен при первом сохранении
 
-        // повторный сабмит тем же токеном: MONEY — ОТКЛОНЯЕТСЯ (§13.15 отменяет last-write-wins
-        // решения M3 «редактируемый до FUNDRAISING»): consumed-состояние вместо успеха,
+        // повторный сабмит тем же токеном: MONEY — ОТКЛОНЯЕТСЯ ( отменяет last-write-wins
+        // решения «редактируемый до FUNDRAISING»): consumed-состояние вместо успеха,
         // форма не перерисовывается, данные вишлиста НЕ меняются
         mockMvc.perform(
             post("/wish/${event.magicToken}").with(csrf())
@@ -439,7 +437,7 @@ class WishFormTest {
         assertThat(saved.wishType).isEqualTo(WishType.GIFT) // первый сабмит сохранён, повтор не тронул
         assertThat(saved.wishText).isEqualTo("Первый вариант")
         assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
-        // токен остаётся в строке (NOT NULL UNIQUE — для аудита, §13.15), но погашен
+        // токен остаётся в строке (NOT NULL UNIQUE, для аудита), но погашен
         assertThat(birthdayEventRepository.findByMagicToken(event.magicToken)).isNotNull()
     }
 

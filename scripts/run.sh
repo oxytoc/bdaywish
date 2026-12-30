@@ -140,7 +140,7 @@ load_env_file() {
   fi
 }
 
-# Fail-fast на пустой DOMAIN (M6b2): prod-режиму домен обязателен — Caddy строит
+# Fail-fast на пустой DOMAIN: prod-режиму домен обязателен — Caddy строит
 # публичный site-address из него (Let's Encrypt / маршрутизация), а пустой DOMAIN
 # молча маскировался дефолтом localhost. Проверяем ПОСЛЕ загрузки .env в обеих
 # prod-ветках (стек и --host). Для локальной проверки стека задайте DOMAIN=localhost.
@@ -152,7 +152,7 @@ require_domain() {
   fi
 }
 
-# Fail-fast ACME_EMAIL (M6b2, доработка по ревью): для боевого домена (не
+# Fail-fast ACME_EMAIL: для боевого домена (не
 # localhost) Let's Encrypt требует email для уведомлений об истечении
 # сертификата. В Caddyfile добавлен fallback admin@localhost — но лишь чтобы
 # парсер не падал при пустой переменной; молчаливый fallback в проде недопустим.

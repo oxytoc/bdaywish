@@ -1,7 +1,7 @@
 package com.birthday.app.notification.model
 
 /**
- * Статус записи outbox'а — нативный PG enum `notification_status` (V7, PLAN.md §4.6).
+ * Статус записи outbox'а — нативный PG enum `notification_status` (V7).
  * Метки ВЕРХНИМ регистром — как в pg_enum.
  *
  * Outbox-паттерн: [PENDING] пишется в той же транзакции, что и бизнес-переход; sender читает

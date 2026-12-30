@@ -13,13 +13,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Unit-тесты thread-safety [UserSessionRegistry] (MINOR-2 ревью M6a — не-thread-safe сеты):
+ * Unit-тесты thread-safety [UserSessionRegistry] (не-thread-safe сеты):
  * - параллельная регистрация сессий одного пользователя НЕ теряет записи
- *   (`ConcurrentHashMap.newKeySet()` вместо `mutableSetOf()`) — [UserSessionRegistry.invalidateAllForUser]
- *   гасит ВСЕ живые сессии;
+ * (`ConcurrentHashMap.newKeySet()` вместо `mutableSetOf()`) — [UserSessionRegistry.invalidateAllForUser]
+ * гасит ВСЕ живые сессии;
  * - опустевший сет удаляет ключ карты (без утечек ключей: `trackedUserCount` ≤ числа пользователей);
  * - конкурентный smoke: добавление/удаление из разных потоков, затем полная инвалидация —
- *   все сессии, которые точно были в реестре, гасятся.
+ * все сессии, которые точно были в реестре, гасятся.
  *
  * Чистый unit (без Spring-контекста/БД): реестр — обычный класс, сессии — [MockHttpSession].
  */

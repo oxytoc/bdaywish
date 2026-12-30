@@ -34,7 +34,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты крона дней рождения (PLAN.md §5 M4, §10, решение §13.5 — per-workspace TZ):
+ * Интеграционные тесты крона дней рождения (per-workspace TZ):
  * «утреннее» окно по локальному TZ команды (до morning-hour → no-op, после → обработка), дедуп
  * повторного прогона в тот же локальный день, автосоздание события на ближайший год (этот год /
  * следующий, если ДР уже прошёл), оконные переходы UPCOMING→WISH_REQUESTED (+enqueue WISH_REQUEST,
@@ -161,7 +161,7 @@ class BirthdayCronTest {
         val event = birthdayEventRepository.findByWorkspaceId(ws.id!!).single()
         assertThat(event.eventDate).isEqualTo(LocalDate.of(2026, 12, 20))
         assertThat(event.status).isEqualTo(BirthdayEventStatus.UPCOMING)
-        assertThat(event.magicToken).isNotBlank() // magic_token сгенерирован (TTL — M3)
+        assertThat(event.magicToken).isNotBlank() // magic_token сгенерирован (TTL)
     }
 
     @Test
@@ -211,7 +211,7 @@ class BirthdayCronTest {
     @Test
     fun `переход WISH_REQUESTED → FUNDRAISING + wish_type=MONEY (нет ответа именинника)` () {
         val ws = createWorkspace()
-        appointTreasurer(ws.id!!) // M5 (§4.4): FUNDRAISING без treasurer'а не запускается
+        appointTreasurer(ws.id!!) // FUNDRAISING без treasurer'а не запускается
         val member = createMember(ws.id!!, month = 6, day = 20) // days_until=5 (<=7 fundraising)
         val event = createEvent(ws.id!!, member.id!!, 2026)
         setEventStatus(event.id!!, BirthdayEventStatus.WISH_REQUESTED, wishType = null) // нет ответа
@@ -221,13 +221,13 @@ class BirthdayCronTest {
 
         val updated = reload(event.id!!)
         assertThat(updated.status).isEqualTo(BirthdayEventStatus.FUNDRAISING)
-        assertThat(updated.wishType).isEqualTo(WishType.MONEY) // WISH_REQUESTED (нет ответа) → MONEY (§13.2)
+        assertThat(updated.wishType).isEqualTo(WishType.MONEY) // WISH_REQUESTED (нет ответа) → MONEY
     }
 
     @Test
     fun `переход WISH_RECEIVED(GIFT) → FUNDRAISING, wish_type=GIFT сохранён`() {
         val ws = createWorkspace()
-        appointTreasurer(ws.id!!) // M5 (§4.4): FUNDRAISING без treasurer'а не запускается
+        appointTreasurer(ws.id!!) // FUNDRAISING без treasurer'а не запускается
         val member = createMember(ws.id!!, month = 6, day = 20) // days_until=5
         val event = createEvent(ws.id!!, member.id!!, 2026)
         setEventStatus(event.id!!, BirthdayEventStatus.WISH_RECEIVED, wishType = WishType.GIFT, wishText = "Книга")
@@ -267,7 +267,7 @@ class BirthdayCronTest {
     @Test
     fun `граница fundraising — days_until == 7 → переход, days_until == 8 → нет`() {
         val ws7 = createWorkspace()
-        appointTreasurer(ws7.id!!) // M5 (§4.4): переход в FUNDRAISING требует treasurer'а
+        appointTreasurer(ws7.id!!) // переход в FUNDRAISING требует treasurer'а
         val m7 = createMember(ws7.id!!, month = 6, day = 22) // 2026-06-22, days_until=7
         val e7 = createEvent(ws7.id!!, m7.id!!, 2026)
         setEventStatus(e7.id!!, BirthdayEventStatus.WISH_REQUESTED)
@@ -284,7 +284,7 @@ class BirthdayCronTest {
     }
 
     @Test
-    fun `COMPLETED-событие в будущем не трогается, прошедшее событие (days_until меньше 0) → COMPLETED (M6)`() {
+    fun `COMPLETED-событие в будущем не трогается, прошедшее событие (days_until меньше 0) → COMPLETED`() {
         val ws = createWorkspace()
         val member = createMember(ws.id!!, month = 6, day = 20)
         val completed = createEvent(ws.id!!, member.id!!, 2026) // 2026-06-20 — в БУДУЩЕМ (days_until=5)
@@ -295,7 +295,7 @@ class BirthdayCronTest {
         cron.run()
 
         assertThat(reload(completed.id!!).status).isEqualTo(BirthdayEventStatus.COMPLETED) // будущее + уже COMPLETED — не тронуто
-        // M6 (§5/§13.2): event_date прошёл → COMPLETED (ранее — «пропущено, очистка = M6»)
+        // event_date прошёл → COMPLETED (ранее — «пропущено, очистка = »)
         assertThat(reload(past.id!!).status).isEqualTo(BirthdayEventStatus.COMPLETED)
     }
 
@@ -315,7 +315,7 @@ class BirthdayCronTest {
                 inviteCode = "code-${UUID.randomUUID()}"
                 paymentMethodType = PaymentMethodType.PHONE_SBP
                 timezone = "Europe/Moscow"
-                // defaults: ask_wish_days_before=21, start_fundraising_days_before=7 (§4.2)
+                // defaults: ask_wish_days_before=21, start_fundraising_days_before=7
             }
         )
 
@@ -334,7 +334,7 @@ class BirthdayCronTest {
         eventService.createEventInternal(workspaceId, memberId, year)
 
     /**
-     * Назначает treasurer'а workspace (M5, §4.4): создаёт member'а с ДР в декабре (вне окна
+     * Назначает treasurer'а workspace: создаёт member'а с ДР в декабре (вне окна
      * вишлиста/сбора — его автособытие остаётся UPCOMING) и выставляет
      * `default_treasurer_member_id` ДО создания целевых событий (createEventInternal берёт
      * treasurer из workspace-defaults). Без treasurer'а переход в FUNDRAISING пропускается.

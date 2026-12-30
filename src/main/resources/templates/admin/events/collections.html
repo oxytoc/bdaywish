@@ -5,7 +5,7 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-5xl p-4 space-y-4">
-    <!-- Flash-сообщения (подтверждение / изменение суммы) — M8.3: shared/alerts -->
+    <!-- Flash-сообщения (подтверждение / изменение суммы) —: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${collectionSuccess}, null, 'alert')}"></th:block>
     <th:block th:replace="~{shared/alerts :: alert('error', ${collectionError}, null, 'alert')}"></th:block>
 
@@ -13,7 +13,7 @@
         <div class="card-body">
             <h1 class="card-title text-xl">Сбор средств</h1>
             <p class="text-sm opacity-70">
-                Таблицу сбора видят treasurer этого события и администратор команды (§13.7).
+                Таблицу сбора видят treasurer этого события и администратор команды.
                 Подтверждение «Я перевёл» — SENT → CONFIRMED; сумму взноса меняют только
                 администратор команды и treasurer этого сбора.
             </p>
@@ -41,7 +41,7 @@
                                 <span th:case="'SENT'" class="badge badge-info badge-sm">Перевёл</span>
                                 <span th:case="'CONFIRMED'" class="badge badge-success badge-sm">Сдал</span>
                             </span>
-                            <!-- M7.5 (§0.2 дефект 6): пояснение для PENDING — раньше строка была
+                            <!--  (дефект 6): пояснение для PENDING — раньше строка была
                                  «Не сдал» без объяснений и действий -->
                             <span th:if="${row.status.name() == 'PENDING'}"
                                   class="block text-xs opacity-70 mt-1">Ждём, пока коллега отметит перевод</span>
@@ -55,22 +55,21 @@
                             <span th:unless="${row.confirmedAtText != null}">—</span>
                         </td>
                         <td class="space-y-2">
-                            <!-- M7.5 (§0.2 дефект 6): «Напомнить» — только для PENDING
+                            <!--  (дефект 6): «Напомнить» — только для PENDING
                                   (внеочередной PAYMENT_REMINDER, remind_no++; дедуп одного
-                                  номера — уникат V7). Права — как у таблицы (§13.7). -->
+                                  номера — уникат V7). Права — как у таблицы. -->
                             <form th:if="${row.status.name() == 'PENDING'}"
                                   th:action="@{/workspaces/{id}/events/{eid}/collections/{cid}/remind(id=${workspaceId}, eid=${eventId}, cid=${row.contributionId})}"
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-warning btn-xs">Напомнить</button>
                             </form>
-                            <!-- Подтверждение: только для SENT (PENDING — «платёж не отмечен»,
-                                  CONFIRMED — повторный confirm no-op с сообщением; §5 M5) -->
+                            <!-- Подтверждение: только для SENT (PENDING, «платёж не отмечен», CONFIRMED, повторный confirm no-op с сообщением) -->
                             <form th:if="${row.status.name() == 'SENT'}"
                                   th:action="@{/workspaces/{id}/events/{eid}/collections/{cid}/confirm(id=${workspaceId}, eid=${eventId}, cid=${row.contributionId})}"
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-success btn-xs">Подтвердить</button>
                             </form>
-                            <!-- Изменение суммы (§13.7: ADMIN / treasurer этого сбора; валидация > 0) -->
+                            <!-- Изменение суммы (ADMIN / treasurer этого сбора, валидация > 0) -->
                             <form th:action="@{/workspaces/{id}/events/{eid}/collections/{cid}/amount(id=${workspaceId}, eid=${eventId}, cid=${row.contributionId})}"
                                   method="post" class="flex items-center gap-1">
                                 <input type="number" name="amount" th:value="${row.amount}"
@@ -93,7 +92,7 @@
        th:href="@{/workspaces/{id}/events/{eid}(id=${workspaceId}, eid=${eventId})}">← Назад к событию</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

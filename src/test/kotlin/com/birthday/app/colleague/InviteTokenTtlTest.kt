@@ -40,14 +40,15 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты TTL инвайт-токена (PLAN.md §5 M6, §13.13, миграция V9):
+ * Интеграционные тесты TTL инвайт-токена (миграция V9):
  * - генерация токена (создание member'а / CSV-импорт / resend) ставит `invite_token_expires_at`
- *   ≈ now + 7 дней ([MemberService.INVITE_TOKEN_TTL_DAYS]);
+ * ≈ now + 7 дней ([MemberService.INVITE_TOKEN_TTL_DAYS]);
  * - resend обновляет токен И TTL;
+ * - после успешного claim `invite_token_expires_at` обнуляется (токен израсходован);
  * - claim по истёкшему токену отклоняется ([InviteExpiredException] — подкласс
- *   [InvalidInviteException], общие catch-блоки не ломаются);
+ * [InvalidInviteException], общие catch-блоки не ломаются);
  * - UI: GET/POST `/invite/{token}` с истёкшим токеном → понятное сообщение
- *   [InviteController.EXPIRED_INVITE_MESSAGE] (не общее «не найден или устарел»);
+ * [InviteController.EXPIRED_INVITE_MESSAGE] (не общее «не найден или устарел»);
  * - legacy-строка без expiry (null) claim НЕ блокирует (backfill V9 + defensive).
  */
 @SpringBootTest
@@ -191,6 +192,10 @@ class InviteTokenTtlTest {
         )
         assertThat(claimed.userId).isNotNull()
         assertThat(claimed.inviteToken).isNull() // погашен (одноразовость)
+        assertThat(claimed.inviteTokenExpiresAt).isNull() // токен израсходован — TTL обнулён
+        // Персистентность: после коммита claim'а expiry обнулён и в БД
+        val persisted = workspaceMemberRepository.findById(claimed.id!!).orElseThrow()
+        assertThat(persisted.inviteTokenExpiresAt).isNull()
     }
 
     @Test

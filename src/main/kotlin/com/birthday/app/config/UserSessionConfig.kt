@@ -9,16 +9,16 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.security.web.session.HttpSessionEventPublisher
 
 /**
- * Регистрация сессионной инфраструктуры инвалидации (PLAN.md §5 M6).
+ * Регистрация сессионной инфраструктуры инвалидации.
  *
  * - [HttpSessionEventPublisher] (spring-security-web) — публикует
- *   `HttpSessionCreatedEvent`/`HttpSessionDestroyedEvent` (контейнерные servlet-listener'ы):
- *   [com.birthday.app.user.service.UserSessionRegistry] чистит реестр сессий по
- *   `HttpSessionDestroyedEvent` (logout/истечение/invalidate).
+ * `HttpSessionCreatedEvent`/`HttpSessionDestroyedEvent` (контейнерные servlet-listener'ы):
+ * [com.birthday.app.user.service.UserSessionRegistry] чистит реестр сессий по
+ * `HttpSessionDestroyedEvent` (logout/истечение/invalidate).
  * - [UserSessionTrackingFilter] — order ПОСЛЕ springSecurityFilterChain
- *   (`SecurityProperties.DEFAULT_FILTER_ORDER + 10`): SecurityContextHolder к моменту фильтра
- *   уже заполнен. Явный FilterRegistrationBean — без двойной регистрации bare-фильтра
- *   (паттерн [RateLimitConfig]).
+ * (`SecurityProperties.DEFAULT_FILTER_ORDER + 10`): SecurityContextHolder к моменту фильтра
+ * уже заполнен. Явный FilterRegistrationBean — без двойной регистрации bare-фильтра
+ * (паттерн [RateLimitConfig]).
  */
 @Configuration
 class UserSessionConfig {

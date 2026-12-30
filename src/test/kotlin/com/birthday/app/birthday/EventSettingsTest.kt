@@ -43,15 +43,15 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты UI настроек события и списка/деталей (PLAN.md §5 M5, §3 п.3):
+ * Интеграционные тесты UI настроек события и списка/деталей:
  * сохранение treasurer'а + кастомных реквизитов (`custom_payment_details`, jsonb) — только ADMIN;
  * treasurer не из workspace / MEMBER → 403; невалидный paymentMethod → ошибка формы; пустые
  * реквизиты → override снимается (null); warning-бейдж «нет treasurer'а» админу в списке;
  * переназначение treasurer'а после FUNDRAISING допустимо; **anti-spoiler (b)** на детальной
  * странице: именинник не видит детали своего активного события (403), COMPLETED — видно.
  *
- * Ревью M5 (MINOR): назначение **именинника treasurer'ом** → ошибка поля формы
- * (MINOR-1); **длина реквизитов** > 200 символов → ошибка полей формы (MINOR-8, @Size).
+ * Ревью (MINOR): назначение **именинника treasurer'ом** → ошибка поля формы
+ *; **длина реквизитов** > 200 символов → ошибка полей формы (@Size).
  *
  * Паттерн — как BirthdayEventFlowTest: реальный PostgreSQL, MockMvc, логин через POST /login.
  */
@@ -289,7 +289,7 @@ class EventSettingsTest {
     }
 
     @Test
-    fun `settings — переназначение treasurer'а после FUNDRAISING допустимо (§5 M5)`() {
+    fun `settings — переназначение treasurer'а после FUNDRAISING допустимо`() {
         val s = setup()
         val treasurer1 = newMember(s.ws.id!!, "Казначей один", LocalDate.of(1990, 10, 10))
         val treasurer2 = newMember(s.ws.id!!, "Казначей два", LocalDate.of(1990, 11, 11))
@@ -308,7 +308,7 @@ class EventSettingsTest {
     }
 
     @Test
-    fun `settings — назначение именинника treasurer'ом → ошибка поля формы, treasurer не сохранён (MINOR-1)`() {
+    fun `settings — назначение именинника treasurer'ом → ошибка поля формы, treasurer не сохранён`() {
         val s = setup() // bday — именинник события; treasurer не назначен
 
         // UI: ошибка валидации поля treasurerMemberId, деталь перерисована
@@ -331,7 +331,7 @@ class EventSettingsTest {
     }
 
     @Test
-    fun `settings — реквизиты длиннее 200 символов → ошибка полей формы, реквизиты не сохранены (MINOR-8)`() {
+    fun `settings — реквизиты длиннее 200 символов → ошибка полей формы, реквизиты не сохранены`() {
         val s = setup()
         val tooLong = "x".repeat(201)
 
@@ -360,7 +360,7 @@ class EventSettingsTest {
     }
 
     // ------------------------------------------------------------------
-    // Список: warning-бейдж «нет treasurer'а» (§5 M5, §3 п.3)
+    // Список: warning-бейдж «нет treasurer'а»
     // ------------------------------------------------------------------
 
     @Test
@@ -418,11 +418,11 @@ class EventSettingsTest {
         birthdayEventRepository.saveAndFlush(managed)
         val bdaySession = login(bdayUser.email)
 
-        // Активное событие (FUNDRAISING) — 403 (anti-spoiler путь (b), §7)
+        // Активное событие (FUNDRAISING) — 403 (anti-spoiler путь (b))
         mockMvc.perform(get("/workspaces/${s.ws.id}/events/${event.id}").session(bdaySession))
             .andExpect(status().isForbidden())
 
-        // COMPLETED — видно (событие больше не «активно» — решение M3)
+        // COMPLETED — видно (событие больше не «активно»)
         val completed = birthdayEventRepository.findById(event.id!!).orElseThrow()
         completed.status = BirthdayEventStatus.COMPLETED
         birthdayEventRepository.saveAndFlush(completed)

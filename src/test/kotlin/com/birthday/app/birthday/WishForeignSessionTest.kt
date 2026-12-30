@@ -41,11 +41,11 @@ import java.util.UUID
 
 /**
  * Интеграционные тесты баннера «чужая сессия» на публичной вишлист-странице
- * `/wish/{token}` (PLAN.md §5 M7.4, §13.16, §0.2 дефект 5): публичность magic-link
+ * `/wish/{token}` (дефект 5): публичность magic-link
  * СОХРАНЯЕТСЯ (коллега может быть не зарегистрирован) — в чужой сессии показывается
  * ПРЕДУПРЕЖДЕНИЕ «Вы вошли как {email}. Эта ссылка предназначена для {имя именинника}»
  * + кнопки «Продолжить» / «Выйти» (POST /logout с CSRF); аноним — без баннера;
- * POST НЕ блокируется (авторизация — сам токен, регрессия §13.15/M7.3);
+ * POST НЕ блокируется (авторизация, сам токен);
  * структурный anti-spoiler путь (a) — `WishPageData` без treasurer/взносов — сохраняется.
  *
  * Паттерн — как в WishFormTest: реальный PostgreSQL (Testcontainers), MockMvc;
@@ -271,7 +271,7 @@ class WishForeignSessionTest {
         assertThat(saved.wishType).isEqualTo(WishType.GIFT)
         assertThat(saved.wishText).isEqualTo("Книга из чужой сессии")
         assertThat(saved.status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
-        assertThat(saved.magicTokenConsumedAt).isNotNull() // токен погашён (§13.15)
+        assertThat(saved.magicTokenConsumedAt).isNotNull() // токен погашён
 
         // повторный POST тем же токеном из чужой сессии — consumed-состояние (7.3 не сломан)
         mockMvc.perform(

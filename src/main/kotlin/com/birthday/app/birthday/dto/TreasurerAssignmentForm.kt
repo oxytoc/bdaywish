@@ -3,7 +3,7 @@ package com.birthday.app.birthday.dto
 import jakarta.validation.constraints.NotNull
 
 /**
- * Форма нейтрального назначения treasurer'а (PLAN.md §5 M7.1, §13.14):
+ * Форма нейтрального назначения treasurer'а:
  * POST `/workspaces/{id}/events/{eid}/treasurer` — только ADMIN (в т.ч. ADMIN-именинник для
  * своего события; детали события при этом НЕ раскрываются — anti-spoiler (b) сохраняется:
  * [com.birthday.app.birthday.service.EventService.getEventDetail] для своего активного

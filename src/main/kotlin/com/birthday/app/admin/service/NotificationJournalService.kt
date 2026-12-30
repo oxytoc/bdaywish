@@ -67,7 +67,7 @@ class NotificationJournalService(
      * её на ближайшем poll'е. Остальные поля не меняются (см. KDoc [NotificationJournalService]).
      *
      * @return true — запись переотправлена; false — записи с таким id нет либо она не в статусе
-     *         ERROR (уже доставлена/в обработке — «Повторить» к ней не применяется).
+     * ERROR (уже доставлена/в обработке — «Повторить» к ней не применяется).
      */
     @Transactional
     fun retry(id: Long): Boolean =

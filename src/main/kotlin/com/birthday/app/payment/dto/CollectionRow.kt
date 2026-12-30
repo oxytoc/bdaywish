@@ -4,9 +4,8 @@ import com.birthday.app.payment.model.PaymentStatus
 import java.time.Instant
 
 /**
- * Строка таблицы сбора для treasurer'а / ADMIN'а команды (PLAN.md §5 M5, §6 сценарий 3):
- * плательщик, сумма, статус-бейдж, audit-поля (§13.11: `sent_at`, `confirmed_at`,
- * `confirmed_by_member_id`). View-DTO — JPA-сущность [com.birthday.app.payment.model.Contribution]
+ * Строка таблицы сбора для treasurer'а / ADMIN'а команды:
+ * плательщик, сумма, статус-бейдж, audit-поля (`sent_at`, `confirmed_at`, `confirmed_by_member_id`). View-DTO — JPA-сущность [com.birthday.app.payment.model.Contribution]
  * в шаблон не «свечается» (соглашение AGENTS.md: DTO для внешних интерфейсов).
  *
  * Строится [com.birthday.app.payment.service.PaymentService.listCollections] (доступ — только

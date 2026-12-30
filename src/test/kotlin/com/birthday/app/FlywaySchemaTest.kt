@@ -17,7 +17,7 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Интеграционный тест Flyway-миграций V1–V12 (PLAN.md §4).
+ * Интеграционный тест Flyway-миграций V1–V12.
  *
  * На свежем Testcontainers postgres:17-alpine Spring Boot сам прогоняет Flyway
  * (@ServiceConnection + spring.flyway.enabled=true из application.yml), после чего
@@ -26,18 +26,18 @@ import javax.sql.DataSource
  * - все 8 таблиц и нативные enum-типы (с ожидаемыми labels);
  * - ключевые unique-констрейнты;
  * - FK workspaces.default_treasurer_member_id → workspace_members(id) (ALTER из V3);
- * - правила ON DELETE всех FK (§4.7/§13.12): каскады владения и логов ('c'),
- *   SET NULL для treasurer/confirmed_by/default_treasurer/user_id ('n'), NO ACTION не осталось;
+ * - правила ON DELETE всех FK: каскады владения и логов ('c'),
+ * SET NULL для treasurer/confirmed_by/default_treasurer/user_id ('n'), NO ACTION не осталось;
  * - поведенческие тесты удалений: workspace сносит всю цепочку каскадно (страж CRITICAL-1),
- *   удаление treasurer-коллеги и аккаунта не блокируется (SET NULL);
+ * удаление treasurer-коллеги и аккаунта не блокируется (SET NULL);
  * - NOT NULL ключевых колонок и значения DEFAULT при явном пропуске колонок;
  * - индексы, включая частичный idx_workspace_members_workspace_user, частичный UNIQUE
- *   ux_workspace_members_ws_email (V8 — защита от TOCTOU-дублей email, MINOR-4) и частичный
- *   idx_workspace_members_invite_email (V11 — запрос входящих приглашений дашборда, M10.4);
+ * ux_workspace_members_ws_email (V8, защита от TOCTOU-дублей email) и частичный
+ * idx_workspace_members_invite_email (V11, запрос входящих приглашений дашборда);
  * - notify_channels — text[], custom_payment_details — jsonb,
- *   magic_token_expires_at — NOT NULL, invite_token_expires_at — timestamptz nullable (V9, M6),
- *   magic_token_consumed_at — timestamptz nullable (V10, M7.3/§13.15 — одноразовость токена),
- *   enum-колонки — нативные типы.
+ * magic_token_expires_at — NOT NULL, invite_token_expires_at — timestamptz nullable (V9),
+ * magic_token_consumed_at — timestamptz nullable (V10, одноразовость токена),
+ * enum-колонки — нативные типы.
  */
 @SpringBootTest
 @Testcontainers
@@ -168,7 +168,7 @@ class FlywaySchemaTest {
     }
 
     // ------------------------------------------------------------------
-    // Правила ON DELETE (§4.7 сводка каскадов + §13.12 удаление команды)
+    // Правила ON DELETE (сводка каскадов + удаление команды)
     // ------------------------------------------------------------------
 
     @Test
@@ -198,7 +198,7 @@ class FlywaySchemaTest {
         )
 
         // 'c' — каскады: ownership-цепочка workspaces → workspace_members → birthday_events →
-        // contributions, users → auth_tokens и логи уведомлений (§4.7, §13.12: удаление
+        // contributions, users → auth_tokens и логи уведомлений (удаление
         // workspace сносит все данные команды, включая outbox-логи)
         assertThat(rules).containsAllEntriesOf(
             mapOf(
@@ -213,9 +213,9 @@ class FlywaySchemaTest {
             )
         )
 
-        // 'n' — SET NULL: точечные удаления не блокируются (ревью CRITICAL-1 / MINOR-2):
+        // 'n' — SET NULL: точечные удаления не блокируются (ревью CRITICAL-1):
         // событие и взнос переживают удаление колеги-treasurer / confirmed_by,
-        // «Удалить аккаунт» не блокируется (политикой чистки займётся M6)
+        // «Удалить аккаунт» не блокируется (политикой чистки займётся)
         assertThat(rules).containsAllEntriesOf(
             mapOf(
                 "fk_birthday_events_treasurer_member" to "n",
@@ -294,7 +294,7 @@ class FlywaySchemaTest {
         assertThat(member["role"]).isEqualTo("MEMBER")
         assertThat(member["vk_messages_allowed"]).isEqualTo(false)
 
-        // birthday_events: status=UPCOMING (стат-машина §13.2)
+        // birthday_events: status=UPCOMING (стат-машина)
         val eventId = jdbc.queryForObject(
             """
             INSERT INTO birthday_events
@@ -385,14 +385,14 @@ class FlywaySchemaTest {
         assertThat(indexes.getValue("idx_workspace_members_workspace_user"))
             .contains("WHERE (user_id IS NOT NULL)")
 
-        // частичный UNIQUE-индекс (V8, MINOR-4): email уникален в пределах workspace —
+        // частичный UNIQUE-индекс (V8): email уникален в пределах workspace —
         // финальный guard от TOCTOU-дублей (гонка двух админов между exists-проверкой и INSERT)
         val wsEmailIndex = indexes.getValue("ux_workspace_members_ws_email")
         assertThat(wsEmailIndex).contains("UNIQUE")
         assertThat(wsEmailIndex).contains("(workspace_id, email)")
         assertThat(wsEmailIndex).contains("WHERE (email IS NOT NULL)")
 
-        // частичный индекс входящих приглашений (V11, M10.4): email непривязанных к аккаунту
+        // частичный индекс входящих приглашений (V11): email непривязанных к аккаунту
         // member'ов с живым invite_token — запрос блока «Приглашения в команду» дашборда
         val inviteEmailIndex = indexes.getValue("idx_workspace_members_invite_email")
         assertThat(inviteEmailIndex).contains("(email)")
@@ -429,7 +429,7 @@ class FlywaySchemaTest {
         )
         assertThat(expiresNotNull).isTrue()
 
-        // V9 (M6, §13.13): TTL инвайт-токена — timestamptz, NULLABLE (у погашенных инвайтов
+        // V9: TTL инвайт-токена — timestamptz, NULLABLE (у погашенных инвайтов
         // invite_token = null — TTL не нужен; backfill V9 выставляет expiry строкам с токеном).
         // format_type отдаёт полное имя типа — «timestamp with time zone».
         assertThat(columnType("workspace_members", "invite_token_expires_at"))
@@ -444,7 +444,7 @@ class FlywaySchemaTest {
         )
         assertThat(inviteTtlNullable).isFalse()
 
-        // V10 (M7.3, §13.15): одноразовость вишлист-токена — magic_token_consumed_at
+        // V10: одноразовость вишлист-токена — magic_token_consumed_at
         // timestamptz, NULLABLE (NULL — токен активен; NOT NULL — вишлист сохранён, форма
         // закрыта; magic_token при этом НЕ обнуляется — NOT NULL UNIQUE сохраняется для аудита).
         assertThat(columnType("birthday_events", "magic_token_consumed_at"))
@@ -568,7 +568,7 @@ class FlywaySchemaTest {
             Timestamp.valueOf(LocalDateTime.now().plusDays(30))
         )!!
 
-        // взнос: CONFIRMED с полным audit-набором (§13.11), подтвердил treasurer
+        // взнос: CONFIRMED с полным audit-набором, подтвердил treasurer
         val paymentToken = "pay-${UUID.randomUUID()}"
         val now = Timestamp.valueOf(LocalDateTime.now())
         jdbc.update(
@@ -611,7 +611,7 @@ class FlywaySchemaTest {
         assertThat(count("SELECT count(*) FROM contributions WHERE payment_token = ?", paymentToken)).isZero()
         assertThat(count("SELECT count(*) FROM notification_logs WHERE event_id = ?", eventId)).isZero()
 
-        // §13.12: users и их auth_tokens переживают удаление workspace —
+        // users и их auth_tokens переживают удаление workspace —
         // чистятся отдельно через «Удалить аккаунт» (users → auth_tokens CASCADE)
         assertThat(count("SELECT count(*) FROM auth_tokens WHERE user_id = ?", userId)).isEqualTo(1)
         jdbc.update("DELETE FROM users WHERE id = ?", userId)
@@ -678,14 +678,14 @@ class FlywaySchemaTest {
         // === удаление treasurer-коллеги ===
         jdbc.update("DELETE FROM workspace_members WHERE id = ?", treasurerId)
 
-        // событие живо, treasurer обнулён (§4.4 допускает null treasurer'а)
+        // событие живо, treasurer обнулён (допускает null treasurer'а)
         val event = jdbc.queryForMap(
             "SELECT treasurer_member_id FROM birthday_events WHERE id = ?",
             eventId
         )
         assertThat(event["treasurer_member_id"]).isNull()
 
-        // взнос и audit-запись живы, confirmed_by обнулён (§13.11)
+        // взнос и audit-запись живы, confirmed_by обнулён
         val contribution = jdbc.queryForMap(
             "SELECT confirmed_by_member_id FROM contributions WHERE payment_token = ?",
             paymentToken
@@ -730,7 +730,7 @@ class FlywaySchemaTest {
         // === «Удалить аккаунт» ===
         jdbc.update("DELETE FROM users WHERE id = ?", userId)
 
-        // участник жив, user_id обнулён (политикой чистки ПДн займётся M6)
+        // участник жив, user_id обнулён (политикой чистки ПДн займётся)
         val member = jdbc.queryForMap("SELECT user_id FROM workspace_members WHERE id = ?", memberId)
         assertThat(member["user_id"]).isNull()
 

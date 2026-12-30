@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App (PLAN.md §5 M6).
+Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App.
 
 НАЗНАЧЕНИЕ: СМОК — короткая проверка отзывчивости ключевых сценариев на живом
 приложении (умеренные дефолты: N=100, C=5). Это НЕ полноценное нагрузочное
@@ -351,8 +351,8 @@ def run_authenticated_phase(requests_total, concurrency, deadline, timeout,
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App "
-                    "(PLAN.md §5 M6). Только stdlib; дефолты умеренные (N=100, C=5).",
+        description="Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App"
+                    ". Только stdlib; дефолты умеренные (N=100, C=5).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument("--url", default=os.environ.get("LOAD_URL", "http://localhost:8080"),
@@ -405,7 +405,7 @@ def health_check(base_url, timeout):
 def main(argv=None):
     global BASE_URL
     args = parse_args(argv)
-    # Валидация входа (ревью M6b3a, MINOR-2): concurrency/requests < 1 роняют
+    # Валидация входа: concurrency/requests < 1 роняют
     # ThreadPoolExecutor неуправляемым ValueError — валидируем заранее (exit 2,
     # в стиле скрипта: sys.exit внутри функций, return main() не используется).
     if args.concurrency < 1:
@@ -416,7 +416,7 @@ def main(argv=None):
         sys.exit(2)
     BASE_URL = args.url
 
-    print("=== Birthday App — нагрузочный smoke (PLAN §5 M6) ===")
+    print("=== Birthday App — нагрузочный smoke ===")
     print(f"URL={BASE_URL} | requests={args.requests} | concurrency={args.concurrency} | "
           f"duration-cap={args.duration}s | max-error-rate={args.max_error_rate:.0%}")
     print()

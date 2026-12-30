@@ -2,7 +2,7 @@ package com.birthday.app.colleague.service
 
 /**
  * Попытка удалить единственного ADMIN'а workspace (самого себя) — workspace стал бы
- * необслуживаемым: все requireAdmin → 403, назначить нового админа некому (MINOR-8 ревью M2).
+ * необслуживаемым: все requireAdmin → 403, назначить нового админа некому.
  * Самоудаление разрешено, если в workspace остаются другие ADMIN'ы; удаление другого
  * ADMIN'а разрешено всегда (проверяется в [MemberService.deleteMember]).
  *

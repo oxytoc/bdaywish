@@ -4,14 +4,14 @@ import com.birthday.app.config.FieldEncryption
 import jakarta.persistence.AttributeConverter
 
 /**
- * JPA-конвертер шифрования строковых колонок at-rest (PLAN.md §5 M6, §4.2/§7, MINOR-5 ревью M5):
+ * JPA-конвертер шифрования строковых колонок at-rest:
  * `workspaces.payment_account` / `workspaces.payment_bank_name` — реквизиты treasurer'а,
  * чувствительные ПДн (PAN не храним — только маска/телефон).
  *
  * AES-256-GCM через [FieldEncryption] (статический холдер — конвертер создаёт Hibernate, не Spring).
  * **Dual-read:** при чтении legacy plaintext (нет префикса `ENC:v1:`) возвращается как есть.
  * [convertToDatabaseColumn] шифрует ВСЕГДА, поэтому строка мигрирует на шифртекст при первом
- * РЕАЛЬНОМ UPDATE. Нюанс (ревью M6a): на managed dirty-check пути при неизменном атрибуте UPDATE
+ * РЕАЛЬНОМ UPDATE. Нюанс: на managed dirty-check пути при неизменном атрибуте UPDATE
  * не происходит — legacy plaintext останется в БД до первого реального изменения поля
  * (функционально безопасно: dual-read покрывает чтение).
  *

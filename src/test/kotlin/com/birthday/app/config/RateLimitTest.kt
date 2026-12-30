@@ -60,7 +60,7 @@ class MutableClock(start: Instant) : Clock() {
 private val BASE_TIME: Instant = Instant.parse("2026-01-01T00:00:00Z")
 
 /**
- * Интеграционные тесты rate limiting публичных форм (PLAN.md §5 M1, §7):
+ * Интеграционные тесты rate limiting публичных форм:
  * in-memory sliding-window (60s), лимиты из [RateLimitProperties] (тут занижены:
  * register 2/мин, login 1/мин, forgot 1/мин, invite 2/мин, wish 2/мин), превышение → 429 +
  * простая страница; окно sliding — не fixed (hit'ы «выпадают» по одному); разные IP —
@@ -247,7 +247,7 @@ class RateLimitTest {
         }
 
         // Третий GET — даже с ДРУГИМ токеном — 429: ключ только по IP (защита от перебора
-        // magic-токенов вишлист-формы, PLAN §5 M3, §7)
+        // magic-токенов вишлист-формы)
         mockMvc.perform(get("/wish/tok-${UUID.randomUUID()}").with(ipPostProcessor(ip)))
             .andExpect(status().isTooManyRequests())
             .andExpect(content().string(containsString("Слишком много запросов")))

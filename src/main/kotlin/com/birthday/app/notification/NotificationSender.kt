@@ -14,7 +14,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Sender outbox'а уведомлений (PLAN.md §4.6, §5 M4): периодически забирает записи, готовые к
+ * Sender outbox'а уведомлений: периодически забирает записи, готовые к
  * доставке ([NotificationStatus.PENDING] или [NotificationStatus.ERROR] с `next_retry_at <= now`),
  * реконструирует контент по типу ([NotificationContentBuilder]), доставляет через канал
  * ([NotificationChannel]: Email/VK) и фиксирует результат.
@@ -25,13 +25,13 @@ import java.time.Instant
  * (последовательность 1м/5м/15м/60м/240м, см. [backoffFor]). После [maxAttempts] попыток:
  * Email-канал — терминальный ERROR (`next_retry_at = null`, больше не перечитывается); VK-канал —
  * ОДИН атомарный условный UPDATE [NotificationLogRepository.fallbackToEmail] переписывает запись
- * на Email (§8: channel→EMAIL, status→PENDING, attempts→0, причина VK-неудачи → error_message).
+ * на Email (channel→EMAIL, status→PENDING, attempts→0, причина VK-неудачи → error_message).
  * Предшествующего терминального ERROR для VK НЕТ: crash между двумя раздельными вызовами оставил
- * бы терминальный ERROR без fallback (нарушение §8) — ревью M4, MINOR-1.
+ * бы терминальный ERROR без fallback (нарушение).
  *
  * **Защита от двойной отправки:** перед доставкой — условный [claimForProcessing]
  * (атомарный `attempts++` + lock-окно `next_retry_at`), возвращающий 0, если запись уже захвачена
- * другим poll'ом. Дополнительная защита при **нескольких инстансах** (M6, PLAN.md §5 M6): весь
+ * другим poll'ом. Дополнительная защита при **нескольких инстансах**: весь
  * poll-цикл — под PostgreSQL session-level advisory-локом ([PgAdvisoryLock], ключ
  * [PgAdvisoryLock.SENDER_LOCK_KEY]) — параллельный poll второго инстанса пропускается (try-lock →
  * null); claim-окно остаётся second-line-of-defence внутри одного инстанса.
@@ -66,7 +66,7 @@ class NotificationSender(
     /**
      * Забирает готовые к доставке записи и обрабатывает каждую (публично для тестов).
      *
-     * Весь poll-цикл — под advisory-локом [PgAdvisoryLock.SENDER_LOCK_KEY] (M6, PLAN.md §5 M6):
+     * Весь poll-цикл — под advisory-локом [PgAdvisoryLock.SENDER_LOCK_KEY]:
      * при нескольких инстансах параллельный poll пропускается (try-lock → null).
      */
     fun sendDue() {
@@ -127,13 +127,13 @@ class NotificationSender(
         val id = record.id!!
         if (attemptNumber >= properties.maxAttempts) {
             if (record.channel == NotificationChannelType.VK) {
-                // §8 VK→Email fallback: ОДИН условный UPDATE перезаписывает запись (unique-ключ сохранён):
+                // VK→Email fallback: ОДИН условный UPDATE перезаписывает запись (unique-ключ сохранён):
                 // channel→EMAIL, status→PENDING, attempts→0, next_retry_at→null (сразу готова),
-                // причина VK-неудачи → error_message (аудит). БЕЗ предшествующего markTerminalError:
+                // причина VK-неудачи → error_message. БЕЗ предшествующего markTerminalError:
                 // crash между двумя раздельными вызовами оставил бы терминальный ERROR без fallback
-                // (нарушение §8) — ревью M4, MINOR-1.
+                // (нарушение).
                 repository.fallbackToEmail(id, "VK fallback: $errorMessage")
-                log.info("Outbox: VK-запись id={} исчерпала попытки — переписана на EMAIL (fallback §8)", id)
+                log.info("Outbox: VK-запись id={} исчерпала попытки — переписана на EMAIL (fallback)", id)
             } else {
                 // Терминальный ERROR: исчерпан max-attempts — больше не ретраим (next_retry_at = null).
                 repository.markTerminalError(id, errorMessage)
@@ -148,7 +148,7 @@ class NotificationSender(
 
     companion object {
         /**
-         * Backoff-последовательность (минуты) по номеру попытки: 1м, 5м, 15м, 60м, 240м (§4.6).
+         * Backoff-последовательность (минуты) по номеру попытки: 1м, 5м, 15м, 60м, 240м.
          * Индексируется `attempt-1`, при выходе за диапазон — последняя (240м).
          */
         private val BACKOFF_MINUTES = listOf(1L, 5L, 15L, 60L, 240L)

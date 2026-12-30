@@ -5,7 +5,7 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-md p-4">
-    <!-- §13.16 (M7.4): ЧУЖАЯ СЕССИЯ — предупреждение (НЕ блокировка): публичность magic-link
+    <!-- ЧУЖАЯ СЕССИЯ — предупреждение (НЕ блокировка): публичность magic-link
          сохраняется (коллега может быть не зарегистрирован), POST не блокируется (авторизация —
          сам токен). Атрибуты ставит WishController только на GET при аутентификации пользователя,
          НЕ привязанного к имениннику события; аноним — блок не рендерится. «Продолжить» — переход
@@ -26,7 +26,7 @@
         </div>
     </div>
 
-    <!-- Публичная вишлист-форма /wish/{token} (PLAN §5 M3, §6 сценарий 2).
+    <!-- Публичная вишлист-форма /wish/{token}.
          ANTI-SPOILER путь (a): во фрагменте content — ТОЛЬКО имя именинника, дата события
          и состояние формы (WishPageData структурно не содержит treasurer'а, взносов и
          настроек workspace). HTMX: POST отвечает фрагментом `wish :: content`, который
@@ -34,7 +34,7 @@
     <!-- Определение фрагмента content (th:fragment — лишь маркер): див рендерится ОДИН раз как
          часть страницы (GET) и извлекается из того же места как HTMX-ответ (POST формы).
          Держать ВНУТРЬ <main>: хвостовое определение после </html> дало бы дубль id при
-         рендере страницы (регрессия M3/M5). -->
+         рендере страницы. -->
     <div th:fragment="content" id="wish-content" class="card bg-base-100 shadow-xl">
         <div class="card-body space-y-4">
 
@@ -52,7 +52,7 @@
             </div>
 
             <!-- Приём закрыт: статус не WISH_REQUESTED/WISH_RECEIVED (сбор идёт / событие завершено /
-                 опрос ещё не начат) — решение M3: редактирование вишлиста только до FUNDRAISING -->
+                 опрос ещё не начат) — решение: редактирование вишлиста только до FUNDRAISING -->
             <div th:if="${closed != null and success == null and error == null}" class="space-y-3">
                 <div class="alert alert-warning" role="alert">
                     <span>Приём пожеланий закрыт</span>
@@ -60,7 +60,7 @@
                 <p class="text-sm opacity-70">Сбор уже идёт или событие завершено.</p>
             </div>
 
-            <!-- Погашенный токен (§13.15, M7.3): вишлист сохранён, ссылка больше не действует —
+            <!-- Погашенный токен: вишлист сохранён, ссылка больше не действует —
                  форма закрыта; именинник может запросить новую ссылку (self-service-перевыпуск:
                  новый magic_token + TTL, письмо с новой ссылкой имениннику). HTMX-фрагмент —
                  как сабмит формы; CSRF — скрытое поле через th:action (правило 3 AGENTS.md).
@@ -79,7 +79,7 @@
                 </form>
             </div>
 
-            <!-- Новая ссылка запрошена (ответ на self-service-перевыпуск, §13.15/M7.3):
+            <!-- Новая ссылка запрошена (ответ на self-service-перевыпуск):
                  доставляется имениннику уведомлением (Email/VK) — старый токен аннулирован -->
             <div th:if="${linkRequested != null}" class="text-center space-y-2">
                 <h1 class="card-title text-xl justify-center">Новая ссылка запрошена</h1>
@@ -96,7 +96,7 @@
                 </h1>
                 <p class="text-sm opacity-70" th:text="${eventDate}">2026-05-15</p>
 
-                <!-- M8.3: shared/alerts (model-driven formError, mt-2, role=alert) -->
+                <!-- shared/alerts (model-driven formError, mt-2, role=alert) -->
                 <th:block th:replace="~{shared/alerts :: alert('error', ${formError}, 'mt-2', 'alert')}"></th:block>
 
                 <form th:object="${form}"
@@ -122,7 +122,7 @@
                         </span>
                     </div>
 
-                    <!-- M8.3: wishText через shared/forms/field (textarea в slot; hint mt-1).
+                    <!-- wishText через shared/forms/field (textarea в slot; hint mt-1).
                          wishText не валидируется (WishForm без констрейнтов) → span ошибок
                          фрагмента не рендерится, как и раньше. Radio-группа wishType выше —
                          НЕ checkField: два контрола на одно поле + групповой label/ошибка. -->
@@ -141,7 +141,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

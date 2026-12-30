@@ -9,16 +9,15 @@ import com.birthday.app.tenant.model.WorkspaceMember
 import org.springframework.stereotype.Component
 
 /**
- * Выбор канала уведомления на member'а (PLAN.md §5 M4, §8) + постановка в outbox.
+ * Выбор канала уведомления на member'а + постановка в outbox.
  *
  * **Правило выбора канала:** VK, если у коллеги задан `vk_user_id` И дано разрешение на сообщения
  * от сообщества (`vk_messages_allowed == true`); иначе Email. Разрешение даёт сам коллега при
- * claim-flow / «Подключить VK» в профиле (152-ФЗ / §8) — без него сообщество не может писать
+ * claim-flow / «Подключить VK» в профиле (152-ФЗ) — без него сообщество не может писать
  * пользователю, поэтому fallback на Email.
  *
  * Канал фиксируется в outbox-записи при [enqueueWishRequest]; если VK-доставка потом падает
- * терминально, sender переписывает запись на Email (§8 — см.
- * [com.birthday.app.notification.repository.NotificationLogRepository.fallbackToEmail]).
+ * терминально, sender переписывает запись на Email (см. [com.birthday.app.notification.repository.NotificationLogRepository.fallbackToEmail]).
  */
 @Component
 class NotificationDispatcher(
@@ -54,7 +53,7 @@ class NotificationDispatcher(
 
     /**
      * Первичное уведомление о старте сбора [NotificationType.FUNDRAISING_START] плательщику
-     * события [event] (§6 сценарий 3, M5): сумма, эффективные реквизиты treasurer'а и
+     * события [event]: сумма, эффективные реквизиты treasurer'а и
      * персональная ссылка `/pay/{payment_token}` (контент реконструируется
      * [NotificationContentBuilder] по взносу плательщика). `remindNo=0` — первичное.
      * Идемпотентно по `(event, member, FUNDRAISING_START, remindNo)`.
@@ -70,7 +69,7 @@ class NotificationDispatcher(
 
     /**
      * Напоминание о неоплаченном взносе [NotificationType.PAYMENT_REMINDER] плательщику события
-     * [event] (§5 M5, M5): «вы ещё не отметили перевод» + реквизиты + `/pay`-ссылка.
+     * [event]: «вы ещё не отметили перевод» + реквизиты + `/pay`-ссылка.
      * `remindNo` инкрементируется кроном (1 + число существующих PAYMENT_REMINDER пары).
      */
     fun enqueuePaymentReminder(event: BirthdayEvent, payer: WorkspaceMember, remindNo: Int): NotificationLog? =
@@ -84,17 +83,17 @@ class NotificationDispatcher(
 
     /**
      * Уведомление treasurer'у [NotificationType.TRANSFER_SENT], что плательщик [contribution]
-     * отметил перевод (M7.5, §0.2 п.6): «{плательщик} отметил перевод N ₽ на ДР {имя} —
+     * отметил перевод: «{плательщик} отметил перевод N ₽ на ДР {имя} —
      * подтвердите в таблице сбора» + ссылка на collections события. Контент реконструируется
      * [NotificationContentBuilder.prepareTransferSent] по взносу.
      *
      * **Ключ идемпотентности:** `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`
-     * (фиксация решения — отчёт M7.5). Обоснование: все плательщики одного события уведомляют
+     * (фиксация решения). Обоснование: все плательщики одного события уведомляют
      * ОДНОГО treasurer'а, поэтому ключ обязан различать взносы — `contribution_id` (PK, стабилен,
      * уникален) даёт детерминированный дедуп: повторный markSent того же взноса отклоняется уникатом
      * V7, разные взносы — разные записи. Фиксированный `remind_no=0` схлопнул бы все взносы сбора
      * в одну запись; счётчик «max+1» проиграл бы гонку (lost notification). Схема ключа выражена
-     * в коде — [TransferSentKey] (сужение Long → INT fail-loud, NIT-1 ревью M7.5).
+     * в коде — [TransferSentKey] (сужение Long → INT fail-loud, NIT-1).
      *
      * @return созданная запись или `null` (уведомление уже в outbox'е).
      */

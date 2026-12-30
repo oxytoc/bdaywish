@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 /**
- * Репозиторий токенов верификации/сброса пароля (PLAN.md §4.7).
+ * Репозиторий токенов верификации/сброса пароля.
  * В БД только хэши токенов — поиск идёт по [tokenHash].
  */
 interface AuthTokenRepository : JpaRepository<AuthToken, Long> {
@@ -19,13 +19,13 @@ interface AuthTokenRepository : JpaRepository<AuthToken, Long> {
 
     /**
      * У token_hash нет UNIQUE-констрейнта в V4 — уникальность обеспечивается
-     * криптостойкой случайностью хэша (правило 4, AGENTS.md). При дублях Spring Data
+     * криптостойкой случайностью хэша (AGENTS.md). При дублях Spring Data
      * выбросит IncorrectResultSizeDataAccessException (fail loud, а не тихо вернёт первый).
      */
     fun findByTokenHash(tokenHash: String): AuthToken?
 
     /**
-     * Атомарная пометка токена использованным (M3, TOCTOU): условный UPDATE срабатывает
+     * Атомарная пометка токена использованным (TOCTOU): условный UPDATE срабатывает
      * только если токен ещё не использован и не истёк. Возвращает число изменённых строк:
      * 1 — успех; 0 — токен параллельно уже использован/истёк (сервис проверяет rows == 1
      * и отказывает). Чистый setter `usedAt` через entity допускал гонку «прочитал → записал».

@@ -4,7 +4,7 @@
 // BREACH-защита) — raw из cookie в заголовке даёт 403, поэтому читаем meta, а не cookie.
 // Обычные формы <form th:action> закрываются скрытым _csrf от Spring Security.
 //
-// M6b1: вынесено из inline-<script> фрагмента layout/base :: scripts — CSP script-src
+// вынесено из inline-<script> фрагмента layout/base :: scripts — CSP script-src
 // без 'unsafe-inline' блокирует inline-скрипты. Подключается в конце body БЕЗ defer
 // (порядок после htmx сохранён), поэтому document.body уже существует.
 document.body.addEventListener('htmx:configRequest', function (event) {

@@ -27,7 +27,7 @@ import java.time.ZoneOffset
 import java.util.Base64
 
 /**
- * Сборы (contributions) — PLAN.md §5 M5, §4.5, §6 сценарий 3, решения §13.7/§13.10/§13.11.
+ * Сборы (contributions) — сценарий 3, решения.
  *
  * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем): операции таблицы сбора
  * идут через проверку членства/роли в [WorkspaceService] и через событие (`event → workspace`);
@@ -41,37 +41,37 @@ import java.util.Base64
  * payment_token ≥128 бит (SecureRandom 16 байт → Base64-url, retry + UNIQUE БД — паттерн
  * magic_token). Идемпотентно: уникат `(event_id, payer_member_id)` V6 → повторный запуск не
  * дублирует. Работает В ТРАНЗАКЦИИ ВЫЗЫВАЮЩЕГО КОДА (REQUIRED): взносы + статус события +
- * outbox FUNDRAISING_START атомарны (§4.6).
+ * outbox FUNDRAISING_START атомарны.
  *
  * **«Я перевёл»** ([markSent]): условный UPDATE PENDING → SENT (`WHERE status = 'PENDING'`) —
  * гонка параллельных POST'ов разрешается атомарно; повтор на SENT — no-op; CONFIRMED через
- * `/pay` НЕ отменяется (§13.10 — токен одноразовый).
+ * `/pay` НЕ отменяется (токен одноразовый).
  *
- * **Подтверждение и сумма** (§13.7, §13.11): подтверждает/редактирует сумму только **ADMIN
+ * **Подтверждение и сумма**: подтверждает/редактирует сумму только **ADMIN
  * workspace** или **treasurer ЭТОГО события** (роль ADMIN = роль в конкретном workspace —
  * «ADMIN команды», не системная); MEMBER и treasurer ДРУГОГО события → 403. Audit — поля
  * `sent_at`/`confirmed_at`/`confirmed_by_member_id`/`updated_at` прямо во взносе.
  *
- * **Anti-spoiler путь (b)** (§7, MINOR-1 ревью M5): залогиненный именинник НЕ видит статусы
+ * **Anti-spoiler путь (b)**: залогиненный именинник НЕ видит статусы
  * взносов своего активного события — list/confirm/amount → 403 ([EventSpoilerGuard], тот же
  * предикат, что в EventService), даже если он ADMIN workspace; COMPLETED — видно.
  *
- * **Гонки мутаций менеджеров** (MINOR-2 ревью M5): confirm и смена суммы — ТОЧЕЧНЫЕ conditional
+ * **Гонки мутаций менеджеров**: confirm и смена суммы — ТОЧЕЧНЫЕ conditional
  * UPDATE ([ContributionRepository.confirmIfSent] / [ContributionRepository.updateAmount] по
  * образцу [ContributionRepository.markSentIfPending]), а не запись всей строки из устаревшего
  * чтения Hibernate — параллельная правка суммы не откатывается подтверждением.
  *
- * **M7.5 (§0.2 п.6, §5 M7.5) — видимость взносов плательщику + уведомление treasurer'а:**
+ * ** — видимость взносов плательщику + уведомление treasurer'а:**
  * - [markSent] при успешном переходе PENDING → SENT ставит в outbox (В ТОЙ ЖЕ транзакции)
- *   `TRANSFER_SENT` treasurer'у события (ключ идемпотентности —
- *   `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`, см. KDoc
- *   [NotificationDispatcher.enqueueTransferSent]); treasurer не назначен / не найден —
- *   enqueue пропускается, markSent НЕ падает;
+ * `TRANSFER_SENT` treasurer'у события (ключ идемпотентности —
+ * `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`, см. KDoc
+ * [NotificationDispatcher.enqueueTransferSent]); treasurer не назначен / не найден —
+ * enqueue пропускается, markSent НЕ падает;
  * - [listMyContributions] — блок «Мои взносы» дашборда (взносы плательщика по ВСЕМ его
- *   командам, событие не COMPLETED);
+ * командам, событие не COMPLETED);
  * - [getMyEventContribution] — карточка «Ваш взнос» на детали события (только плательщику);
  * - [remindPayer] — внеочередной `PAYMENT_REMINDER` из таблицы сбора (кнопка «Напомнить»,
- *   серия remind_no — та же формула, что у крона).
+ * серия remind_no — та же формула, что у крона).
  */
 @Service
 class PaymentService(
@@ -88,7 +88,7 @@ class PaymentService(
     private val log = LoggerFactory.getLogger(PaymentService::class.java)
 
     /**
-     * Создаёт взносы события для всех членов workspace КРОМЕ именинника (§6 сценарий 3).
+     * Создаёт взносы события для всех членов workspace КРОМЕ именинника.
      * Сумма = `workspaces.default_amount`; payment_token генерируется на каждый взнос
      * (≥128 бит, retry + UNIQUE). Идемпотентно: член с уже существующим взносом пропускается
      * (уникат `uq_contributions_event_payer`, V6) — повторный запуск крона не дублирует.
@@ -96,7 +96,7 @@ class PaymentService(
      * Работает в транзакции вызывающего кода (крон: переход статуса + взносы + outbox — атомарно).
      *
      * @return ВСЕ взносы события (существующие + созданные) — для enqueue FUNDRAISING_START
-     *         каждому плательщику; идемпотентность доставки обеспечивает outbox-уникат.
+     * каждому плательщику; идемпотентность доставки обеспечивает outbox-уникат.
      */
     @Transactional
     fun createContributionsForEvent(event: BirthdayEvent): List<Contribution> {
@@ -110,7 +110,7 @@ class PaymentService(
 
         for (member in workspaceMemberRepository.findByWorkspaceId(workspaceId)) {
             val memberId = member.id ?: continue
-            if (memberId == event.birthdayMemberId) continue // именинник не сдаёт (anti-spoiler, §7)
+            if (memberId == event.birthdayMemberId) continue // именинник не сдаёт (anti-spoiler)
             if (contributionRepository.existsByEventIdAndPayerMemberId(eventId, memberId)) continue // идемпотентность
             contributionRepository.save(
                 Contribution().apply {
@@ -129,7 +129,7 @@ class PaymentService(
      * Данные публичной страницы `/pay/{token}` (GET, без логина). Только данные ЭТОГО плательщика
      * + эффективные реквизиты (override сбора, иначе workspace — [PaymentDetailsResolver]).
      *
-     * @throws InvalidPayTokenException токен не найден (единое сообщение — без уточнений, §7).
+     * @throws InvalidPayTokenException токен не найден (единое сообщение, без уточнений).
      */
     fun getPayPageData(paymentToken: String): PayPageData {
         val contribution = contributionRepository.findByPaymentToken(paymentToken)
@@ -156,9 +156,9 @@ class PaymentService(
      * Публичный «Я перевёл» (POST `/pay/{token}`, без логина): PENDING → SENT + `sent_at` через
      * условный UPDATE ([ContributionRepository.markSentIfPending]) — атомарно от гонок параллельных
      * POST'ов. Повторный POST на SENT — идемпотентный no-op БЕЗ изменения `sent_at`;
-     * CONFIRMED — «уже подтверждено» (treasurer не отменяет подтверждение через `/pay`, §13.10).
+     * CONFIRMED — «уже подтверждено» (treasurer не отменяет подтверждение через `/pay`).
      *
-     * **M7.5 (§0.2 п.6):** при успешном переходе В ТОЙ ЖЕ транзакции ставится outbox-запись
+     * При успешном переходе В ТОЙ ЖЕ транзакции ставится outbox-запись
      * `TRANSFER_SENT` treasurer'у события («отметил перевод — подтвердите»); ключ
      * идемпотентности `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)` —
      * повторный markSent дедуплицируется уникатом V7 (и доenqueue-дедупа не доходит: переход
@@ -170,7 +170,7 @@ class PaymentService(
     fun markSent(paymentToken: String): MarkSentResult {
         val updated = contributionRepository.markSentIfPending(paymentToken, Instant.now())
         if (updated == 1) {
-            // M7.5: уведомление treasurer'у об отметке перевода — outbox-паттерн §4.6
+            // уведомление treasurer'у об отметке перевода — outbox-паттерн
             // (PENDING-запись в той же транзакции, что и бизнес-переход). Перечитываем взнос
             // (native UPDATE не синхронизирует persistence context; в этой транзакции сущность
             // ранее не загружалась → SELECT видит актуальную строку).
@@ -193,7 +193,7 @@ class PaymentService(
     }
 
     /**
-     * M7.5 (§0.2 п.6): `TRANSFER_SENT` treasurer'у об отметке перевода плательщиком — В ТОЙ ЖЕ
+     *: `TRANSFER_SENT` treasurer'у об отметке перевода плательщиком — В ТОЙ ЖЕ
      * транзакции, что и переход PENDING → SENT ([markSent]). Пропускает enqueue без падения,
      * если treasurer не назначен (`treasurer_member_id` null — взносы при этом теоретически
      * могли создаться до назначения/отмены) или его member-запись не найдена (defensive:
@@ -223,11 +223,11 @@ class PaymentService(
     /**
      * Таблица сбора (GET .../collections): доступ — treasurer ЭТОГО события или ADMIN workspace
      * (MEMBER → 403; чужой workspace → 403); именинник своего АКТИВНОГО события → 403
-     * (anti-spoiler (b), [EventSpoilerGuard] — MINOR-1 ревью M5; COMPLETED — видно).
+     * (anti-spoiler (b), [EventSpoilerGuard] —; COMPLETED — видно).
      * Порядок строк — по `payer_member_id`.
      *
      * @throws AccessDeniedException нет прав (не member / не ADMIN и не treasurer этого сбора /
-     *         именинник своего активного события).
+     * именинник своего активного события).
      */
     fun listCollections(workspaceId: Long, eventId: Long, actingUserId: Long): List<CollectionRow> {
         val (_, _) = requireCollectionManager(workspaceId, eventId, actingUserId)
@@ -250,18 +250,18 @@ class PaymentService(
 
     /**
      * Подтверждение взноса treasurer'ом / ADMIN'ом команды (POST .../collections/{id}/confirm):
-     * SENT → CONFIRMED + `confirmed_at` + `confirmed_by_member_id` (§4.5, §13.11).
+     * SENT → CONFIRMED + `confirmed_at` + `confirmed_by_member_id`.
      * CONFIRMED — повторный confirm: no-op с сообщением ([ConfirmResult.ALREADY_CONFIRMED]);
      * PENDING — подтверждать нечего ([ConfirmResult.NOT_SENT_YET]).
      *
      * Переход SENT → CONFIRMED — ТОЧЕЧНЫЙ conditional UPDATE
-     * ([ContributionRepository.confirmIfSent], MINOR-2 ревью M5): запись всей строки из
+     * ([ContributionRepository.confirmIfSent]): запись всей строки из
      * устаревшего чтения (мутация сущности) тихо откатила бы параллельную правку суммы.
      * 0 строк при статусе SENT на момент чтения — статус изменился гонкой →
      * [ConfirmResult.STATUS_CONFLICT] («Статус уже изменился, обновите страницу»).
      *
      * @throws AccessDeniedException нет прав (MEMBER / treasurer чужого события / чужой workspace
-     *         / именинник своего активного события — anti-spoiler (b)).
+     * / именинник своего активного события — anti-spoiler (b)).
      */
     @Transactional
     fun confirmContribution(
@@ -276,7 +276,7 @@ class PaymentService(
             PaymentStatus.PENDING -> ConfirmResult.NOT_SENT_YET
             PaymentStatus.CONFIRMED -> ConfirmResult.ALREADY_CONFIRMED
             PaymentStatus.SENT -> {
-                // Точечный conditional UPDATE (lost-update, MINOR-2 ревью M5) — пишет только
+                // Точечный conditional UPDATE (lost-update) — пишет только
                 // status + audit-поля; сущность НЕ мутируем (flush всей строки не будет).
                 val updated = contributionRepository.confirmIfSent(contributionId, myMemberId, Instant.now())
                 if (updated == 1) ConfirmResult.CONFIRMED else ConfirmResult.STATUS_CONFLICT
@@ -285,13 +285,12 @@ class PaymentService(
     }
 
     /**
-     * Изменение суммы взноса (POST .../collections/{id}/amount) — права §13.7: только **ADMIN
+     * Изменение суммы взноса (POST .../collections/{id}/amount) — права: только **ADMIN
      * команды** (роль ADMIN в workspace) и **treasurer ЭТОГО сбора**; MEMBER → 403, treasurer
      * чужого события → 403. Валидация суммы > 0 (форма — `AmountForm`; здесь defensive-`require`).
-     * Audit изменения — `updated_at` (§13.11, проставляется явно в точечном UPDATE).
+     * Audit изменения — `updated_at` (проставляется явно в точечном UPDATE).
      *
-     * Запись — ТОЧЕЧНЫЙ UPDATE amount + updated_at ([ContributionRepository.updateAmount],
-     * MINOR-2 ревью M5): audit-поля и статус не затираются; одновременные правки суммы —
+     * Запись — ТОЧЕЧНЫЙ UPDATE amount + updated_at ([ContributionRepository.updateAmount]): audit-поля и статус не затираются; одновременные правки суммы —
      * last-write-wins (приемлемо: право менять сумму есть у обоих менеджеров).
      *
      * @throws AccessDeniedException нет прав.
@@ -308,12 +307,12 @@ class PaymentService(
         requireCollectionManager(workspaceId, eventId, actingUserId)
         requireContributionInEvent(contributionId, eventId) // изоляция: взнос чужого события → 403
         require(amount > 0) { "Сумма взноса должна быть больше нуля" }
-        // Точечный UPDATE (lost-update, MINOR-2 ревью M5) — не затирает audit-поля сущности.
+        // Точечный UPDATE (lost-update) — не затирает audit-поля сущности.
         contributionRepository.updateAmount(contributionId, amount, Instant.now())
     }
 
     /**
-     * Внеочередное напоминание плательщику (M7.5, §0.2 п.6): кнопка «Напомнить» в строке PENDING
+     * Внеочередное напоминание плательщику: кнопка «Напомнить» в строке PENDING
      * таблицы сбора. `PAYMENT_REMINDER` с `remind_no = 1 + число существующих PAYMENT_REMINDER
      * пары (event, payer)` — та же формула серии, что у крона
      * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor.applyPaymentReminders]):
@@ -321,14 +320,14 @@ class PaymentService(
      * V7 `(event, member, type, remind_no)` — параллельный клик с тем же remind_no → no-op
      * enqueue без дублей. Если первый номер серии занят (гонка с кроном/вторым кликом между
      * `count` и `enqueue` — enqueue вернёт null), один повтор со сдвинутым номером
-     * (`remind_no+1`); если занят и он — честный [RemindResult.DUPLICATE] (MINOR-1 ревью M7.5).
+     * (`remind_no+1`); если занят и он — честный [RemindResult.DUPLICATE].
      *
-     * Права §13.7 ([requireCollectionManager]): treasurer ЭТОГО события или ADMIN workspace;
+     * Права ([requireCollectionManager]): treasurer ЭТОГО события или ADMIN workspace;
      * MEMBER / treasurer чужого сбора / именинник своего активного события → 403.
      *
      * @throws AccessDeniedException нет прав.
      * @throws IllegalStateException Defensive: плательщик не найден (FK NOT NULL + CASCADE V6
-     *         не допускают сирот; fail loud, паттерн [com.birthday.app.notification.NotificationContentBuilder]).
+     * не допускают сирот; fail loud, паттерн [com.birthday.app.notification.NotificationContentBuilder]).
      */
     @Transactional
     fun remindPayer(
@@ -356,16 +355,16 @@ class PaymentService(
         if (dispatcher.enqueuePaymentReminder(event, payer, remindNo + 1) != null) {
             return RemindResult.REMINDED
         }
-        // Оба номера серии заняты — честный результат: дубль в outbox НЕ создан (MINOR-1).
+        // Оба номера серии заняты — честный результат: дубль в outbox НЕ создан.
         return RemindResult.DUPLICATE
     }
 
     /**
-     * Блок «Мои взносы» дашборда (M7.5, §0.2 п.6, §0.2 дефект 6): взносы пользователя как
+     * Блок «Мои взносы» дашборда (дефект 6): взносы пользователя как
      * ПЛАТЕЛЬЩИКА по ВСЕМ его командам (не только активному workspace), события НЕ COMPLETED.
      * Сортировка — по дате события, затем id взноса (детерминированный порядок).
      *
-     * Anti-spoiler (§7): плательщик никогда не именинник (взносы создаются для всех КРОМЕ него),
+     * Anti-spoiler: плательщик никогда не именинник (взносы создаются для всех КРОМЕ него),
      * wish-текст в [MyContributionRow] не включается. Изоляция: memberIds — записи самого
      * пользователя (`findByUserId`), «чужие» взносы выборке не попадают.
      */
@@ -386,7 +385,7 @@ class PaymentService(
     }
 
     /**
-     * Карточка «Ваш взнос» на детали события (M7.5, §0.2 п.6): взнос действующего пользователя
+     * Карточка «Ваш взнос» на детали события: взнос действующего пользователя
      * по ЭТОМУ событию, если он у него есть. `null` — взноса нет (member без взноса / нет
      * member-записи) — карточка не рендерится.
      *
@@ -414,10 +413,10 @@ class PaymentService(
     private data class ManagerContext(val event: BirthdayEvent, val myMemberId: Long)
 
     /**
-     * Права на управление сбором (§13.7): ADMIN workspace ИЛИ treasurer ЭТОГО события.
+     * Права на управление сбором: ADMIN workspace ИЛИ treasurer ЭТОГО события.
      * Чужой workspace / не member → [AccessDeniedException] (403).
      *
-     * **Anti-spoiler путь (b)** (§7, правило 2 AGENTS.md, MINOR-1 ревью M5): залогиненный
+     * **Anti-spoiler путь (b)** (правило 2 AGENTS.md): залогиненный
      * именинник не видит статусы взносов своего АКТИВНОГО события (статус ≠ COMPLETED) —
      * 403 по прямому URL таблицы сбора/confirm/amount, даже если он ADMIN workspace (иначе
      * sequential id обошёл бы 403 detail-страницы). Предикат — [EventSpoilerGuard] (тот же,
@@ -449,7 +448,7 @@ class PaymentService(
             ?: throw AccessDeniedException("Взнос не найден в этом сборе")
 
     /**
-     * View-DTO «Мои взносы» из взноса + события (M7.5). [paymentToken] попадает в DTO ТОЛЬКО
+     * View-DTO «Мои взносы» из взноса + события. [paymentToken] попадает в DTO ТОЛЬКО
      * для самого плательщика (дашборд / карточка «Ваш взнос») — JPA-сущность в шаблон не
      * отдаётся; inviteToken/magicToken сюда не входят никогда.
      */
@@ -473,7 +472,7 @@ class PaymentService(
             }
         } ?: FALLBACK_MEMBER_NAME
 
-    /** Отображение времени в таблице сбора: UTC «yyyy-MM-dd HH:mm» (в БД — UTC, §10). */
+    /** Отображение времени в таблице сбора: UTC «yyyy-MM-dd HH:mm» (в БД, UTC). */
     private fun formatInstant(instant: Instant): String =
         instant.atZone(ZoneOffset.UTC).format(DISPLAY_TIME_FORMAT)
 

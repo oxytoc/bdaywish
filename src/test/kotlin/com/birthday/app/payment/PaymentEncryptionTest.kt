@@ -31,14 +31,14 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Интеграционные тесты шифрования реквизитов at-rest (PLAN.md §5 M6, §4.2/§7, MINOR-5 ревью M5):
+ * Интеграционные тесты шифрования реквизитов at-rest:
  * - `workspaces.payment_account`/`payment_bank_name` — AES-256-GCM (`ENC:v1:`-префикс) в БД,
- *   plaintext только через JPA-конвертер (dual-read legacy);
+ * plaintext только через JPA-конвертер (dual-read legacy);
  * - `birthday_events.custom_payment_details` — jsonb-конверт `{"__enc": "ENC:v1:…"}`,
- *   схема jsonb сохранена (миграция не потребовалась);
- * - legacy plaintext (строки до M6) читается как есть и шифруется при СЛЕДУЮЩЕМ сохранении;
+ * схема jsonb сохранена (миграция не потребовалась);
+ * - legacy plaintext (строки) читается как есть и шифруется при СЛЕДУЮЩЕМ сохранении;
  * - [FieldEncryption]: round-trip, повреждённый шифртекст, невалидный ключ (base64/размер),
- *   fail-fast пустого ключа под prod, passthrough без ключа вне prod.
+ * fail-fast пустого ключа под prod, passthrough без ключа вне prod.
  *
  * Ключ шифрования — тестовый ([com.birthday.app] test application.yml `app.security.encryption-key`);
  * at-rest-проверки идут сырым JDBC (минует JPA-конвертеры).
@@ -97,7 +97,7 @@ class PaymentEncryptionTest {
 
     @Test
     fun `legacy plaintext строка читается как есть и шифруется при следующем сохранении (dual-read)`() {
-        // Legacy-строка: plaintext в БД (как до M6) — вставляем сырым JDBC
+        // Legacy-строка: plaintext в БД (как) — вставляем сырым JDBC
         val wsId = jdbc.queryForObject(
             """
             INSERT INTO workspaces (name, invite_code, payment_method_type, payment_account, payment_bank_name)
@@ -161,7 +161,7 @@ class PaymentEncryptionTest {
         val (ws, member, admin) = createWorkspaceWithMember()
         val event = createEvent(ws.id!!, member.id!!)
 
-        // Legacy jsonb: plaintext-карта (формат до M6) — сырой SQL
+        // Legacy jsonb: plaintext-карта (формат) — сырой SQL
         jdbc.update(
             "UPDATE birthday_events SET custom_payment_details = ?::jsonb WHERE id = ?",
             """{"method":"CARD","account":"**** 9999","bank":"Россельхоз"}""",

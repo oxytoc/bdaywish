@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 /**
- * Репозиторий взносов (PLAN.md §4.5, §5 M5).
+ * Репозиторий взносов.
  *
  * Изоляция мультитенантности (правило 1 AGENTS.md, RLS НЕ используем): взносы привязаны к
  * `event_id`; «глобальные» выборки по токену/событию легальны для публичного `/pay/{token}`
@@ -22,9 +22,9 @@ import java.time.Instant
  * остальные получают 0 и показывают «уже отмечено» (паттерн условных мутаций
  * [com.birthday.app.notification.repository.NotificationLogRepository]). Native SQL со
  * строковыми литералами — `status` нативный PG enum `contribution_status` (V6); JPQL-литералы
- * с NAMED_ENUM дают некорректный каст (примечание M4 в PLAN.md).
+ * с NAMED_ENUM дают некорректный каст.
  *
- * **Точечные UPDATE мутаций менеджеров (MINOR-2 ревью M5):** [confirmIfSent] (SENT → CONFIRMED,
+ * **Точечные UPDATE мутаций менеджеров:** [confirmIfSent] (SENT → CONFIRMED,
  * `WHERE status = 'SENT'`) и [updateAmount] (amount + updated_at) — по образцу
  * [markSentIfPending]: пишут только целевые колонки, а не всю строку из устаревшего чтения
  * Hibernate (lost update: параллельная правка суммы не откатывается подтверждением).
@@ -34,7 +34,7 @@ interface ContributionRepository : JpaRepository<Contribution, Long> {
     /** Все взносы события (таблица сбора; порядок — по id, детерминированный). */
     fun findByEventIdOrderByPayerMemberIdAsc(eventId: Long): List<Contribution>
 
-    /** Все взносы события в заданном статусе (напоминания: только PENDING — §5 M5). */
+    /** Все взносы события в заданном статусе (напоминания: только PENDING). */
     fun findByEventIdAndStatus(eventId: Long, status: PaymentStatus): List<Contribution>
 
     /**
@@ -54,7 +54,7 @@ interface ContributionRepository : JpaRepository<Contribution, Long> {
     fun existsByEventIdAndPayerMemberId(eventId: Long, payerMemberId: Long): Boolean
 
     /**
-     * Взносы, где плательщик — один из member'ов (блок «Мои взносы» дашборда, M7.5 §0.2 п.6).
+     * Взносы, где плательщик — один из member'ов (блок «Мои взносы» дашборда).
      * Выборка БЕЗ workspace-фильтра легальна только так: `payerMemberIds` принадлежат
      * ЗАЛОГИНЕННОМУ пользователю (`WorkspaceMemberRepository.findByUserId`) — изоляция
      * мультитенантности обеспечивается сервисным слоем (паттерн «глобального» поиска по
@@ -85,8 +85,7 @@ interface ContributionRepository : JpaRepository<Contribution, Long> {
     fun markSentIfPending(@Param("token") token: String, @Param("now") now: Instant): Int
 
     /**
-     * Точечное подтверждение SENT → CONFIRMED (MINOR-2 ревью M5, образцом служит
-     * [markSentIfPending]): UPDATE пишет ТОЛЬКО `status` + audit-поля (`confirmed_at`,
+     * Точечное подтверждение SENT → CONFIRMED (образцом служит [markSentIfPending]): UPDATE пишет ТОЛЬКО `status` + audit-поля (`confirmed_at`,
      * `confirmed_by_member_id`, `updated_at`), а не всю строку из устаревшего чтения Hibernate
      * — параллельная правка суммы ([updateAmount]) не откатывается подтверждением (lost update).
      * Возвращает 1, если этот вызов выполнил переход; 0 — статус на момент UPDATE уже не SENT
@@ -104,11 +103,10 @@ interface ContributionRepository : JpaRepository<Contribution, Long> {
     fun confirmIfSent(@Param("id") id: Long, @Param("memberId") memberId: Long, @Param("now") now: Instant): Int
 
     /**
-     * Точечное изменение суммы взноса менеджером (MINOR-2 ревью M5): UPDATE пишет ТОЛЬКО
+     * Точечное изменение суммы взноса менеджером: UPDATE пишет ТОЛЬКО
      * `amount` + `updated_at` — НЕ трогает audit-поля (`sent_at`/`confirmed_at`/
      * `confirmed_by_member_id`) и `status`/`payment_token` (в отличие от записи всей строки
-     * из устаревшего чтения). Одновременные правки суммы — last-write-wins (приемлемо, §13.7:
-     * право менять сумму есть и у ADMIN, и у treasurer'а сбора). `updated_at` проставляется
+     * из устаревшего чтения). Одновременные правки суммы — last-write-wins (приемлемо, право менять сумму есть и у ADMIN, и у treasurer'а сбора). `updated_at` проставляется
      * явно (native-запросы не проходят через `@UpdateTimestamp`).
      */
     @Modifying

@@ -23,7 +23,7 @@
         </div>
     </div>
 
-    <!-- Изменение имени (M10.2): опциональное поле, пустое значение очищает имя -->
+    <!-- Изменение имени: опциональное поле, пустое значение очищает имя -->
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title text-lg">Имя</h2>
@@ -39,7 +39,7 @@
         </div>
     </div>
 
-    <!-- Смена email (M10.2): новый email + текущий пароль (подтверждение владением).
+    <!-- Смена email: новый email + текущий пароль (подтверждение владением).
          После смены emailVerified=false, письмо уходит на новый адрес, все сессии гасятся
          (email — идентичность логина) → повторный вход с новым адресом. -->
     <div class="card bg-base-100 shadow-xl">
@@ -68,7 +68,7 @@
         </div>
     </div>
 
-    <!-- Смена пароля (M10.2): текущий + новый + подтверждение. Остальные сессии гасятся,
+    <!-- Смена пароля: текущий + новый + подтверждение. Остальные сессии гасятся,
          текущая сохраняется (пользователь остаётся в системе). -->
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">
@@ -120,23 +120,23 @@
     </div>
 
     <!-- Подключить VK (активный workspace). В модели — только факт наличия member'а
-         (hasActiveMember), не JPA-сущность (аудит §8.4/PLAN §7: токены/vkUserId в модель
+         (hasActiveMember), не JPA-сущность (аудит /: токены/vkUserId в модель
          не кладём; предзаполнение формы — из vkForm). -->
     <div class="card bg-base-100 shadow-xl" th:if="${hasActiveMember}">
         <div class="card-body">
             <h2 class="card-title text-lg">Подключить VK</h2>
             <p class="text-sm opacity-70">
                 Команда: <span th:text="${activeWorkspace?.name}">—</span>.
-                VK-стаб до M4: укажите свой VK ID вручную и разрешите сообщения от единого
-                сообщества сервиса (в проде будет VK ID OAuth — PLAN §8/§13.3).
+                VK-стаб: укажите свой VK ID вручную и разрешите сообщения от единого
+                сообщества сервиса (в проде будет VK ID OAuth).
             </p>
 
-            <!-- M8.3: flash через shared/alerts (model-driven, mt-2, без role — как было) -->
+            <!-- flash через shared/alerts (model-driven, mt-2, без role — как было) -->
             <th:block th:replace="~{shared/alerts :: alert('success', ${vkSuccess}, 'mt-2', null)}"></th:block>
             <th:block th:replace="~{shared/alerts :: alert('error', ${vkError}, 'mt-2', null)}"></th:block>
 
             <form th:action="@{/profile/vk}" th:object="${vkForm}" method="post" class="space-y-3 mt-2">
-                <!-- M8.3: поле + checkField через shared/forms/field -->
+                <!-- поле + checkField через shared/forms/field -->
                 <label th:replace="~{shared/forms/field :: field('VK ID', 'vkUserId', ~{:: vkUserIdControl}, null, null)}">
                     <th:block th:fragment="vkUserIdControl">
                         <input type="number" th:field="*{vkUserId}" class="input input-bordered w-full"
@@ -153,9 +153,9 @@
         </div>
     </div>
 
-    <!-- Удаление аккаунта (M6, PLAN.md §5 M6/§13.12): учётка + токены удаляются; записи-коллеги
-         в командах остаются (данные команды), сессии гасятся. M10.2: подтверждение паролем
-         (сверка BCrypt). JS-подтверждение (необратимо) — M6b1: data-confirm →
+    <!-- Удаление аккаунта: учётка + токены удаляются; записи-коллеги
+         в командах остаются (данные команды), сессии гасятся.: подтверждение паролем
+         (сверка BCrypt). JS-подтверждение (необратимо) —: data-confirm →
          static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
     <div class="card bg-base-100 shadow-xl border border-error/30">
         <div class="card-body">
@@ -183,7 +183,7 @@
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

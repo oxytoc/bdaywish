@@ -10,7 +10,7 @@ package com.birthday.app.birthday.scheduler
  * - [createdEvents] — события, созданные в этом прогоне (уже существовавшие не считаются);
  * - [fundraisingStarted] — события, перешедшие в FUNDRAISING в этом прогоне;
  * - [skippedNoTreasurer] — события, для которых сбор не запущен из-за отсутствия treasurer'а
- *   (остались в WISH_*; переход не выполнен).
+ * (остались в WISH_*; переход не выполнен).
  */
 data class WorkspaceProcessResult(
     val createdEvents: Int = 0,

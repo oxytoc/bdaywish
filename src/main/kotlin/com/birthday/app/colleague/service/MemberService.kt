@@ -24,7 +24,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Base64
 
 /**
- * CRUD коллег в команде (PLAN.md §5 M2, §6 сценарий 1, §13.1 — claim-flow + 152-ФЗ).
+ * CRUD коллег в команде (claim-flow + 152-ФЗ).
  *
  * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем): все операции идут
  * через проверку членства/роли текущего пользователя в [WorkspaceService]; чужой workspace →
@@ -53,7 +53,7 @@ class MemberService(
     /**
      * Список коллег workspace — доступен ЛЮБОМУ члену (чужой → 403).
      *
-     * View-строки [MemberRow] (PLAN.md §5 M8.4, §7 «DTO вместо JPA-сущностей»): JPA-сущность
+     * View-строки [MemberRow] (DTO вместо JPA-сущностей): JPA-сущность
      * [WorkspaceMember] с inviteToken/inviteTokenExpiresAt/vkUserId в модели шаблонов НЕ
      * «свечается». Для предзаполнения формы правки (нужен notifyChannels) —
      * [findMemberForEdit]; изоляционные проверки (requireMemberInWorkspace и т.п.) остаются
@@ -65,12 +65,12 @@ class MemberService(
     }
 
     /**
-     * Входящие приглашения в команды для дашборда (M10.4): строки workspace_members с email
+     * Входящие приглашения в команды для дашборда: строки workspace_members с email
      * пользователя, ещё не привязанные к аккаунту (user_id IS NULL) и с invite_token.
      * Email нормализуется (trim + lowercase, [EmailNormalizer]) — member'ы хранят
      * нормализованный email, сравнение в PostgreSQL регистрозависимо.
      *
-     * Истечение по TTL (M6): `inviteTokenExpiresAt != null && expiresAt < now` → expired=true
+     * Истечение по TTL: `inviteTokenExpiresAt != null && expiresAt < now` → expired=true
      * (для таких строк ссылка `/invite/{token}` не рендерится); legacy-строки до V9 без expiry
      * (null) НЕ считаются истёкшими — та же семантика, что у гейта claim'а в
      * [MemberClaimService.requireActiveInvite] (backfill V9 выставляет expiry строкам с токеном).
@@ -104,7 +104,7 @@ class MemberService(
     /**
      * Коллега для предзаполнения формы правки (только ADMIN): полная сущность, включая
      * `notifyChannels` — поле [com.birthday.app.colleague.dto.MemberEditForm], которого в
-     * [MemberRow] нет. В модель шаблона НЕ попадает (PLAN.md §5 M8.4): контроллер строит из
+     * [MemberRow] нет. В модель шаблона НЕ попадает: контроллер строит из
      * неё form-DTO [MemberEditForm].
      */
     fun findMemberForEdit(workspaceId: Long, memberId: Long, actorUserId: Long): WorkspaceMember {
@@ -117,8 +117,7 @@ class MemberService(
      * отправляет инвайт-письмо. Аттестация «коллега не против» (152-ФЗ) валидируется формой
      * ([MemberCreateForm.attested], @AssertTrue) — здесь она уже гарантирована.
      *
-     * @throws MemberEmailDuplicateException если email уже занят в этой workspace (в т.ч. гонка
-     *         двух админов — финальный guard partial unique-индекс V8, MINOR-4).
+     * @throws MemberEmailDuplicateException если email уже занят в этой workspace (в т.ч. гонка двух админов, финальный guard partial unique-индекс V8).
      */
     @Transactional
     fun createMember(workspaceId: Long, actorUserId: Long, form: MemberCreateForm): WorkspaceMember {
@@ -127,7 +126,7 @@ class MemberService(
         if (workspaceMemberRepository.existsByWorkspaceIdAndEmail(workspaceId, email)) {
             throw MemberEmailDuplicateException()
         }
-        // TOCTOU (MINOR-4): между exists-проверкой и INSERT другой админ мог вставить тот же email —
+        // TOCTOU: между exists-проверкой и INSERT другой админ мог вставить тот же email —
         // partial unique-индекс (workspace_id, email) V8 отклоняет INSERT → friendly-ошибка.
         val member = try {
             workspaceMemberRepository.save(
@@ -140,7 +139,7 @@ class MemberService(
                     notifyChannels = form.notifyChannels.filter { it in NOTIFY_CHANNELS }
                     inviteToken = generateUniqueInviteToken()
                     inviteSentAt = Instant.now()
-                    // TTL инвайт-токена (M6, §13.13, V9): ~7 дней — истёкший claim отклоняется.
+                    // TTL инвайт-токена (V9): ~7 дней — истёкший claim отклоняется.
                     inviteTokenExpiresAt = newInviteTokenExpiry()
                 }
             )
@@ -156,7 +155,7 @@ class MemberService(
      * invite_token НЕ меняет (перевыпуск — отдельное [resendInvite]).
      *
      * @throws MemberEmailDuplicateException если новый email занят ДРУГИМ member'ом workspace
-     *         (в т.ч. гонка двух админов — partial unique-индекс V8, MINOR-4).
+     * (в т.ч. гонка двух админов, partial unique-индекс V8).
      */
     @Transactional
     fun updateMember(workspaceId: Long, memberId: Long, actorUserId: Long, form: MemberEditForm): WorkspaceMember {
@@ -173,7 +172,7 @@ class MemberService(
         member.birthDate = form.birthDate!!
         member.email = newEmail
         member.notifyChannels = form.notifyChannels.filter { it in NOTIFY_CHANNELS }
-        // Явный flush (MINOR-4): dirty checking персистит на коммите — вне метода не поймать
+        // Явный flush: dirty checking персистит на коммите — вне метода не поймать
         // нарушение unique-индекса (workspace_id, email) V8 при гонке двух админов.
         return try {
             workspaceMemberRepository.flush()
@@ -186,9 +185,9 @@ class MemberService(
     /**
      * Удаляет коллегу (только ADMIN). Каскады по схеме БД (birthday_events/contributions/
      * notification_logs → workspace_members ON DELETE CASCADE; workspaces.default_treasurer_member_id
-     * → SET NULL) обрабатывает PostgreSQL (§4, §4.7). В M2 событий/взносов ещё нет (M3/M5).
+     * → SET NULL) обрабатывает PostgreSQL. В событий/взносов ещё нет.
      *
-     * Гард «последний ADMIN» (MINOR-8): admin не может удалить САМОГО себя, если он единственный
+     * Гард «последний ADMIN»: admin не может удалить САМОГО себя, если он единственный
      * ADMIN workspace — иначе workspace необслуживаем (все requireAdmin → 403, назначить нового
      * админа некому). Самоудаление разрешено, если остаются другие ADMIN'ы; удаление ЧУЖОГО
      * ADMIN'а разрешено всегда.
@@ -220,7 +219,7 @@ class MemberService(
         val token = generateUniqueInviteToken()
         member.inviteToken = token
         member.inviteSentAt = Instant.now()
-        // TTL обновляется вместе с токеном (M6, §13.13): у resend'нутого инвайта свежих 7 дней.
+        // TTL обновляется вместе с токеном: у resend'нутого инвайта свежих 7 дней.
         member.inviteTokenExpiresAt = newInviteTokenExpiry()
         member.email?.let { emailSender.sendMemberInvite(it, memberLinkBuilder.inviteLink(token)) }
         return member
@@ -233,9 +232,9 @@ class MemberService(
         workspaceMemberRepository.findByWorkspaceIdAndUserId(workspaceId, userId)
 
     /**
-     * Подключает VK коллеге в его профиле (PLAN.md §5 M2, §8): обновляет vk_user_id +
-     * vk_messages_allowed у member'а текущего пользователя в workspace. VK-стаб до M4
-     * (реальный VK ID OAuth — M4). Проверяет, что пользователь — member workspace.
+     * Подключает VK коллеге в его профиле: обновляет vk_user_id +
+     * vk_messages_allowed у member'а текущего пользователя в workspace. VK-стаб
+     * (реальный VK ID OAuth). Проверяет, что пользователь — member workspace.
      */
     @Transactional
     fun connectVk(workspaceId: Long, userId: Long, vkUserId: Long?, vkMessagesAllowed: Boolean): WorkspaceMember {
@@ -247,13 +246,13 @@ class MemberService(
     }
 
     /**
-     * CSV-импорт коллег (только ADMIN; PLAN.md §5 M2). Формат: заголовок
+     * CSV-импорт коллег (только ADMIN). Формат: заголовок
      * `display_name,birth_date,email[,vk_user_id]`, UTF-8, дата ISO `yyyy-MM-dd`.
      *
      * Лимиты: файл ≤ [MemberProperties.csvMaxBytes] (проверяется в контроллере), строки данных
      * ≤ [MemberProperties.csvMaxRows] (превышение → отказ всего импорта).
      *
-     * **Частичный импорт** (решение M2): валидные строки импортируются (member + invite_token +
+     * **Частичный импорт**: валидные строки импортируются (member + invite_token +
      * письмо), невалидные — пропускаются с отчётом (номер строки + причина). Метод НЕ
      * @Transactional: каждая валидная строка коммитится независимо (repository.save), поэтому
      * ошибка одной строки не откатывает остальные. Дубль email внутри файла отсекается набором
@@ -264,7 +263,7 @@ class MemberService(
         requireAdmin(workspaceId, actorUserId)
 
         val text = if (content.startsWith(BOM)) content.removePrefix(BOM) else content
-        // Номера строк — ОРИГИНАЛЬНЫЕ позиции в файле (1-based, MINOR-2): пустые строки
+        // Номера строк — ОРИГИНАЛЬНЫЕ позиции в файле (1-based): пустые строки
         // пропускаются, но НЕ сдвигают номера последующих строк (отчёт совпадает с редактором).
         val lines = text.split('\n').map { it.trimEnd('\r') }.withIndex()
             .filter { it.value.isNotBlank() }
@@ -359,7 +358,7 @@ class MemberService(
         }
         seenEmails.add(email)
 
-        // TOCTOU (MINOR-4): между exists-проверкой и INSERT другой админ/импорт мог вставить
+        // TOCTOU: между exists-проверкой и INSERT другой админ/импорт мог вставить
         // тот же email — partial unique-индекс (workspace_id, email) V8 отклоняет строку
         // (save при IDENTITY-генерации выполняет INSERT немедленно, в своей транзакции).
         val member = try {
@@ -371,11 +370,11 @@ class MemberService(
                     this.email = email
                     role = WorkspaceMemberRole.MEMBER
                     // vk_user_id из CSV сохраняем как контакт, но vk_messages_allowed НЕ ставим:
-                    // разрешение на сообщения коллега даёт сам при claim/profile (152-ФЗ / §8).
+                    // разрешение на сообщения коллега даёт сам при claim/profile (152-ФЗ).
                     if (vkUserId != null) this.vkUserId = vkUserId
                     inviteToken = generateUniqueInviteToken()
                     inviteSentAt = Instant.now()
-                    inviteTokenExpiresAt = newInviteTokenExpiry() // TTL (M6, §13.13, V9)
+                    inviteTokenExpiresAt = newInviteTokenExpiry() // TTL (V9)
                 }
             )
         } catch (e: DataIntegrityViolationException) {
@@ -403,7 +402,7 @@ class MemberService(
             ?: throw AccessDeniedException("Коллега не найден в этом workspace")
 
     /**
-     * Маппинг сущности в view-строку [MemberRow] (PLAN.md §5 M8.4): токены
+     * Маппинг сущности в view-строку [MemberRow]: токены
      * (`inviteToken`/`inviteTokenExpiresAt`) и сырой `vkUserId`/`userId` в модель не
      * попадают — только производные признаки ([MemberRow.claimed]/[MemberRow.vkConnected]).
      */
@@ -452,7 +451,7 @@ class MemberService(
     /**
      * Уникальный invite_token: 16 криптостойких байт → Base64-url без padding (≥128 бит,
      * правило 4 AGENTS.md). Коллизию отсекаем prelim-проверкой [existsByInviteToken] с retry;
-     * финальный guard — UNIQUE-констрейнт БД (§4.3). Паттерн как invite_code (WorkspaceService).
+     * финальный guard — UNIQUE-констрейнт БД. Паттерн как invite_code (WorkspaceService).
      */
     private fun generateUniqueInviteToken(): String {
         repeat(MAX_TOKEN_ATTEMPTS) {
@@ -465,7 +464,7 @@ class MemberService(
     }
 
     /**
-     * Expiry нового инвайт-токена: now + [INVITE_TOKEN_TTL_DAYS] дней (M6, §13.13, V9).
+     * Expiry нового инвайт-токена: now + [INVITE_TOKEN_TTL_DAYS] дней (V9).
      * Выставляется при каждой генерации токена (создание member'а, CSV-импорт, resend).
      */
     private fun newInviteTokenExpiry(): Instant =
@@ -474,7 +473,7 @@ class MemberService(
     companion object {
         private const val INVITE_TOKEN_BYTES = 16 // 128 бит
 
-        /** TTL инвайт-токена — 7 дней (PLAN.md §5 M6, §13.13: «~7 дней, resend обновляет»). */
+        /** TTL инвайт-токена — 7 дней («~7 дней, resend обновляет»). */
         internal const val INVITE_TOKEN_TTL_DAYS = 7L
 
         private const val MAX_TOKEN_ATTEMPTS = 10

@@ -8,10 +8,10 @@ import jakarta.validation.constraints.Size
 import java.time.LocalDate
 
 /**
- * Форма создания команды (PLAN.md §5 M1.3, §6 сценарий 1).
+ * Форма создания команды.
  *
  * [birthDate] — день рождения СОЗДАТЕЛЯ, обязателен: создатель сразу становится
- * member'ом своей команды, а `workspace_members.birth_date` — NOT NULL (§4.3).
+ * member'ом своей команды, а `workspace_members.birth_date` — NOT NULL.
  * Верхняя возрастная граница (~120 лет) проверяется в контроллере — её нет
  * стандартной jakarta-валидацией.
  */

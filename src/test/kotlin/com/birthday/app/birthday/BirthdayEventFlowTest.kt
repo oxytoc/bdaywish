@@ -47,13 +47,11 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * Интеграционные тесты событий дня рождения (PLAN.md §5 M3, §6 сценарий 2, §4.4, §7):
- * создание события командой (расчёт event_date — обычный/високосный год, **29 фев → 28 фев
- * в невисокосный** — конвенция M3), magic_token ≥128 бит + уникальный, TTL = event_date+3д,
+ * Интеграционные тесты событий дня рождения:
+ * создание события командой (расчёт event_date, обычный/високосный год, **29 фев → 28 фев в невисокосный**), magic_token ≥128 бит + уникальный, TTL = event_date+3д,
  * уникат `(member, event_date)` → дубль-ошибка, права (не-ADMIN → 403, чужой member → 403),
  * ручной переход UPCOMING→WISH_REQUESTED (admin ok, повторный → ошибка),
- * **anti-spoiler путь (b)** (залогиненный именинник не видит своих АКТИВНЫХ событий;
- * COMPLETED видно — решение M3), изоляция workspace.
+ * **anti-spoiler путь (b)** (залогиненный именинник не видит своих АКТИВНЫХ событий, COMPLETED видно), изоляция workspace.
  *
  * Паттерн — как в WorkspaceFlowTest/MemberCrudTest: реальный PostgreSQL (Testcontainers),
  * MockMvc, логин через POST /login → серверная сессия; события создаются через [EventService]
@@ -127,13 +125,13 @@ class BirthdayEventFlowTest {
         assertThat(event.status).isEqualTo(BirthdayEventStatus.UPCOMING)
         assertThat(event.wishType).isNull()
         assertThat(event.wishText).isNull()
-        assertThat(event.treasurerMemberId).isNull() // M5: treasurer из workspace-defaults; дефолтов нет → null
+        assertThat(event.treasurerMemberId).isNull() // treasurer из workspace-defaults; дефолтов нет → null
         assertThat(event.createdAt).isNotNull()
         // magic_token: 16 байт = 128 бит → 22 символа Base64-url (правило 4 AGENTS.md)
         assertThat(event.magicToken.length).isGreaterThanOrEqualTo(22)
         assertThat(event.magicToken.matches(Regex("^[A-Za-z0-9_-]+$"))).isTrue()
         assertThat(birthdayEventRepository.existsByMagicToken(event.magicToken)).isTrue()
-        // TTL (решение M3): event_date UTC-полночь + 3 дня
+        // TTL: event_date UTC-полночь + 3 дня
         assertThat(event.magicTokenExpiresAt)
             .isEqualTo(LocalDate.of(2026, 5, 15).atStartOfDay(ZoneOffset.UTC).plusDays(3).toInstant())
     }
@@ -152,7 +150,7 @@ class BirthdayEventFlowTest {
     }
 
     @Test
-    fun `создание события - 29 февраля в невисокосный год → 28 февраля (конвенция M3)`() {
+    fun `создание события - 29 февраля в невисокосный год → 28 февраля`() {
         val admin = createUser("feb28-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
         createWorkspace(session, "Команда-${UUID.randomUUID()}")
@@ -161,7 +159,7 @@ class BirthdayEventFlowTest {
 
         val event = eventService.createEvent(ws.id!!, member.id!!, 2026, admin.id!!) // 2026 — невисокосный
 
-        // 29 фев → 28 фев (последний день февраля; альтернатива 1 марта НЕ выбрана — решение M3)
+        // 29 фев → 28 фев (последний день февраля, альтернатива 1 марта НЕ выбрана)
         assertThat(event.eventDate).isEqualTo(LocalDate.of(2026, 2, 28))
         assertThat(event.magicTokenExpiresAt)
             .isEqualTo(LocalDate.of(2026, 2, 28).atStartOfDay(ZoneOffset.UTC).plusDays(3).toInstant())
@@ -326,7 +324,7 @@ class BirthdayEventFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Ручной переход UPCOMING → WISH_REQUESTED (M3, admin-override до крона M4)
+    // Ручной переход UPCOMING → WISH_REQUESTED (admin-override до крона)
     // ------------------------------------------------------------------
 
     @Test
@@ -381,7 +379,7 @@ class BirthdayEventFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Anti-spoiler путь (b): именинник не видит свои АКТИВНЫЕ события (§7, правило 2)
+    // Anti-spoiler путь (b): именинник не видит свои АКТИВНЫЕ события
     // ------------------------------------------------------------------
 
     @Test
@@ -413,7 +411,7 @@ class BirthdayEventFlowTest {
     }
 
     @Test
-    fun `anti-spoiler b - скрываются все не-COMPLETED статусы, COMPLETED видно имениннику (решение M3)`() {
+    fun `anti-spoiler b - скрываются все не-COMPLETED статусы, COMPLETED видно имениннику`() {
         val admin = createUser("spoiler-status-admin-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
         createWorkspace(session, "Команда-${UUID.randomUUID()}")
@@ -438,7 +436,7 @@ class BirthdayEventFlowTest {
                 .andExpect(content().string(not(containsString("Именинник со статусами"))))
         }
 
-        // COMPLETED — имяннику ВИДНО (событие больше не «активно» — решение M3, задокументировано)
+        // COMPLETED — имяннику ВИДНО (событие больше не «активно»)
         setStatus(event.id!!, BirthdayEventStatus.COMPLETED)
         assertThat(eventService.listEventsForUser(ws.id!!, bdayUser.id!!)).hasSize(1)
         mockMvc.perform(get("/workspaces/${ws.id}/events").session(sessionBday))
@@ -446,7 +444,7 @@ class BirthdayEventFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Изоляция: события workspace'ов не смешиваются (§13.8, без RLS)
+    // Изоляция: события workspace'ов не смешиваются (без RLS)
     // ------------------------------------------------------------------
 
     @Test
@@ -560,7 +558,7 @@ class BirthdayEventFlowTest {
     private fun reload(event: BirthdayEvent): BirthdayEvent =
         birthdayEventRepository.findById(event.id!!).orElseThrow()
 
-    /** Прямая смена статуса (для тестов FUNDRAISING/COMPLETED — логика крона M4/M6 не реализована). */
+    /** Прямая смена статуса (для тестов FUNDRAISING/COMPLETED — статус выставляется напрямую, без крона). */
     private fun setStatus(eventId: Long, status: BirthdayEventStatus) {
         val managed = birthdayEventRepository.findById(eventId).orElseThrow()
         managed.status = status

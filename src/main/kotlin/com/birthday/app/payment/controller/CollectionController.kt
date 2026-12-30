@@ -21,17 +21,17 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.servlet.mvc.support.RedirectAttributes
 
 /**
- * Таблица сбора и управление взносами (PLAN.md §5 M5, §6 сценарий 3) — для treasurer'а ЭТОГО
+ * Таблица сбора и управление взносами — для treasurer'а ЭТОГО
  * события и ADMIN'а workspace: список плательщиков со статус-бейджами, подтверждение «Я перевёл»
- * (SENT → CONFIRMED) и изменение суммы (§13.7).
+ * (SENT → CONFIRMED) и изменение суммы.
  *
  * Изоляция (правило 1 AGENTS.md): все операции проверяются в [PaymentService] — чужой workspace /
- * не member → 403; MEMBER и treasurer ДРУГОГО события → 403 (права §13.7: сумму и подтверждение
+ * не member → 403; MEMBER и treasurer ДРУГОГО события → 403 (права: сумму и подтверждение
  * меняют только ADMIN команды и treasurer этого сбора). CSRF — скрытый `_csrf` через th:action
  * (правило 3 AGENTS.md); rate-limit не требуется (защищённые пути).
  *
  * «ADMIN команды» = роль ADMIN в конкретном workspace ([WorkspaceMemberRole.ADMIN]) — не
- * системная роль (§13.7, задокументировано в примечаниях M5 PLAN.md).
+ * системная роль.
  */
 @Controller
 @RequestMapping("/workspaces/{workspaceId}/events/{eventId}/collections")
@@ -61,8 +61,8 @@ class CollectionController(
 
     /**
      * Подтверждение взноса treasurer'ом / ADMIN'ом (SENT → CONFIRMED + confirmed_at +
-     * confirmed_by_member_id) — точечный conditional UPDATE (MINOR-2 ревью M5). Повторный
-     * confirm на CONFIRMED — no-op с сообщением (§5 M5); PENDING — ошибка («платёж ещё не
+     * confirmed_by_member_id) — точечный conditional UPDATE. Повторный
+     * confirm на CONFIRMED — no-op с сообщением; PENDING — ошибка («платёж ещё не
      * отмечен»); статус сменился гонкой между чтением и UPDATE — «Статус уже изменился,
      * обновите страницу». Результат — flash на странице сбора.
      */
@@ -88,10 +88,10 @@ class CollectionController(
     }
 
     /**
-     * Внеочередное напоминание плательщику (M7.5, §0.2 п.6): кнопка «Напомнить» в строке PENDING
+     * Внеочередное напоминание плательщику: кнопка «Напомнить» в строке PENDING
      * таблицы сбора. `PAYMENT_REMINDER` с remind_no = 1 + число существующих напоминаний пары
      * (event, payer) — серия увеличивается повторными кликами; дедуп одного номера — уникат V7.
-     * Права §13.7 (treasurer события / ADMIN workspace; MEMBER / treasurer чужого сбора /
+     * Права (treasurer события / ADMIN workspace; MEMBER / treasurer чужого сбора /
      * именинник своего активного события → 403 в сервисе — раньше рендера). Не-PENDING взнос —
      * сообщение об ошибке на таблице (статус не меняется).
      */
@@ -107,7 +107,7 @@ class CollectionController(
         val result = paymentService.remindPayer(workspaceId, eventId, contributionId, userId)
         val message = when (result) {
             RemindResult.REMINDED -> "Напоминание отправлено плательщику"
-            // MINOR-1 ревью M7.5: номер серии был занят (гонка с кроном/кликом) и повтор со
+            // номер серии был занят (гонка с кроном/кликом) и повтор со
             // сдвинутым номером тоже — честное сообщение вместо ложного «отправлено».
             RemindResult.DUPLICATE -> "Напоминание с этим номером уже в очереди"
             RemindResult.NOT_PENDING -> "Напомнить можно только взнос со статусом «Не сдан»"
@@ -118,9 +118,9 @@ class CollectionController(
     }
 
     /**
-     * Изменение суммы взноса (§13.7: только ADMIN команды и treasurer ЭТОГО сбора; MEMBER → 403).
+     * Изменение суммы взноса (только ADMIN команды и treasurer ЭТОГО сбора, MEMBER → 403).
      * Валидация суммы > 0 — форма ([AmountForm]) + defensive `require` в сервисе; audit —
-     * `updated_at` (§13.11). Ошибка валидации/суммы ≤ 0 → перерисовка таблицы с сообщением;
+     * `updated_at`. Ошибка валидации/суммы ≤ 0 → перерисовка таблицы с сообщением;
      * нет прав → 403 в сервисе (раньше рендера — чужой workspace не получает таблицу).
      */
     @PostMapping("/{contributionId}/amount")

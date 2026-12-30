@@ -36,7 +36,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты outbox'а уведомлений, sender'а и диспетчера каналов (PLAN.md §4.6, §5 M4, §8):
+ * Интеграционные тесты outbox'а уведомлений, sender'а и диспетчера каналов:
  * enqueue в той же транзакции (PENDING виден, откат убирает), идемпотентность по уникату
  * `(event_id, member_id, type, remind_no)`, sender PENDING→SENT (+sent_at), ошибка→ERROR с
  * attempts++/backoff, max-attempts→терминальный ERROR, VK→Email fallback (перезапись записи, ключ
@@ -191,7 +191,7 @@ class NotificationOutboxTest {
         assertThat(rec.status).isEqualTo(NotificationStatus.ERROR)
         assertThat(rec.attempts).isEqualTo(2)
         assertThat(rec.nextRetryAt).isNull() // терминальная — не перечитывается
-        assertThat(rec.channel).isEqualTo(NotificationChannelType.EMAIL) // Email-канал — fallback-перезаписи нет (MINOR-1)
+        assertThat(rec.channel).isEqualTo(NotificationChannelType.EMAIL) // Email-канал — fallback-перезаписи нет
 
         // Продвигаем время далеко вперёд — терминальная запись НЕ ретраится.
         clock.setTo(BASE_TIME.plusSeconds(86_400))
@@ -243,14 +243,14 @@ class NotificationOutboxTest {
         sender.sendDue() // попытка 2 → max-attempts → атомарный fallback → EMAIL/PENDING
 
         // Ровно ОДНА запись: без предшествующего markTerminalError лишней ERROR-строки не остаётся
-        // (MINOR-1 ревью M4: fallback — единственный условный UPDATE, crash-окно отсутствует).
+        // (fallback, единственный условный UPDATE, crash-окно отсутствует).
         assertThat(repository.findAll()).hasSize(1)
         val rec = rec(event.id!!, member.id!!)!!
         assertThat(rec.channel).isEqualTo(NotificationChannelType.EMAIL) // перезапись канала
         assertThat(rec.status).isEqualTo(NotificationStatus.PENDING) // НЕ терминальный ERROR — готова к Email
         assertThat(rec.attempts).isEqualTo(0) // сброшен
         assertThat(rec.nextRetryAt).isNull() // готова к отправке сразу
-        // Причина VK-неудачи зафиксирована в error_message (аудит) — не только пометка "fallback".
+        // Причина VK-неудачи зафиксирована в error_message — не только пометка "fallback".
         assertThat(rec.errorMessage).contains("fallback")
         assertThat(rec.errorMessage).contains("permission denied (reason-XYZ)")
     }

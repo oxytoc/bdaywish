@@ -33,8 +33,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты сброса пароля (PLAN.md §5 M1.2, §7: токен из auth_tokens —
- * хэш, TTL 1ч, одноразовость). requestReset даёт одинаковый ответ для существующего и
+ * Интеграционные тесты сброса пароля (токен из auth_tokens, хэш, TTL 1ч, одноразовость). requestReset даёт одинаковый ответ для существующего и
  * несуществующего email (защита от user enumeration); resetPassword валидирует токен и
  * меняет пароль на BCrypt-хэш; невалидный/истёкший/использованный токен → ошибка.
  *
@@ -249,7 +248,7 @@ class PasswordResetTest {
 
     @Test
     fun `сброс - пароль длиннее 72 байт отклоняется с ошибкой поля, а не 500`() {
-        // M2: 37 кириллических символов = 74 байта UTF-8 > лимита BCrypt (72 байта).
+        // 37 кириллических символов = 74 байта UTF-8 > лимита BCrypt (72 байта).
         val userId = createUser("longpw-reset-${UUID.randomUUID()}@example.com", "password123")
         val rawToken = createResetToken(userId)
         val hashBefore = userRepository.findById(userId).orElseThrow().passwordHash

@@ -28,7 +28,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Интеграционные тесты входа/выхода и правил доступа (PLAN.md §5 M1.2, §7):
+ * Интеграционные тесты входа/выхода и правил доступа:
  * успешный логин → 302 на /dashboard + серверная сессия; неверный пароль и
  * несуществующий email → /login?error (без раскрытия деталей); logout → /login?logout;
  * /dashboard без аутентификации → 302 на /login; /login публичен; POST без CSRF → 403.
@@ -88,7 +88,7 @@ class LoginTest {
         assertThat(mockSession.getAttribute("SPRING_SECURITY_CONTEXT")).isNotNull()
 
         // аутентифицированный доступ к /dashboard с этой сессией; логин без верификации НЕ
-        // блокируется — на дашборде бейдж «подтвердите email» (решение M1.2)
+        // блокируется — на дашборде бейдж «подтвердите email»
         mockMvc.perform(get("/dashboard").session(mockSession))
             .andExpect(status().isOk())
             .andExpect(view().name("user/dashboard"))

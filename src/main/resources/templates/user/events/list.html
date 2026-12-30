@@ -5,11 +5,11 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-5xl p-4 space-y-4">
-    <!-- Flash-сообщения (создание события / запрос вишлиста / ошибки переходов) — M8.3: shared/alerts -->
+    <!-- Flash-сообщения (создание события / запрос вишлиста / ошибки переходов) —: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${eventSuccess}, null, 'alert')}"></th:block>
     <th:block th:replace="~{shared/alerts :: alert('error', ${eventError}, null, 'alert')}"></th:block>
 
-    <!-- M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
+    <!--  (управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
          treasurer'а своего события, НЕ раскрывая его детали (anti-spoiler (b) сохраняется:
          своего активного события в таблице нет, статуса/вишлиста/сумм в блоке нет — только
          факт события и дата). Кандидаты — члены команды без именинника. CSRF hidden-поле
@@ -76,8 +76,8 @@
                                 <span th:case="'FUNDRAISING'" class="badge badge-warning badge-sm">Сбор средств</span>
                                 <span th:case="'COMPLETED'" class="badge badge-sm">Завершено</span>
                             </span>
-                            <!-- M5 (§5, §3 п.3): warning-бейдж админу «нет treasurer'а» — кроном
-                                 FUNDRAISING не запустится, пока treasurer не назначен (§4.4). -->
+                            <!-- warning-бейдж админу «нет treasurer'а» — кроном
+                                 FUNDRAISING не запустится, пока treasurer не назначен. -->
                             <span th:if="${isAdmin and e.treasurerMissing}"
                                   class="badge badge-warning badge-sm ms-1"
                                   title="Назначьте treasurer'а на странице события — сбор не стартует автоматически">
@@ -88,15 +88,15 @@
                                 : (e.wishType.name() == 'GIFT' ? 'Подарок'
                                 : (e.wishType.name() == 'MONEY' ? 'Деньги' : 'Нет ответа'))}">—</td>
                         <td class="flex gap-2 items-center">
-                            <!-- Ручной UPCOMING→WISH_REQUESTED (M3, admin-override до крона M4):
+                            <!-- Ручной UPCOMING→WISH_REQUESTED (admin-override до крона):
                                  ссылка на /wish/{token} НЕ показывается — доставка имениннику
-                                 через уведомления (Email/VK) в M4. -->
+                                 через уведомления (Email/VK). -->
                             <form th:if="${isAdmin and e.status == T(com.birthday.app.birthday.model.BirthdayEventStatus).UPCOMING}"
                                   th:action="@{/workspaces/{id}/events/{eid}/request-wish(id=${workspaceId}, eid=${e.id})}"
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-ghost btn-xs">Запросить вишлист</button>
                             </form>
-                            <!-- M7.3 (§13.15): выслать НОВУЮ ссылку вишлиста (ADMIN) — новый
+                            <!-- выслать НОВУЮ ссылку вишлиста (ADMIN) — новый
                                  magic_token + TTL, старый аннулируется; ссылка доставляется
                                  имениннику уведомлением (outbox WISH_REQUEST, remind_no + 1),
                                  в UI не показывается. Для WISH_REQUESTED/WISH_RECEIVED (форма
@@ -110,7 +110,7 @@
                                   data-confirm="Выслать новую ссылку вишлиста? Текущая ссылка перестанет действовать.">
                                 <button type="submit" class="btn btn-ghost btn-xs">Новая ссылка вишлиста</button>
                             </form>
-                            <!-- Детальная страница (M5): настройки сбора (ADMIN), таблица сбора
+                            <!-- Детальная страница: настройки сбора (ADMIN), таблица сбора
                                  (treasurer/ADMIN), реквизиты. Доступ/anti-spoiler — в сервисе. -->
                             <a th:href="@{/workspaces/{id}/events/{eid}(id=${workspaceId}, eid=${e.id})}"
                                class="btn btn-ghost btn-xs">Открыть</a>
@@ -130,7 +130,7 @@
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

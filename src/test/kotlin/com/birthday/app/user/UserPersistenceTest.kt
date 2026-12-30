@@ -21,7 +21,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * CRUD round-trip JPA-сущностей пакета user (PLAN.md §4.1, §4.7) на реальном
+ * CRUD round-trip JPA-сущностей пакета user на реальном
  * PostgreSQL из Testcontainers — по образцу FlywaySchemaTest.
  *
  * Контекст стартует с ddl-auto: validate (миграции V1–V7 уже применены Flyway),

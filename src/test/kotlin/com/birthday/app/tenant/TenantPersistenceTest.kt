@@ -26,7 +26,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * CRUD round-trip JPA-сущностей пакета tenant (PLAN.md §4.2, §4.3) на реальном
+ * CRUD round-trip JPA-сущностей пакета tenant на реальном
  * PostgreSQL из Testcontainers — по образцу FlywaySchemaTest.
  *
  * Проверяет маппинг нативных PG enum (payment_method_type, workspace_member_role)
@@ -68,7 +68,7 @@ class TenantPersistenceTest {
         val loaded = workspaceRepository.findById(saved.id!!).orElseThrow()
         assertThat(loaded.name).isEqualTo("Команда мечты")
         assertThat(loaded.inviteCode).isEqualTo(inviteCode)
-        // defaults из PLAN.md §4.2 / V2-миграции
+        // defaults из / V2-миграции
         assertThat(loaded.defaultAmount).isEqualTo(500)
         assertThat(loaded.askWishDaysBefore).isEqualTo(21)
         assertThat(loaded.startFundraisingDaysBefore).isEqualTo(7)

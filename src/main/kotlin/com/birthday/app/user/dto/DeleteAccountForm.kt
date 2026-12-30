@@ -3,7 +3,7 @@ package com.birthday.app.user.dto
 import jakarta.validation.constraints.NotBlank
 
 /**
- * Форма удаления аккаунта (M10.2): подтверждение паролем (сверка BCrypt на стороне
+ * Форма удаления аккаунта: подтверждение паролем (сверка BCrypt на стороне
  * сервиса — [com.birthday.app.user.service.UserService.deleteAccount]).
  */
 data class DeleteAccountForm(

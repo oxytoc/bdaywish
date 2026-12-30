@@ -39,7 +39,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты CRUD коллег (PLAN.md §5 M2, §6 сценарий 1, §13.1): добавление с
+ * Интеграционные тесты CRUD коллег: добавление с
  * invite_token/invite_sent_at/нормализацией email, аттестация «не против» (152-ФЗ), дубль email
  * в workspace, роль-гейтинг (MEMBER → 403), список/правка/удаление (только члены, чужой → 403),
  * хранение ДР 29 февраля (LocalDate round-trip) и изоляция между workspace (правило 1 AGENTS.md).
@@ -245,7 +245,7 @@ class MemberCrudTest {
     }
 
     @Test
-    fun `список - invite_token не попадает в HTML, модель — MemberRow DTO (аудит §8-4)`() {
+    fun `список - invite_token не попадает в HTML, модель — MemberRow DTO`() {
         val admin = createUser("row-admin-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
         val ws = createWorkspace(session, "Команда ${UUID.randomUUID()}")
@@ -261,7 +261,7 @@ class MemberCrudTest {
         val result = mockMvc.perform(get("/workspaces/${ws.id}/members").session(session))
             .andExpect(status().isOk())
             // invite_token (сверка с БД) и bcrypt-хэши паролей в HTML НЕ рендерятся
-            // (PLAN.md §5 M8.4 / §7: токены и хэши не должны попадать в модель/HTML)
+            // (токены и хэши не должны попадать в модель/HTML)
             .andExpect(content().string(not(containsString(inviteToken))))
             .andExpect(content().string(not(containsString("\$2a\$"))))
             // Поведение рендеринга сохранено (MemberRow — замена источнику данных):
@@ -396,7 +396,7 @@ class MemberCrudTest {
     }
 
     @Test
-    fun `удаление - последний ADMIN не может удалить себя (workspace остаётся обслуживаемым, MINOR-8)`() {
+    fun `удаление - последний ADMIN не может удалить себя (workspace остаётся обслуживаемым)`() {
         val admin = createUser("lastadmin-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
         val ws = createWorkspace(session, "Команда ${UUID.randomUUID()}")
@@ -418,7 +418,7 @@ class MemberCrudTest {
     }
 
     @Test
-    fun `удаление - ADMIN с другими ADMIN'ами может удалить себя (MINOR-8)`() {
+    fun `удаление - ADMIN с другими ADMIN'ами может удалить себя`() {
         val admin = createUser("admin-a-${UUID.randomUUID()}@example.com")
         val admin2 = createUser("admin-b-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
@@ -445,7 +445,7 @@ class MemberCrudTest {
 
         // Самоудаление прошло: админ удалён, второй ADMIN остался (workspace обслуживаем)
         assertThat(workspaceMemberRepository.findById(ownMember.id!!)).isEmpty()
-        assertThat(workspaceMemberRepository.findById(admin2.id!!)).isPresent()
+        assertThat(workspaceMemberRepository.findByWorkspaceIdAndUserId(ws.id!!, admin2.id!!)).isNotNull()
         assertThat(workspaceMemberRepository.countByWorkspaceIdAndRole(ws.id!!, WorkspaceMemberRole.ADMIN))
             .isEqualTo(1L)
     }

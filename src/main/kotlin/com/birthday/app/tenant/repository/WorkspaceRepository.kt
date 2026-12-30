@@ -4,9 +4,9 @@ import com.birthday.app.tenant.model.Workspace
 import org.springframework.data.jpa.repository.JpaRepository
 
 /**
- * Репозиторий команд (PLAN.md §4.2).
+ * Репозиторий команд.
  *
- * ИЗОЛЯЦИЯ (правило 1 AGENTS.md, §13.8 — без RLS): выборки в UI идут только через
+ * ИЗОЛЯЦИЯ (правило 1 AGENTS.md, без RLS): выборки в UI идут только через
  * membership текущего пользователя (WorkspaceService.listWorkspacesForUser фильтрует
  * по workspace_members.user_id); глобальные findAll по данным workspace не используем.
  */

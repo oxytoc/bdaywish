@@ -14,13 +14,12 @@ import org.hibernate.type.SqlTypes
 import java.time.Instant
 
 /**
- * Команда (таблица `workspaces`, PLAN.md §4.2, миграция V2).
+ * Команда (таблица `workspaces`, миграция V2).
  *
  * Реквизиты ([paymentAccount] — телефон СБП или маска карты без PAN, [paymentBankName]) —
- * чувствительные ПДн; шифрование at-rest — на уровне приложения (AES-256-GCM,
- * [EncryptedStringConverter]; PLAN.md §4.2/§7, реализовано в M6, MINOR-5 ревью M5).
+ * чувствительные ПДн; шифрование at-rest — на уровне приложения (AES-256-GCM, [EncryptedStringConverter]).
  * [defaultTreasurerMemberId] — bigint БЕЗ FK в маппинге: циклический FK
- * (колонка создана в V2 без FK, сам FK добавлен ALTER TABLE в конце V3 — PLAN.md §4).
+ * (колонка создана в V2 без FK, сам FK добавлен ALTER TABLE в конце V3).
  */
 @Entity
 @Table(name = "workspaces")
@@ -42,7 +41,7 @@ class Workspace {
     @Column(name = "default_treasurer_member_id")
     var defaultTreasurerMemberId: Long? = null
 
-    // per-workspace TZ для расчёта «за N дней» и запуска крона (§13.5)
+    // per-workspace TZ для расчёта «за N дней» и запуска крона
     @Column(name = "ask_wish_days_before", nullable = false)
     var askWishDaysBefore: Int = 21
 
@@ -56,7 +55,7 @@ class Workspace {
     @Column(name = "payment_method_type", nullable = false, columnDefinition = "payment_method_type")
     lateinit var paymentMethodType: PaymentMethodType
 
-    // Реквизиты — чувствительные ПДн: шифрование at-rest (AES-256-GCM, M6; §4.2/§7).
+    // Реквизиты — чувствительные ПДн: шифрование at-rest (AES-256-GCM).
     @Convert(converter = EncryptedStringConverter::class)
     @Column(name = "payment_account")
     var paymentAccount: String? = null

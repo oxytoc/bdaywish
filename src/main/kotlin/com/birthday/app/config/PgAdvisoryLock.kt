@@ -7,8 +7,7 @@ import java.sql.SQLException
 import javax.sql.DataSource
 
 /**
- * PostgreSQL advisory-локи для триггеров планировщика (PLAN.md §5 M6, §10 — «ShedLock / advisory
- * lock ... иначе гонки при нескольких инстансах»).
+ * PostgreSQL advisory-локи для триггеров планировщика («ShedLock / advisory lock ... иначе гонки при нескольких инстансах»).
  *
  * **Выбор механизма:** session-level `pg_try_advisory_lock` вместо ShedLock — не требует новой
  * таблицы/миграции и фонового cleaning'а; лок привязан к JDBC-сессии и освобождается автоматически
@@ -38,10 +37,10 @@ class PgAdvisoryLock(private val dataSource: DataSource) {
      * возвращает `null`, [block] НЕ выполняется (другой инстанс/триггер уже работает). Лок освобождается
      * в `finally` (включая исключение из [block]); соединение возвращается в пул — исключение: при
      * SQLException на unlock соединение прерывается ([java.sql.Connection.abort]), чтобы лок не «уехал»
-     * в пул вместе с сессией (MINOR-3 ревью M6a).
+     * в пул вместе с сессией.
      *
      * @throws SQLException если сама операция lock/unlock не удалась (БД недоступна) — вызывающий
-     *         код (@Scheduled-триггер) логирует через стандартный error-handler планировщика.
+     * код (@Scheduled-триггер) логирует через стандартный error-handler планировщика.
      */
     fun <T> withTryLock(key: Long, block: () -> T): T? {
         val connection = dataSource.connection
@@ -68,7 +67,7 @@ class PgAdvisoryLock(private val dataSource: DataSource) {
 
     /**
      * Освобождает advisory-лок [key] на [connection]. `pg_advisory_unlock` возвращает boolean:
-     * `false` = лок не принадлежал сессии (индикатор бага — логируем warn, MINOR-3 ревью M6a).
+     * `false` = лок не принадлежал сессии (индикатор бага, логируем warn).
      * При SQLException (обрыв/ошибка соединения) лок мог остаться удержанным на живой сессии —
      * возвращать такое соединение в пул нельзя (лок «утечёт» к следующему держателю), поэтому
      * прерываем соединение ([Connection.abort]): пул выбросит его, БД освободит лок вместе с
@@ -99,10 +98,10 @@ class PgAdvisoryLock(private val dataSource: DataSource) {
     }
 
     companion object {
-        /** Лок ежечасного крона дней рождения (PLAN.md §5 M6). Произвольный уникальный ключ. */
+        /** Лок ежечасного крона дней рождения. Произвольный уникальный ключ. */
         const val CRON_LOCK_KEY = 815401L
 
-        /** Лок sender'а outbox'а уведомлений (PLAN.md §5 M6). Произвольный уникальный ключ. */
+        /** Лок sender'а outbox'а уведомлений. Произвольный уникальный ключ. */
         const val SENDER_LOCK_KEY = 815402L
     }
 }

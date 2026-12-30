@@ -7,11 +7,11 @@ import org.springframework.boot.runApplication
  * Точка входа приложения.
  *
  * Это ЕДИНСТВЕННЫЙ файл с кодом в заглушке: минимальный каркас Spring Boot.
- * Вся бизнес-логика описана в PLAN.md и пишется отдельно по этапам M1–M6.
+ * Вся бизнес-логика пишется отдельно от этого каркаса.
  *
- * Примечания для реализации (см. PLAN.md):
- *  - @EnableScheduling добавить при реализации крона (этап M4).
- *  - Кастомный SecurityFilterChain (сессии + CSRF) — этап M1.
+ * Примечания для реализации:
+ * - @EnableScheduling добавить при реализации крона.
+ * - Кастомный SecurityFilterChain (сессии + CSRF).
  */
 @SpringBootApplication
 class BirthdayAppApplication

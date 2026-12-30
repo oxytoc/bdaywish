@@ -19,13 +19,13 @@
                 <p class="text-lg">
                     Вы вошли как: <span class="font-mono" th:text="${email}"></span>
                 </p>
-                <!-- Бейдж статуса верификации; логин без верификации не блокируется (решение M1.2) -->
+                <!-- Бейдж статуса верификации; логин без верификации не блокируется -->
                 <p class="mt-2">
                     <span th:if="${emailVerified}" class="badge badge-success">Email подтверждён</span>
                     <span th:unless="${emailVerified}" class="badge badge-warning">Подтвердите email</span>
                 </p>
-                <!-- Повторная отправка письма верификации (M4, §5): кнопка для НЕподтверждённого email.
-                     Общий ответ (flash verificationResent) — без раскрытия статуса/существования email (§7).
+                <!-- Повторная отправка письма верификации: кнопка для НЕподтверждённого email.
+                     Общий ответ (flash verificationResent) — без раскрытия статуса/существования email.
                      CSRF hidden-поле добавляет Thymeleaf (th:action); rate-limit — /resend-verification. -->
                 <form th:unless="${emailVerified}" th:action="@{/resend-verification}" method="post" class="mt-2">
                     <button type="submit" class="btn btn-sm btn-outline">Отправить письмо повторно</button>
@@ -37,7 +37,7 @@
         </div>
     </div>
 
-    <!-- Нет команд → CTA создания (PLAN §5 M1.3, §6 сценарий 1) -->
+    <!-- Нет команд → CTA создания -->
     <div th:if="${workspaces.isEmpty()}" class="card bg-base-100 shadow-xl">
         <div class="card-body items-center text-center">
             <h2 class="card-title">У вас пока нет команды</h2>
@@ -46,7 +46,7 @@
         </div>
     </div>
 
-    <!-- Карточка активного workspace (PLAN §5 M1.3) -->
+    <!-- Карточка активного workspace -->
     <div th:if="${activeWorkspaceData != null}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title" th:text="${activeWorkspaceData.name}">Команда</h2>
@@ -67,20 +67,20 @@
             </div>
             <p>Участников: <span th:text="${memberCount}">1</span></p>
             <p class="text-sm opacity-70">Часовой пояс: <span th:text="${activeWorkspaceData.timezone}"></span></p>
-            <!-- M2: управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
-            <!-- M3: события (дни рождения) + вишлист-формы /wish/{token} -->
+            <!-- управление коллегами + инвайты (claim-flow /invite/{token}, CSV-импорт) -->
+            <!-- события (дни рождения) + вишлист-формы /wish/{token} -->
             <div class="flex flex-wrap gap-2 mt-2">
                 <a th:href="@{/workspaces/{id}/members(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm">Управление участниками</a>
                 <a th:href="@{/workspaces/{id}/events(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm">События</a>
-                <!-- Настройки команды (M9): только ADMIN (role-gating в сервисе, MEMBER → 403) -->
+                <!-- Настройки команды: только ADMIN (role-gating в сервисе, MEMBER → 403) -->
                 <a th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
                    th:href="@{/workspaces/{id}/settings(id=${activeWorkspaceData.id})}"
                    class="btn btn-primary btn-sm btn-outline">Настройки</a>
             </div>
-            <!-- Удаление команды (M6, PLAN.md §5 M6/§13.12): только ADMIN (role-gating в сервисе);
-                 каскад всех данных команды — БД; JS-подтверждение (необратимо) — M6b1:
+            <!-- Удаление команды: только ADMIN (role-gating в сервисе);
+                 каскад всех данных команды — БД; JS-подтверждение (необратимо) —:
                  data-confirm → static/js/confirm-forms.js (CSP без 'unsafe-inline'). -->
             <form th:if="${activeRole == T(com.birthday.app.tenant.model.WorkspaceMemberRole).ADMIN}"
                   th:action="@{/workspaces/{id}/delete(id=${activeWorkspaceData.id})}" method="post"
@@ -95,7 +95,7 @@
         </div>
     </div>
 
-    <!-- Входящие приглашения в команду (M10.4): админ добавил коллегу с email пользователя —
+    <!-- Входящие приглашения в команду: админ добавил коллегу с email пользователя —
          строка workspace_members ждёт claim'а (user_id IS NULL, invite_token жив). После
          «Принять» claim проставляет user_id и гасит токен — строка выпадает из выборки,
          блок пустеет. Истёкшие по TTL — пометка без рабочей ссылки (просить админа заново). -->
@@ -126,7 +126,7 @@
         </div>
     </div>
 
-    <!-- M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
+    <!--  (управление ≠ просмотр): нейтральный блок ADMIN-имениннику активного
          workspace — назначить treasurer'а своего события БЕЗ спойлерных данных (статус/вишлист/
          суммы не раскрываются; детали своего активного события остаются 403 — anti-spoiler (b)).
          Кандидаты — члены команды без именинника. -->
@@ -155,9 +155,9 @@
         </div>
     </div>
 
-    <!-- M7.5 (§0.2 п.6, §5 M7.5): «Мои взносы» — плательщик видит, что и когда ему платить,
+    <!-- «Мои взносы» — плательщик видит, что и когда ему платить,
          по ВСЕМ своим командам (не только активной); ссылка /pay/{token} — только для PENDING
-         (одноразовость после SENT/CONFIRMED, §13.10). Плательщик никогда не именинник — свой
+         (одноразовость после SENT/CONFIRMED). Плательщик никогда не именинник — свой
          активный сбор блок не раскрывает (anti-spoiler (b)); wish-текст не рендерится. -->
     <div th:if="${myContributions != null and !myContributions.isEmpty()}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
@@ -175,17 +175,17 @@
                         <span th:case="'CONFIRMED'" class="badge badge-success badge-sm">Сдан</span>
                     </span>
                 </p>
-                <!-- «Отметить перевод» — только PENDING; для SENT/CONFIRMED статус без действия (§13.10) -->
+                <!-- «Отметить перевод» — только PENDING; для SENT/CONFIRMED статус без действия -->
                 <a th:if="${c.canMarkSent}" th:href="@{/pay/{token}(token=${c.paymentToken})}"
                    class="btn btn-primary btn-sm mt-2">Отметить перевод</a>
             </div>
         </div>
     </div>
 
-    <!-- Выход — только в navbar (layouts/base); дубль-форма на дашборде удалена (M10.5) -->
+    <!-- Выход — только в navbar (layouts/base); дубль-форма на дашборде удалена -->
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

@@ -9,7 +9,7 @@
         <div class="card-body">
             <h1 class="card-title text-xl">Вход</h1>
 
-            <!-- Флеш-сообщения через query-параметры редиректа (M8.3: shared/alerts).
+            <!-- Флеш-сообщения через query-параметры редиректа (shared/alerts).
                  Почему условие на элементе-обёртке, а не внутри параметров фрагмента:
                  Thymeleaf 3.1 БЕЗУСЛОВНО исполняет все fragment-выражения в RESTRICTED-контексте
                  (FragmentExpression.createExecutedFragmentExpression: "All FragmentExpressions
@@ -18,14 +18,14 @@
                  от application.yml и TemplateMode НЕ зависит), а SPEL-evaluator в таком контексте
                  отвергает ключевое слово `param` (SPELVariableExpressionEvaluator +
                  SpringStandardExpressionUtils.containsExternalAccess — "we found a param access").
-                 Эмпирически проверено (LoginTest): `${param.x != null ? '...' : null}` внутри
-                 alert(...) → TemplateProcessingException "Instantiation of new objects and
+                 Эмпирически проверено (LoginTest): `${param.x != null ? '...': null}` внутри
+                 alert → TemplateProcessingException "Instantiation of new objects and
                  access to static classes or parameters is forbidden in this context" на ЛЮБОМ
                  GET /login. th:if на обычном элементе — не fragment-выражение, там `param`
                  разрешён, поэтому guard на обёртке, а в фрагмент идёт статичный текст. -->
             <th:block th:if="${param.registered}">
                 <th:block th:replace="~{shared/alerts :: alert('success', 'Регистрация прошла успешно. Проверьте почту и подтвердите email, затем войдите.', null, null)}"></th:block>
-                <!-- M10.3: подсказка — письмо можно запросить повторно без логина -->
+                <!-- подсказка — письмо можно запросить повторно без логина -->
                 <div class="text-sm -mt-2">
                     <a class="link link-primary" th:href="@{/resend-verification-email}">Не пришло письмо подтверждения? Запросить повторно</a>
                 </div>
@@ -33,7 +33,7 @@
             <th:block th:if="${param.reset}">
                 <th:block th:replace="~{shared/alerts :: alert('success', 'Пароль изменён. Войдите с новым паролем.', null, null)}"></th:block>
             </th:block>
-            <!-- M10.2: email сменён в профиле — все сессии погашены, нужен вход с новым адресом. -->
+            <!-- email сменён в профиле — все сессии погашены, нужен вход с новым адресом. -->
             <th:block th:if="${param.emailChanged}">
                 <th:block th:replace="~{shared/alerts :: alert('info', 'Email изменён. Войдите с новым адресом — на него отправлено письмо для подтверждения.', null, null)}"></th:block>
             </th:block>
@@ -70,14 +70,14 @@
             <div class="mt-4 flex flex-col gap-2 text-sm">
                 <a class="link link-primary" th:href="@{/register}">Зарегистрироваться</a>
                 <a class="link" th:href="@{/forgot-password}">Забыли пароль?</a>
-                <!-- M10.3: повторное письмо подтверждения без логина (публичная страница) -->
+                <!-- повторное письмо подтверждения без логина (публичная страница) -->
                 <a class="link" th:href="@{/resend-verification-email}">Не пришло письмо подтверждения?</a>
             </div>
         </div>
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

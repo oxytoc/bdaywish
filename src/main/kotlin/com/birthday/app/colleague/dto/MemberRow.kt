@@ -5,8 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * View-строка коллеги для моделей шаблонов (PLAN.md §5 M8.4 — аудит безопасности шаблонов,
- * §7 «DTO вместо JPA-сущностей в модели»): JPA-сущность
+ * View-строка коллеги для моделей шаблонов (аудит безопасности шаблонов, DTO вместо JPA-сущностей в модели): JPA-сущность
  * [com.birthday.app.tenant.model.WorkspaceMember] с `inviteToken`/`inviteTokenExpiresAt`/
  * `vkUserId` в модель НЕ кладётся (соглашение AGENTS.md: DTO для внешних интерфейсов;
  * токены/хеши не должны попадать в модель/HTML).
@@ -39,7 +38,7 @@ data class MemberRow(
     /**
      * VK подключён (`WorkspaceMember.vkUserId != null`) — бейджи «подключён»/«ожидает»
      * в списке коллег. Сырой `vkUserId` НЕ раскрывается: шаблону достаточно факта
-     * подключения (аудит §8.4 — минимальный DTO; идентификатор VK — ПДн).
+     * подключения (минимальный DTO, идентификатор VK, ПДн).
      */
     val vkConnected: Boolean,
 )

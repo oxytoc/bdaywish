@@ -29,15 +29,15 @@ import java.util.UUID
 
 /**
  * Интеграционные тесты публичной повторной отправки письма верификации email БЕЗ логина
- * (M10.3, POST/GET `/resend-verification-email`):
+ * (POST/GET `/resend-verification-email`):
  * - письмо уходит, старый EMAIL_VERIFY-токен гасится, новый валиден;
  * - **anti-enumeration**: несуществующий email и уже верифицированный email получают
- *   ОДИНАКОВЫЙ ответ (редирект `?sent`), письмо не отправляется (паттерн `/forgot-password`);
+ * ОДИНАКОВЫЙ ответ (редирект `?sent`), письмо не отправляется (паттерн `/forgot-password`);
  * - rate-limit 3/мин (дефолт `app.rate-limit.resend-verification-email-per-minute`):
- *   4-я попытка в окне → 429;
+ * 4-я попытка в окне → 429;
  * - форма рендерится публично (GET — без логина), ссылка есть на /login;
  * - дашборд-resend (залогиненный, `/resend-verification`) не затронут — отдельный
- *   EmailResendTest.
+ * EmailResendTest.
  *
  * Тест-двойник [RecordingEmailSender] (@Primary, из [RegisterVerifyE2ETest]).
  * Rate-limit: разные IP на тест (бакет IP+path); лимит нового пути НЕ переопределяется —

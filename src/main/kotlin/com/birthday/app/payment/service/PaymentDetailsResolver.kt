@@ -7,8 +7,7 @@ import com.birthday.app.tenant.model.Workspace
 import org.springframework.stereotype.Component
 
 /**
- * Разрешение ЭФФЕКТИВНЫХ реквизитов сбора (PLAN.md §5 M5, §4.4 `custom_payment_details`,
- * §6 сценарий 1/3). Чистая функция без зависимостей — используется и [PaymentService]
+ * Разрешение ЭФФЕКТИВНЫХ реквизитов сбора (`custom_payment_details`). Чистая функция без зависимостей — используется и [PaymentService]
  * (страница `/pay/{token}`), и `NotificationContentBuilder` (контент FUNDRAISING_START /
  * PAYMENT_REMINDER), чтобы реквизиты в уведомлениях и на публичной странице не разъезжались.
  *

@@ -10,16 +10,15 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 
 /**
- * Публичная страница взноса `/pay/{payment_token}` (PLAN.md §5 M5, §6 сценарий 3, решение
- * §13.10) — БЕЗ логина: коллега видит имя именинника, дату, сумму, ЭФФЕКТИВНЫЕ реквизиты
+ * Публичная страница взноса `/pay/{payment_token}` — БЕЗ логина: коллега видит имя именинника, дату, сумму, ЭФФЕКТИВНЫЕ реквизиты
  * treasurer'а (override сбора, иначе реквизиты workspace) и жмёт «Я перевёл» → PENDING → SENT.
  *
- * **Anti-spoiler для `/pay`** (§5 M5): в модели ТОЛЬКО данные этого плательщика
+ * **Anti-spoiler для `/pay`**: в модели ТОЛЬКО данные этого плательщика
  * ([com.birthday.app.payment.dto.PayPageData]) — статусов других плательщиков, treasurer-личных
  * данных и настроек workspace на странице нет (гарантия DTO). Взносов на именинника не существует
  * (создаются для всех КРОМЕ него) — именинник не получает ссылок `/pay`.
  *
- * **HTMX-сабмит (паттерн /wish, M3):** форма `hx-post` на тот же путь, сервер отвечает ФРАГМЕНТОМ
+ * **HTMX-сабмит (паттерн /wish):** форма `hx-post` на тот же путь, сервер отвечает ФРАГМЕНТОМ
  * `public/pay :: content` (hx-target `#pay-content`, hx-swap outerHTML). CSRF — скрипт
  * `htmx:configRequest` в layouts/base.html (маскированное значение из meta, правило 3 AGENTS.md).
  *
@@ -30,7 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping
  * Путь публичный (SecurityConfig permitAll для префикса `/pay/`) и под rate-limit по IP
  * (config/RateLimitFilter, `app.rate-limit.pay-per-minute`, ключ бакета только IP — перебор
  * payment-токенов идёт через GET, как у /wish). Невалидный токен → «Ссылка недействительна»
- * (единое сообщение — без уточнений, §7).
+ * (единое сообщение, без уточнений).
  */
 @Controller
 class PayController(

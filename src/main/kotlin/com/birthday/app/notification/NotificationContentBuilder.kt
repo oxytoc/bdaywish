@@ -18,24 +18,21 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 /**
- * Реконструкция контента уведомления из outbox-записи по типу (PLAN.md §5 M4: «без колонки
- * payload — текст/ссылки реконструируются при отправке по [type]»).
+ * Реконструкция контента уведомления из outbox-записи по типу («без колонки payload — текст/ссылки реконструируются при отправке по [type]»).
  *
  * Для [NotificationType.WISH_REQUEST]: ссылка `/wish/{event.magicToken}` (базис —
- * [NotificationProperties.baseUrl]) + имя и дата именинника (§6 сценарий 2). Получатель
+ * [NotificationProperties.baseUrl]) + имя и дата именинника. Получатель
  * ([NotificationRecipient]) берётся из member'а (email/vkUserId/displayName).
  *
- * Для [NotificationType.FUNDRAISING_START] / [NotificationType.PAYMENT_REMINDER] (M5,
- * §5 M5, §6 сценарий 3): контент реконструируется из ВЗНОСА плательщика
+ * Для [NotificationType.FUNDRAISING_START] / [NotificationType.PAYMENT_REMINDER]: контент реконструируется из ВЗНОСА плательщика
  * ([ContributionRepository.findByEventIdAndPayerMemberId]) — сумма + персональная ссылка
  * `/pay/{contribution.paymentToken}` + ЭФФЕКТИВНЫЕ реквизиты (override сбора
  * `custom_payment_details`, иначе реквизиты workspace — [PaymentDetailsResolver], те же, что
  * на публичной странице `/pay`). Формулировка пожелания: GIFT → текст пожелания; MONEY →
- * «деньгами»; нет ответа (null/NONE) → «Пожелание не указано — собираем деньгами» (§13.2).
- * PAYMENT_REMINDER — то же + «вы ещё не отметили перевод» (отправляется только плательщикам
- * со статусом взноса PENDING — кроном, §5 M5).
+ * «деньгами»; нет ответа (null/NONE) → «Пожелание не указано — собираем деньгами».
+ * PAYMENT_REMINDER — то же + «вы ещё не отметили перевод» (отправляется только плательщикам со статусом взноса PENDING, кроном).
  *
- * Для [NotificationType.TRANSFER_SENT] (M7.5, §0.2 п.6): treasurer'у сообщено, что плательщик
+ * Для [NotificationType.TRANSFER_SENT]: treasurer'у сообщено, что плательщик
  * отметил перевод. Взнос реконструируется по ключу идемпотентности `remind_no = contribution_id`
  * (PK взноса — payload-колонки в outbox'е нет), получатель — treasurer; ссылка — таблица сбора
  * события (`/workspaces/{id}/events/{id}/collections`).
@@ -47,7 +44,7 @@ import java.time.temporal.ChronoUnit
  *
  * [Clock] — для расчёта «Через N дней» в FUNDRAISING_START (дата отправки; паттерн
  * инжектного Clock крона/sender'а — детерминированные тесты с MutableClock). Дата считается
- * в ЛОКАЛЬНОЙ таймзоне workspace (`workspaces.timezone`, MINOR-6 ревью M5) — для не-UTC
+ * в ЛОКАЛЬНОЙ таймзоне workspace (`workspaces.timezone`) — не-UTC
  * команды UTC-дата у полночи давала расхождение на 1 день.
  */
 @Component
@@ -85,7 +82,7 @@ class NotificationContentBuilder(
     }
 
     /**
-     * Контент FUNDRAISING_START (первичное, §6 сценарий 3) и PAYMENT_REMINDER (повторное,
+     * Контент FUNDRAISING_START (первичное) и PAYMENT_REMINDER (повторное,
      * «вы ещё не отметили перевод») — из взноса плательщика [log]: сумма, эффективные реквизиты,
      * ссылка `/pay/{paymentToken}`. Взнос создаётся кроном в той же транзакции, что и
      * FUNDRAISING_START (идемпотентный уникат `(event, payer)` V6), поэтому его отсутствие —
@@ -107,9 +104,9 @@ class NotificationContentBuilder(
                 memberRepository.findByWorkspaceIdAndId(wsId, bdayId)?.displayName
             }
         } ?: FALLBACK_MEMBER_NAME
-        // «Через N дн.» — от ЛОКАЛЬНОЙ даты workspace (MINOR-6 ревью M5): для не-UTC команды
+        // «Через N дн.» — от ЛОКАЛЬНОЙ даты workspace: не-UTC команды
         // у полночи UTC-дата даёт расхождение на 1 день. Невалидный/отсутствующий TZ (defensive)
-        // → UTC (паттерн дефолта §13.5 — Europe/Moscow задаётся при создании workspace).
+        // → UTC (паттерн дефолта — Europe/Moscow задаётся при создании workspace).
         val zoneId = workspace?.timezone?.let { tz -> runCatching { ZoneId.of(tz) }.getOrNull() } ?: ZoneOffset.UTC
         val daysUntil = ChronoUnit.DAYS.between(
             LocalDate.ofInstant(clock.instant(), zoneId),
@@ -138,17 +135,16 @@ class NotificationContentBuilder(
     }
 
     /**
-     * Контент TRANSFER_SENT (M7.5, §0.2 п.6): treasurer'у сообщено, что плательщик отметил
+     * Контент TRANSFER_SENT: treasurer'у сообщено, что плательщик отметил
      * перевод — «{плательщик} отметил перевод N ₽ на ДР {имя} — подтвердите в таблице сбора»
      * + ссылка на collections события.
      *
      * **Реконструкция взноса без payload-колонки:** ключ идемпотентности TRANSFER_SENT —
-     * `remind_no = contribution_id` (фиксация решения — отчёт M7.5, KDoc
-     * [com.birthday.app.notification.NotificationDispatcher.enqueueTransferSent]), поэтому
+     * `remind_no = contribution_id` (фиксация решения, KDoc [com.birthday.app.notification.NotificationDispatcher.enqueueTransferSent]), поэтому
      * взнос находится по PK (`findById(remindNo)`) — плательщик и сумма берутся оттуда.
      * Получатель — treasurer (member из `log.memberId`); загрузка event/member по id —
      * «глобальная» (паттерн KDoc класса: sender — системный актор, каскады V7 уносят запись).
-     * Ссылка на collections требует логина treasurer'а с правами §13.7 (иначе — редирект на
+     * Ссылка на collections требует логина treasurer'а с правами (иначе — редирект на
      * вход/403; это нормально: подтверждение — авторизованное действие).
      */
     private fun prepareTransferSent(log: NotificationLog): PreparedNotification {
@@ -180,13 +176,13 @@ class NotificationContentBuilder(
     }
 
     /**
-     * Формулировка пожелания для текста сбора (§13.2, §6 сценарий 3):
+     * Формулировка пожелания для текста сбора:
      * - GIFT → «Пожелание: подарок — {текст}»;
      * - MONEY с текстом → «Пожелание: деньги — {текст}»;
      * - иначе (MONEY БЕЗ текста, null, NONE) → «Пожелание не указано — собираем деньгами».
      *
-     * **Компромисс реконструкции без payload (примечание M5 в PLAN.md):** кроном принудительный
-     * MONEY для именинника БЕЗ ответа (WISH_REQUESTED → FUNDRAISING, §13.2) при отправке
+     * **Компромисс реконструкции без payload:** кроном принудительный
+     * MONEY для именинника БЕЗ ответа (WISH_REQUESTED → FUNDRAISING) при отправке
      * неразличим от явного WISH_RECEIVED+MONEY без текста (wish_text у MONEY опционален) —
      * обе ветки получают формулировку «собираем деньгами» (для плательщика итог тот же: сбор
      * деньгами). Явный MONEY С текстом отличается («Пожелание: деньги — …»).
@@ -197,7 +193,7 @@ class NotificationContentBuilder(
         else -> "Пожелание не указано — собираем деньгами"
     }
 
-    /** Ссылка вишлист-формы `{baseUrl}/wish/{magicToken}` (§6 сценарий 2). */
+    /** Ссылка вишлист-формы `{baseUrl}/wish/{magicToken}`. */
     private fun buildWishLink(magicToken: String): String =
         "${properties.baseUrl.trimEnd('/')}/wish/$magicToken"
 

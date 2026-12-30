@@ -20,7 +20,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
- * Тест включения email-провайдера по свойству `app.email.provider=smtp` (PLAN.md §5 M4, §9):
+ * Тест включения email-провайдера по свойству `app.email.provider=smtp`:
  * при `smtp` активен [SmtpEmailSender] (реальная отправка), а [LoggingEmailSender]/[NoOpEmailSender]
  * (stub-заглушки) ОТКЛЮЧены — @ConditionalOnProperty даёт взаимное исключение (ровно один
  * [EmailSender] в контексте). Это защищает от NoUniqueBeanDefinitionException при смене провайдера.

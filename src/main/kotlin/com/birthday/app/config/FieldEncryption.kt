@@ -11,7 +11,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Шифрование реквизитов at-rest (PLAN.md §5 M6, §4.2/§7, MINOR-5 ревью M5): AES-256-GCM,
+ * Шифрование реквизитов at-rest: AES-256-GCM,
  * ключ — 32 байта base64 (`app.security.encryption-key` / `APP_ENCRYPTION_KEY`, [SecurityProperties]).
  *
  * Применяется JPA-конвертерами ([com.birthday.app.common.EncryptedStringConverter] —
@@ -19,20 +19,18 @@ import javax.crypto.spec.SecretKeySpec
  * `birthday_events.custom_payment_details`) — через статический [active]-холдер (конвертеры
  * создаёт Hibernate, не Spring; бин выставляет холдер при инициализации контекста).
  *
- * **Формат шифртекста:** `ENC:v1:` + base64url( iv(12 байт) || ciphertext || GCM-tag(16 байт) ).
+ * **Формат шифртекста:** `ENC:v1:` + base64url( iv(12 байт) || ciphertext || GCM-tag(16 байт)).
  * Префикс — маркер «это шифртекст» для dual-read.
  *
  * **Dual-read (легаси-данные):** [decrypt] возвращает значение КАК ЕСТЬ, если оно не похоже на
- * шифртекст (legacy plaintext до M6). Конвертеры шифруют ВСЕГДА → строка мигрирует на шифртекст
+ * шифртекст (legacy plaintext). Конвертеры шифруют ВСЕГДА → строка мигрирует на шифртекст
  * при первом РЕАЛЬНОМ UPDATE; при неизменном атрибуте UPDATE не происходит (dirty-check) —
- * plaintext останется до первого изменения (функционально безопасно: dual-read покрывает чтение;
- * нюанс ревью M6a).
+ * plaintext останется до первого изменения (функционально безопасно: dual-read покрывает чтение, нюанс).
  *
  * **Без ключа:** prod — fail-fast на старте; dev — шифрование выключено (plaintext passthrough,
  * log.warn); невалидный ключ — fail-fast в любом профиле (см. [SecurityProperties]).
  *
- * **НИКОГДА не логируем** расшифрованные значения и шифртексты (PLAN §7: маскирование ПДн
- * в логах) — логируются только факт включения/выключения и ошибки конфигурации.
+ * **НИКОГДА не логируем** расшифрованные значения и шифртексты (маскирование ПДн в логах) — логируются только факт включения/выключения и ошибки конфигурации.
  */
 @Component
 class FieldEncryption(
@@ -52,7 +50,7 @@ class FieldEncryption(
             if (environment.activeProfiles.contains(PROFILE_PROD)) {
                 throw IllegalStateException(
                     "app.security.encryption-key (APP_ENCRYPTION_KEY) обязателен под профилем prod — " +
-                        "шифрование реквизитов at-rest (PLAN §7 / M6). Сгенерируйте: openssl rand -base64 32"
+                        "шифрование реквизитов at-rest. Сгенерируйте: openssl rand -base64 32"
                 )
             }
             log.warn(
@@ -79,8 +77,7 @@ class FieldEncryption(
 
     /**
      * Шифрует значение → `ENC:v1:` + base64url(iv || ciphertext || tag). Вызывается конвертерами
-     * при каждом РЕАЛЬНОМ UPDATE строки (legacy plaintext шифруется при первом реальном изменении;
-     * при неизменном атрибуте dirty-check UPDATE не выполняет — нюанс ревью M6a).
+     * при каждом РЕАЛЬНОМ UPDATE строки (legacy plaintext шифруется при первом реальном изменении, при неизменном атрибуте dirty-check UPDATE не выполняет, нюанс).
      */
     fun encrypt(plaintext: String): String {
         val key = requireKey()

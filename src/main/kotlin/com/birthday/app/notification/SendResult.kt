@@ -5,7 +5,7 @@ package com.birthday.app.notification
  *
  * Успех ([Success]) → sender помечает запись SENT (+`sent_at`). Ошибка ([Error] с сообщением) →
  * sender ретраит с backoff (attempts++), а при исчерпании max-attempts на VK-канале выполняет
- * fallback-переписывание на Email (§8). Сообщение ошибки попадает в `error_message` (аудит).
+ * fallback-переписывание на Email. Сообщение ошибки попадает в `error_message`.
  */
 sealed interface SendResult {
     /** Доставка успешна. [detail] — произвольная заметка (напр. id сообщения VK) для логов. */

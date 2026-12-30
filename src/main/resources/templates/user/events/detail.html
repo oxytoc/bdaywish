@@ -5,11 +5,11 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-3xl p-4 space-y-4">
-    <!-- Flash-сообщения (сохранение настроек события) — M8.3: shared/alerts -->
+    <!-- Flash-сообщения (сохранение настроек события) —: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${eventSuccess}, null, 'alert')}"></th:block>
     <th:block th:replace="~{shared/alerts :: alert('error', ${eventError}, null, 'alert')}"></th:block>
 
-    <!-- Информация о событии (PLAN §5 M5, §3 п.3) -->
+    <!-- Информация о событии -->
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body space-y-2">
             <h1 class="card-title text-xl">
@@ -31,14 +31,14 @@
                 <span th:if="${detail.wishType.name() == 'MONEY'}">деньги</span>
             </p>
 
-            <!-- Treasurer сбора (§4.4: FUNDRAISING без treasurer'а кроном НЕ запускается) -->
+            <!-- Treasurer сбора (FUNDRAISING без treasurer'а кроном НЕ запускается) -->
             <div th:if="${detail.treasurerName != null}">
                 <p class="text-sm opacity-70">Treasurer (ответственный за сбор):</p>
                 <p th:text="${detail.treasurerName}">Имя</p>
             </div>
 
-            <!-- Warning админу: нет treasurer'а — сбор не стартует автоматически (§5 M5)
-                 — M8.3: shared/alerts. Условие — модельное выражение (isAdmin/detail), без
+            <!-- Warning админу: нет treasurer'а — сбор не стартует автоматически
+                 —: shared/alerts. Условие — модельное выражение (isAdmin/detail), без
                  param/new/static → RESTRICTED-контекст параметров фрагмента не мешает;
                  тернарное выражение в message эквивалентно прежнему th:if (false → null →
                  алерт не рендерится). -->
@@ -46,11 +46,11 @@
         </div>
     </div>
 
-    <!-- M7.5 (§0.2 п.6): карточка «Ваш взнос» — рендерится ТОЛЬКО плательщику этого события
+    <!-- карточка «Ваш взнос» — рендерится ТОЛЬКО плательщику этого события
          (у кого ЕСТЬ взнос; у member'а без взноса myContribution == null). Плательщик ≠
          именинник (взносы создаются для всех КРОМЕ него) — anti-spoiler (b) не ломается: своё
          активное событие именинник и так не видит (403 в сервисе). Ссылка /pay/{token} — до
-         SENT; после SENT токен одноразовый (§13.10) — «ожидает подтверждения treasurer'ом». -->
+         SENT; после SENT токен одноразовый — «ожидает подтверждения treasurer'ом». -->
     <div th:if="${myContribution != null}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title text-lg">Ваш взнос</h2>
@@ -73,7 +73,7 @@
         </div>
     </div>
 
-    <!-- Настройки события (только ADMIN; §5 M5, §3 п.3): treasurer + кастомные реквизиты сбора -->
+    <!-- Настройки события (только ADMIN): treasurer + кастомные реквизиты сбора -->
     <div th:if="${isAdmin}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <h2 class="card-title text-lg">Настройки сбора</h2>
@@ -85,8 +85,8 @@
                   th:action="@{/workspaces/{id}/events/{eid}/settings(id=${workspaceId}, eid=${detail.eventId})}"
                   method="post"
                   class="space-y-4 mt-2">
-                <!-- M8.3: поля через shared/forms/field (slot — select/input с th:field).
-                     M7.1 (§0.2 п.2): именинник исключён из кандидатов treasurer'а (фильтр в
+                <!-- поля через shared/forms/field (slot — select/input с th:field).
+именинник исключён из кандидатов treasurer'а (фильтр в
                      EventController) — поэтому в списке нет именинника. -->
                 <label th:replace="~{shared/forms/field :: field('Treasurer (ответственный за сбор)', 'treasurerMemberId', ~{:: treasurerControl}, 'Именинник не может быть ответственным за свой сбор.', 'label-text-alt mt-1')}">
                     <th:block th:fragment="treasurerControl">
@@ -135,7 +135,7 @@
         </div>
     </div>
 
-    <!-- Таблица сбора — treasurer события / ADMIN (§13.7; доступ проверяется PaymentService) -->
+    <!-- Таблица сбора — treasurer события / ADMIN (доступ проверяется PaymentService) -->
     <div th:if="${canManageCollections}" class="card bg-base-100 shadow-xl">
         <div class="card-body">
             <a th:href="@{/workspaces/{id}/events/{eid}/collections(id=${workspaceId}, eid=${detail.eventId})}"
@@ -146,7 +146,7 @@
     <a class="link link-primary text-sm" th:href="@{/workspaces/{id}/events(id=${workspaceId})}">← Назад к списку событий</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

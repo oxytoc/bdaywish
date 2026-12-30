@@ -13,7 +13,7 @@ import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Ежечасный cron дней рождения (PLAN.md §5 M4, §10, решение §13.5 — per-workspace TZ).
+ * Ежечасный cron дней рождения (per-workspace TZ).
  *
  * **Динамическое планирование:** триггер регистрирует и перепланирует
  * [BirthdayCronScheduler] (отдельный [org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler],
@@ -32,15 +32,15 @@ import java.util.concurrent.ConcurrentHashMap
  * пуста → повторная обработка в это же утро безопасна (идемпотентность БД: уникаты событий/outbox
  * + гейт статусов — см. [BirthdayWorkspaceProcessor]).
  *
- * **Несколько инстансов (M6, PLAN.md §5 M6):** весь проход защищён PostgreSQL session-level
+ * **Несколько инстансов:** весь проход защищён PostgreSQL session-level
  * advisory-локом ([PgAdvisoryLock], ключ [PgAdvisoryLock.CRON_LOCK_KEY]) — параллельный прогон
  * второго инстанса в тот же момент пропускается (try-lock → null). Дедуп-карта при этом остаётся
  * per-instance: повторный прогон ПОСЛЕ освобождения лока (другой час/инстанс) идемпотентен на
  * уровне БД для событий/переходов/взносов (уникаты + гейты статусов). **Исключение —
- * PAYMENT_REMINDER (MINOR-1 ревью M6a):** `remind_no = 1 + count(...)` инкрементится каждым
+ * PAYMENT_REMINDER:** `remind_no = 1 + count` инкрементится каждым
  * прогоном, поэтому второй инстанс, выигравший лок позже в ТОТ ЖЕ локальный день, поставит дубль
  * напоминания (уникат `(event, member, type, remind_no)` не коллидирует — remind_no различается).
- * Известный долг single-instance MVP (примечания M6a PLAN.md); в одноинстансной сборке недостижим
+ * Известный долг single-instance MVP; в одноинстансной сборке недостижим
  * (дедуп-карта закрывает повтор того же дня, advisory-лок — параллельный прогон).
  *
  * Обработка каждой команды — в отдельной транзакции ([BirthdayWorkspaceProcessor.processWorkspace]);
@@ -82,7 +82,7 @@ class BirthdayCron(
      * (`hour >= morning-hour`) и которые ещё не обработаны сегодня (dedup-карта). Публичный метод
      * для тестов (вызывается с управляемыми часами напрямую).
      *
-     * Весь проход — под advisory-локом [PgAdvisoryLock.CRON_LOCK_KEY] (M6, PLAN.md §5 M6): при
+     * Весь проход — под advisory-локом [PgAdvisoryLock.CRON_LOCK_KEY]: при
      * нескольких инстансах параллельный прогон пропускается (try-lock → null, лог debug).
      */
     fun run() {
@@ -102,7 +102,7 @@ class BirthdayCron(
                 log.warn("Cron: невалидная timezone '{}' команды {} — пропускаю", workspace.timezone, workspaceId)
                 continue
             }
-            // Обрабатываем только «утро» по локальному TZ команды (§10).
+            // Обрабатываем только «утро» по локальному TZ команды.
             if (localNow.hour < morningHour) continue
             val localDate = localNow.toLocalDate()
             // Дедупликация: команда обрабатывается один раз за локальный день.

@@ -12,14 +12,14 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Сброс пароля через токен из `auth_tokens` (PLAN.md §5 M1.2, §7: хэш, TTL, одноразовость).
+ * Сброс пароля через токен из `auth_tokens` (хэш, TTL, одноразовость).
  *
  * requestReset всегда даёт одинаковый ответ (защита от user enumeration);
  * resetPassword валидирует токен и меняет пароль на BCrypt-хэш.
  *
- * **Инвалидация живых сессий (M6, PLAN.md §5 M6):** после успешной смены пароля все живые
+ * **Инвалидация живых сессий:** после успешной смены пароля все живые
  * сессии пользователя гасятся ([UserSessionRegistry.invalidateAllForUser]) — сессию, угнанную
- * до сброса, больше нельзя использовать. Ограничение M1.2 («сессии после сброса НЕ
+ * до сброса, больше нельзя использовать. Ограничение («сессии после сброса НЕ
  * инвалидируются») закрыто.
  */
 @Service
@@ -41,7 +41,7 @@ class PasswordResetService(
      *
      * Для несуществующего email — тихий выход: наружу ответ всегда одинаковый
      * («если адрес есть в системе — письмо отправлено»), иначе по времени/поведению
-     * можно было бы перебирать существующие email (user enumeration, PLAN §7).
+     * можно было бы перебирать существующие email (user enumeration).
      */
     @Transactional
     fun requestReset(email: String) {
@@ -74,12 +74,12 @@ class PasswordResetService(
      * Меняет пароль по открытому токену.
      *
      * Валидация токена: найден по хэшу, тип PASSWORD_RESET, не использован, не истёк.
-     * Потребление токена атомарное (M3): условный UPDATE `usedAt`; при параллельном
+     * Потребление токена атомарное: условный UPDATE `usedAt`; при параллельном
      * использовании/истечении — [InvalidAuthTokenException].
      * При успехе: passwordHash=BCrypt(новый пароль), usedAt=now (одноразовость).
      *
      * @throws InvalidAuthTokenException токен недействителен (сообщение одинаковое
-     *         для всех причин).
+     * для всех причин).
      */
     @Transactional
     fun resetPassword(rawToken: String, newPassword: String) {
@@ -87,20 +87,19 @@ class PasswordResetService(
         val user = userRepository.findById(token.userId!!).orElse(null)
             ?: throw InvalidAuthTokenException()
 
-        // Атомарное потребление (M3): 0 строк — токен параллельно уже использован/истёк.
+        // Атомарное потребление: 0 строк — токен параллельно уже использован/истёк.
         if (authTokenRepository.markUsedIfValid(token.tokenHash, Instant.now()) != 1) {
             throw InvalidAuthTokenException()
         }
         user.passwordHash = passwordEncoder.encode(newPassword)
-        // M6 (PLAN.md §5 M6): гасим ВСЕ живые сессии пользователя — угнанная до сброса сессия
+        // гасим ВСЕ живые сессии пользователя — угнанная до сброса сессия
         // должна стать невалидной (иначе атакующий сохраняет доступ при уже новом пароле).
         userSessionRegistry.invalidateAllForUser(user.id!!)
     }
 
     /**
      * Находит валидный токен PASSWORD_RESET по открытому значению: по хэшу, тип совпадает,
-     * не использован, не истёк. Возвращает null при любом несоответствии (без уточнений —
-     * наружу сообщение одинаково для всех причин, PLAN §7).
+     * не использован, не истёк. Возвращает null при любом несоответствии (без уточнений, наружу сообщение одинаково для всех причин).
      */
     private fun findValidResetToken(rawToken: String): AuthToken? {
         val token = authTokenRepository.findByTokenHash(AuthTokenCodec.hash(rawToken)) ?: return null
@@ -111,7 +110,7 @@ class PasswordResetService(
     }
 
     companion object {
-        /** TTL токена сброса пароля — 1 час (PLAN §7: TTL обязателен). */
+        /** TTL токена сброса пароля — 1 час (TTL обязателен). */
         const val RESET_TOKEN_TTL_HOURS = 1L
     }
 }

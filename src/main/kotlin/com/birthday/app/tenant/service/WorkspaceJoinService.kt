@@ -48,11 +48,11 @@ class WorkspaceJoinService(
      *
      * @param rawCode invite-код как введён (обрезается пробелы; пустой → код не найден);
      * @param birthDate день рождения участника (валидирован контроллером: не в будущем,
-     *        не старше 120 лет);
+     * не старше 120 лет);
      * @return [WorkspaceJoinResult] — успех с названием команды либо причина отказа.
      * @throws AccessDeniedException аутентифицированный пользователь не найден в БД.
      * @throws WorkspaceJoinEmailTakenException email уже занят в команде (гонка: prelim-проверка
-     *         прошла, но уникальный индекс отклонил INSERT) — ловится контроллером.
+     * прошла, но уникальный индекс отклонил INSERT) — ловится контроллером.
      */
     @Transactional
     fun join(rawCode: String, userId: Long, birthDate: LocalDate): WorkspaceJoinResult {

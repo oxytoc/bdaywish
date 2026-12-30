@@ -44,20 +44,19 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты таблицы сбора и прав (PLAN.md §5 M5, §6 сценарий 3, решение §13.7,
- * audit §13.11): подтверждение SENT → CONFIRMED (+confirmed_at, confirmed_by_member_id) —
+ * Интеграционные тесты таблицы сбора и прав (audit): подтверждение SENT → CONFIRMED (+confirmed_at, confirmed_by_member_id) —
  * treasurer ЭТОГО события или ADMIN workspace; MEMBER и treasurer ДРУГОГО события → 403;
  * чужой workspace → 403; повторный confirm — no-op с сообщением; PENDING — ошибка.
  * Изменение суммы: ADMIN и treasurer меняют; MEMBER → 403; сумма ≤ 0 — валидация;
  * audit updated_at. Таблица сбора видна treasurer'у и ADMIN'у; MEMBER → 403.
  *
- * Ревью M5 (MINOR): **anti-spoiler (b)** — залогиненный именинник (даже ADMIN) не видит
+ * Ревью (MINOR): **anti-spoiler (b)** — залогиненный именинник (даже ADMIN) не видит
  * взносы своего АКТИВНОГО события (403 на list/confirm/amount; COMPLETED — видно);
  * **lost-update** — confirm/сумма пишутся точечными conditional UPDATE'ами
  * (confirmIfSent/updateAmount): параллельная правка суммы не откатывается подтверждением,
  * не-SENT статусы дают результат-сообщение без мутаций.
  *
- * «ADMIN команды» = роль ADMIN в конкретном workspace (§13.7). Паттерн — как BirthdayEventFlowTest:
+ * «ADMIN команды» = роль ADMIN в конкретном workspace. Паттерн — как BirthdayEventFlowTest:
  * реальный PostgreSQL, MockMvc, логин через POST /login → серверная сессия.
  */
 @SpringBootTest
@@ -107,7 +106,7 @@ class CollectionManagementTest {
     }
 
     // ------------------------------------------------------------------
-    // Подтверждение: права + audit (§13.7, §13.11)
+    // Подтверждение: права + audit
     // ------------------------------------------------------------------
 
     @Test
@@ -125,7 +124,7 @@ class CollectionManagementTest {
         val c = contributionRepository.findById(s.payerContribution.id!!).orElseThrow()
         assertThat(c.status).isEqualTo(PaymentStatus.CONFIRMED)
         assertThat(c.confirmedAt).isNotNull()
-        assertThat(c.confirmedByMemberId).isEqualTo(s.treasurerMember.id) // кто подтвердил (§13.11)
+        assertThat(c.confirmedByMemberId).isEqualTo(s.treasurerMember.id) // кто подтвердил
     }
 
     @Test
@@ -239,7 +238,7 @@ class CollectionManagementTest {
     }
 
     // ------------------------------------------------------------------
-    // Сумма взноса (§13.7)
+    // Сумма взноса
     // ------------------------------------------------------------------
 
     @Test
@@ -258,7 +257,7 @@ class CollectionManagementTest {
             .andExpect(flash().attribute("collectionSuccess", "Сумма взноса изменена"))
         val afterAdmin = contributionRepository.findById(contributionId).orElseThrow()
         assertThat(afterAdmin.amount).isEqualTo(700)
-        assertThat(afterAdmin.updatedAt).isNotNull() // audit §13.11
+        assertThat(afterAdmin.updatedAt).isNotNull() // audit
         if (updatedAtBefore != null) assertThat(afterAdmin.updatedAt).isAfterOrEqualTo(updatedAtBefore)
 
         // treasurer ЭТОГО события меняет
@@ -322,7 +321,7 @@ class CollectionManagementTest {
     }
 
     // ------------------------------------------------------------------
-    // Таблица сбора: доступ (§13.7)
+    // Таблица сбора: доступ
     // ------------------------------------------------------------------
 
     @Test
@@ -351,7 +350,7 @@ class CollectionManagementTest {
     }
 
     @Test
-    fun `collections — залогиненный именинник ADMIN → 403 на взносы своего АКТИВНОГО события (list, confirm, amount), COMPLETED видно (MINOR-1)`() {
+    fun `collections — залогиненный именинник ADMIN → 403 на взносы своего АКТИВНОГО события (list, confirm, amount), COMPLETED видно`() {
         val ws = workspaceRepository.saveAndFlush(
             Workspace().apply {
                 name = "Команда-${UUID.randomUUID()}"
@@ -377,7 +376,7 @@ class CollectionManagementTest {
         val adminSession = login(adminUser.email)
         val path = "/workspaces/${ws.id}/events/${event.id}/collections"
 
-        // Активное событие: прямой URL → 403 даже для ADMIN (anti-spoiler (b), MINOR-1:
+        // Активное событие: прямой URL → 403 даже для ADMIN (anti-spoiler (b):
         // иначе sequential id обошёл бы 403 detail-страницы через таблицу сбора)
         mockMvc.perform(get(path).session(adminSession))
             .andExpect(status().isForbidden())
@@ -386,7 +385,7 @@ class CollectionManagementTest {
         mockMvc.perform(post("$path/$contributionId/amount").session(adminSession).with(csrf()).param("amount", "700"))
             .andExpect(status().isForbidden())
 
-        // COMPLETED — видно (anti-spoiler не спойлерит завершённое — решение M3)
+        // COMPLETED — видно (anti-spoiler не спойлерит завершённое)
         val completed = birthdayEventRepository.findById(event.id!!).orElseThrow()
         completed.status = BirthdayEventStatus.COMPLETED
         birthdayEventRepository.saveAndFlush(completed)
@@ -395,11 +394,11 @@ class CollectionManagementTest {
     }
 
     // ------------------------------------------------------------------
-    // Гонки мутаций менеджеров: точечные conditional UPDATE (MINOR-2)
+    // Гонки мутаций менеджеров: точечные conditional UPDATE
     // ------------------------------------------------------------------
 
     @Test
-    fun `confirm — после конкурентной правки суммы НЕ откатывает amount (lost-update регрессия, MINOR-2)`() {
+    fun `confirm — после конкурентной правки суммы НЕ откатывает amount (lost-update регрессия)`() {
         val s = setupCollection()
         markSent(s, s.payer)
         val contributionId = s.payerContribution.id!!
@@ -424,7 +423,7 @@ class CollectionManagementTest {
     }
 
     @Test
-    fun `confirm — не-SENT (PENDING или CONFIRMED) → результат-сообщение, статус и audit не меняются (MINOR-2)`() {
+    fun `confirm — не-SENT (PENDING или CONFIRMED) → результат-сообщение, статус и audit не меняются`() {
         val s = setupCollection()
         val contributionId = s.payerContribution.id!!
 
@@ -452,7 +451,7 @@ class CollectionManagementTest {
     }
 
     @Test
-    fun `confirmIfSent и updateAmount — точечные UPDATE пишут только целевые колонки (механизм, MINOR-2)`() {
+    fun `confirmIfSent и updateAmount — точечные UPDATE пишут только целевые колонки (механизм)`() {
         val s = setupCollection()
         markSent(s, s.payer)
         val contributionId = s.payerContribution.id!!
@@ -469,7 +468,7 @@ class CollectionManagementTest {
         assertThat(afterConfirm.confirmedAt).isNotNull()
         assertThat(afterConfirm.confirmedByMemberId).isEqualTo(s.treasurerMember.id)
 
-        // 0 на не-SENT: повторный confirm (CONFIRMED) и PENDING-взнос — статусы не меняются
+        // 0 не-SENT: повторный confirm (CONFIRMED) и PENDING-взнос — статусы не меняются
         assertThat(contributionRepository.confirmIfSent(contributionId, s.adminMember.id!!, Instant.now())).isZero()
         val pending = contributionRepository.findByEventIdAndPayerMemberId(s.event.id!!, s.treasurerMember.id!!)!!
         assertThat(contributionRepository.confirmIfSent(pending.id!!, s.adminMember.id!!, Instant.now())).isZero()

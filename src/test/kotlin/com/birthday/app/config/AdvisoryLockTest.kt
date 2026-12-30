@@ -10,7 +10,7 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
- * Интеграционные тесты PostgreSQL advisory-локов ([PgAdvisoryLock], PLAN.md §5 M6):
+ * Интеграционные тесты PostgreSQL advisory-локов ([PgAdvisoryLock]):
  * захват/освобождение, пропуск при занятом локе (другая JDBC-сессия — «другой инстанс»),
  * освобождение после исключения в блоке.
  *

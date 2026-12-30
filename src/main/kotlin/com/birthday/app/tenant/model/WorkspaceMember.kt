@@ -13,12 +13,12 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * Коллега в команде (таблица `workspace_members`, PLAN.md §4.3, миграция V3).
+ * Коллега в команде (таблица `workspace_members`, миграция V3).
  *
- * Claim-flow + 152-ФЗ (§13.1): админ заводит member с минимальным набором (имя, ДР,
+ * Claim-flow + 152-ФЗ: админ заводит member с минимальным набором (имя, ДР,
  * рабочий email); [userId] null до активации по /invite/{token}.
  * [workspaceId]/[userId] — голые колонки-FK без @ManyToOne (изоляция по workspace_id
- * на уровне репозиториев; ассоциации не нужны для M1).
+ * на уровне репозиториев; ассоциации не нужны).
  */
 @Entity
 @Table(name = "workspace_members")
@@ -53,11 +53,12 @@ class WorkspaceMember {
     var inviteToken: String? = null
 
     /**
-     * TTL инвайт-токена (PLAN.md §5 M6, §13.13, миграция V9; §7 «TTL обязателен»). Выставляется
+     * TTL инвайт-токена (миграция V9, TTL обязателен). Выставляется
      * при генерации токена (создание member'а / CSV-импорт / resend) = now + 7 дней; claim по
      * истёкшему токену отклоняется ([com.birthday.app.colleague.service.MemberClaimService]).
-     * Nullable: у погашенных инвайтов (после claim `inviteToken = null`) TTL не нужен.
-     * Хранение — ОТКРЫТЫЙ токен (решение M6, задокументировано в PLAN.md §13.13): одноразовость
+     * Nullable: при погашении инвайта обнуляется вместе с `inviteToken` (claim — токен
+     * израсходован, TTL больше не релевантен).
+     * Хранение — ОТКРЫТЫЙ токен: одноразовость
      * гашением после claim + resend-замена + rate-limit /invite — хэш не вводится.
      */
     @Column(name = "invite_token_expires_at")
@@ -73,13 +74,13 @@ class WorkspaceMember {
     var vkMessagesAllowed: Boolean = false
 
     // Выбор каналов уведомлений (EMAIL/VK) — нативный PG text[] (V3).
-    // ВАЖНО (резерв, бонус ревью M4): поле пишут админские UI'ы, но на диспетчеризацию M4
+    // ВАЖНО (резерв, бонус): поле пишут админские UI'ы, но на диспетчеризацию
     // НЕ влияет — канал выбирается АВТО-правилом [com.birthday.app.notification.NotificationDispatcher.chooseChannel]
     // (`vkUserId != null && vkMessagesAllowed` → VK, иначе Email); notify_channels в выборе
-    // НЕ участвует. Учёт поля при диспетчеризации — отдельный milestone (см. примечание M4 в PLAN.md,
+    // НЕ участвует. Учёт поля при диспетчеризации — отдельный milestone
     // чтобы не было ложных ожиданий от UI).
     // Важно: in-place мутация списка (add/remove) НЕ триггерит dirty checking Hibernate —
-    // ARRAY это basic value type; список нужно переприсваивать целиком (важно для M4).
+    // ARRAY это basic value type; список нужно переприсваивать целиком (важно).
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "notify_channels", columnDefinition = "text[]")
     var notifyChannels: List<String> = emptyList()

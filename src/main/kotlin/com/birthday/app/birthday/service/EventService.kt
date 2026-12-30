@@ -33,41 +33,40 @@ import java.time.ZoneOffset
 import java.util.Base64
 
 /**
- * События дня рождения и вишлист-формы (PLAN.md §5 M3, §6 сценарий 2, §4.4, §7).
+ * События дня рождения и вишлист-формы.
  *
  * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем): все операции идут
  * через проверку членства/роли текущего пользователя в [WorkspaceService]; чужой workspace →
  * [AccessDeniedException] → 403 (паттерн [com.birthday.app.colleague.service.MemberService]).
  * Управление (создание события, запрос вишлиста) — только **ADMIN**; список — всем членам.
  *
- * **Anti-spoiler путь (b)** (§7, правило 2 AGENTS.md): [listEventsForUser] скрывает от
+ * **Anti-spoiler путь (b)** (правило 2 AGENTS.md): [listEventsForUser] скрывает от
  * залогиненного именинника его СОБСТВЕННЫЕ активные события (статус ≠ COMPLETED) — фильтрация
- * на уровне сервисного слоя, не только в UI. COMPLETED-событие имениннику видно (событие
- * больше не «активно» — решение M3, задокументировано). Путь (a) — публичный `/wish/{token}`:
+ * на уровне сервисного слоя, не только в UI. COMPLETED-событие имениннику видно (событие больше не «активно»). Путь (a) — публичный `/wish/{token}`:
  * [getWishPageData] возвращает [WishPageData] только с именем + датой + состоянием формы
- * (+ имя для баннера «чужой сессии» §13.16/M7.4 — displayName именинника, спойлеров не добавляет).
+ * (+ имя для баннера «чужой сессии» — displayName именинника, спойлеров не добавляет).
  *
- * **29 февраля** (конвенция M3, примечание PLAN §4.4): `event_date` для невисокосного года =
+ * **29 февраля**: `event_date` для невисокосного года =
  * **28 февраля** (последний день февраля; альтернатива 1 марта не выбрана) — [computeEventDate].
  *
- * **TTL magic_token** (решение M3, §7): `magicTokenExpiresAt` = `event_date` + 3 дня
+ * **TTL magic_token**: `magicTokenExpiresAt` = `event_date` + 3 дня
  * (UTC-полночь + 3 дня). Бизнес-гейт вишлист-формы — статус события; TTL — defense-in-depth.
  *
- * **Одноразовость magic_token** (§13.15, M7.3): после первого успешного сохранения вишлиста
+ * **Одноразовость magic_token**: после первого успешного сохранения вишлиста
  * токен гасится (`magicTokenConsumedAt`, V10) — повторный GET/POST закрывает форму; изменение
  * пожелания — по новой ссылке (self-service [requestNewWishLink] / admin [resendWishLink]:
  * новый magic_token + TTL, consumed → NULL, WISH_REQUEST в outbox со следующим remind_no серии).
  *
- * **Статусы в M3–M5:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
- * admin-override до крона M4 — нужен для e2e-тестируемости UI-потока); сохранение вишлиста →
+ * **Статусы:** создание → UPCOMING; ручной UPCOMING→WISH_REQUESTED ([markWishRequested],
+ * admin-override до крона — нужен для e2e-тестируемости UI-потока); сохранение вишлиста →
  * WISH_RECEIVED ([saveWish]); WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING ([startFundraisingInternal],
- * хук крона M4 + взносы/уведомления M5 — см.
- * [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]). COMPLETED — логика M6.
- * В M5 также: treasurer из workspace-defaults при создании, настройки события
+ * хук крона + взносы/уведомления — см.
+ * [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]). COMPLETED — событие завершено.
+ * Также: treasurer из workspace-defaults при создании, настройки события
  * ([updateEventSettings]) и детальная страница ([getEventDetail]).
  *
- * **wish_type на форме:** только GIFT и MONEY (решение M3); NONE = «нет ответа» проставляется
- * логикой крона в M4 (§13.2), [saveWish] его не принимает.
+ * **wish_type на форме:** только GIFT и MONEY; NONE = «нет ответа» проставляется
+ * логикой крона, [saveWish] его не принимает.
  */
 @Service
 class EventService(
@@ -76,16 +75,16 @@ class EventService(
     private val workspaceRepository: WorkspaceRepository,
     private val workspaceService: WorkspaceService,
     private val detailsResolver: PaymentDetailsResolver,
-    // @Lazy — разрыв цикла EventService → FundraisingTrigger → EventService (M7.2, §13.21):
+    // @Lazy — разрыв цикла EventService → FundraisingTrigger → EventService:
     // триггер переиспользует [startFundraisingInternal], а событийные хуки (saveWish /
     // assignTreasurer / updateEventSettings) вызываются из этого сервиса.
     @Lazy private val fundraisingTrigger: FundraisingTrigger,
-    // M7.3 (§13.15): перевыпуск вишлист-ссылки (self-service/admin) ставит WISH_REQUEST
-    // в outbox через диспетчер (канал по VK-правилу) — в той же транзакции (outbox §4.6);
-    // следующий номер remind_no серии считается через репозиторий outbox'а (паттерн крона M5).
+    // перевыпуск вишлист-ссылки (self-service/admin) ставит WISH_REQUEST
+    // в outbox через диспетчер (канал по VK-правилу) — в той же транзакции (outbox);
+    // следующий номер remind_no серии считается через репозиторий outbox'а (паттерн крона).
     private val notificationDispatcher: NotificationDispatcher,
     private val notificationLogRepository: NotificationLogRepository,
-    // §13.16 (M7.4): проверка «чужой сессии» на вишлист-странице — резолв текущего
+    // проверка «чужой сессии» на вишлист-странице — резолв текущего
     // пользователя по email (сравнение с user_id claimed-члена события).
     private val userRepository: UserRepository,
 ) {
@@ -93,14 +92,14 @@ class EventService(
     /**
      * Создаёт событие дня рождения на `[year]` (только ADMIN): `event_date` из `birth_date`
      * коллеги (29 фев → 28 фев в невисокосный), статус UPCOMING, magic_token (≥128 бит, retry
-     * + UNIQUE-констрейнт БД) и обязательный TTL [MAGIC_TOKEN_TTL_DAYS] дней (§7).
+     * + UNIQUE-констрейнт БД) и обязательный TTL [MAGIC_TOKEN_TTL_DAYS] дней.
      *
      * Дубль `(member, event_date)` — уникат V5: prelim-проверка [existsByBirthdayMemberIdAndEventDate],
      * финальный guard — констрейнт БД (TOCTOU двух админов → [BirthdayEventDuplicateException],
      * паттерн MemberService.createMember / V8).
      *
      * @throws AccessDeniedException если acting не ADMIN или member не найден в workspace
-     *         (изоляция: «чужой» member → ошибка, правило 1 AGENTS.md).
+     * (изоляция: «чужой» member → ошибка, правило 1 AGENTS.md).
      * @throws BirthdayEventDuplicateException событие на этот год уже существует.
      */
     @Transactional
@@ -111,7 +110,7 @@ class EventService(
     }
 
     /**
-     * Внутреннее (системное) создание события БЕЗ admin-контекста — вызывается кроном M4
+     * Внутреннее (системное) создание события БЕЗ admin-контекста — вызывается кроном
      * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor], системный актор без
      * пользовательской сессии). Логика создания (event_date, magic_token ≥128 бит + TTL, UPCOMING,
      * уникат `(member, event_date)`) identична [createEvent] — общий [createEventCore]; отличается
@@ -137,9 +136,9 @@ class EventService(
                 BirthdayEvent().apply {
                     this.workspaceId = workspaceId
                     this.birthdayMemberId = member.id
-                    // M5 (§5): treasurer из workspace-defaults, если задан (иначе null — переход
-                    // в FUNDRAISING без treasurer'а кроном пропускается, §4.4; назначение/переназначение
-                    // — страница события [updateEventSettings]). Именинник исключается (M7.1, §0.2 п.2).
+                    // treasurer из workspace-defaults, если задан (иначе null — переход
+                    // в FUNDRAISING без treasurer'а кроном пропускается,; назначение/переназначение
+                    // — страница события [updateEventSettings]). Именинник исключается.
                     treasurerMemberId = resolveDefaultTreasurer(workspaceId, member.id!!)
                     status = BirthdayEventStatus.UPCOMING
                     this.eventDate = eventDate
@@ -159,12 +158,12 @@ class EventService(
 
     /**
      * Ручной переход UPCOMING → WISH_REQUESTED (только ADMIN; «Запросить вишлист» в UI).
-     * В M3 — admin-override и способ e2e-тестируемости UI-потока до крона M4 (крон отправит
+     * Это admin-override и способ e2e-тестируемости UI-потока до крона (крон отправит
      * опрос автоматически и разослает ссылку на `/wish/{token}` через notification-каналы).
-     * Уведомления НЕ отправляет (wiring — M4).
+     * Уведомления НЕ отправляет (wiring).
      *
      * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
-     *         (изоляция: чужое событие → 403).
+     * (изоляция: чужое событие → 403).
      * @throws InvalidEventTransitionException статус ≠ UPCOMING (повторный/недопустимый переход).
      */
     @Transactional
@@ -175,10 +174,10 @@ class EventService(
 
     /**
      * Внутренний (системный) переход UPCOMING → WISH_REQUESTED БЕЗ admin-контекста — вызывается
-     * кроном M4 в окне `days_until <= ask_wish_days_before` (§10). Логика перехода идентична
+     * кроном в окне `days_until <= ask_wish_days_before`. Логика перехода идентична
      * [markWishRequested] (общий [markWishRequestedCore]); отличается только отсутствие
      * [requireAdmin]. Уведомление в outbox ставит вызывающий код ([NotificationDispatcher]) —
-     * в той же транзакции (outbox-паттерн §4.6).
+     * в той же транзакции (outbox-паттерн).
      *
      * @throws AccessDeniedException событие не найдено в workspace.
      * @throws InvalidEventTransitionException статус ≠ UPCOMING.
@@ -202,11 +201,10 @@ class EventService(
 
     /**
      * Внутренний (системный) переход WISH_REQUESTED/WISH_RECEIVED → FUNDRAISING — старт сбора
-     * в окне `days_until <= start_fundraising_days_before` (§10, §13.2). Если именинник не ответил
-     * (статус ещё WISH_REQUESTED) — ставит `wish_type = MONEY` («Пожелание не указано — собираем
-     * деньгами», §13.2); при WISH_RECEIVED сохраняет выбранный именинником `wish_type` (GIFT/MONEY).
+     * в окне `days_until <= start_fundraising_days_before`. Если именинник не ответил
+     * (статус ещё WISH_REQUESTED) — ставит `wish_type = MONEY` («Пожелание не указано — собираем деньгами»); при WISH_RECEIVED сохраняет выбранный именинником `wish_type` (GIFT/MONEY).
      *
-     * **Требование treasurer'а (M5, §4.4/§5):** переход выполняется только если
+     * **Требование treasurer'а:** переход выполняется только если
      * `treasurer_member_id != null`; иначе — [FundraisingStartResult.SKIPPED_NO_TREASURER]
      * (событие остаётся в WISH_*, НИКАКИХ изменений; кроном логируется и пропускается — не
      * исключение, чтобы не ронять обработку остальных событий/команд). Админ видит предупреждение
@@ -214,7 +212,7 @@ class EventService(
      *
      * Contributions и первичное уведомление о сборе (FUNDRAISING_START) — хук крона
      * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]) после [FundraisingStartResult.STARTED]
-     * (§5 M5, §6 сценарий 3): здесь только статусный переход.
+     *: здесь только статусный переход.
      *
      * @throws AccessDeniedException событие не найдено в workspace.
      * @throws InvalidEventTransitionException статус ∉ {WISH_REQUESTED, WISH_RECEIVED}.
@@ -229,11 +227,11 @@ class EventService(
             )
         }
         if (event.treasurerMemberId == null) {
-            // §4.4: запрет запуска FUNDRAISING без treasurer'а — уровень приложения (M5).
+            // запрет запуска FUNDRAISING без treasurer'а — уровень приложения.
             return FundraisingStartResult.SKIPPED_NO_TREASURER
         }
         if (event.status == BirthdayEventStatus.WISH_REQUESTED) {
-            // Нет ответа именинника → собираем деньгами (§13.2). WISH_RECEIVED — wish_type сохраняется.
+            // Нет ответа именинника → собираем деньгами. WISH_RECEIVED — wish_type сохраняется.
             event.wishType = WishType.MONEY
         }
         event.status = BirthdayEventStatus.FUNDRAISING
@@ -242,12 +240,11 @@ class EventService(
 
     /**
      * Внутренний (системный) переход в COMPLETED — выполняет cron после того, как `event_date`
-     * наступил/прошёл (PLAN.md §5 M6, §13.2: … → FUNDRAISING → COMPLETED). Допустим из ЛЮБОГО
-     * статуса, кроме COMPLETED: событие закрывается и если не дошло до FUNDRAISING (например,
-     * не было treasurer'а — §4.4; после даты событие не должно «висеть» активным). Идемпотентен:
+     * наступил/прошёл (… → FUNDRAISING → COMPLETED). Допустим из ЛЮБОГО
+     * статуса, кроме COMPLETED: событие закрывается и если не дошло до FUNDRAISING (например, не было treasurer'а, после даты событие не должно «висеть» активным). Идемпотентен:
      * повторный вызов для COMPLETED — no-op.
      *
-     * COMPLETED-событие становится видимым имениннику (anti-spoiler §7: скрыты только АКТИВНЫЕ
+     * COMPLETED-событие становится видимым имениннику (anti-spoiler: скрыты только АКТИВНЫЕ
      * события — [EventSpoilerGuard.isOwnActiveEvent]); напоминания о сборах для него прекращаются
      * (гейт статуса в [com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]).
      *
@@ -268,23 +265,23 @@ class EventService(
     }
 
     /**
-     * Настройки события (только ADMIN; «страница события», PLAN.md §5 M5, §3 п.3, §6 сценарий 1):
+     * Настройки события (только ADMIN, «страница события»):
      * treasurer сбора + кастомные реквизиты `custom_payment_details` (per-field override реквизитов
      * workspace — формат `{method, account, bank}`, см. [BirthdayEvent.customPaymentDetails]).
      *
-     * Переназначение treasurer'а допустимо как до, так и после FUNDRAISING (§5 M5). Пустой
+     * Переназначение treasurer'а допустимо как, так и после FUNDRAISING. Пустой
      * treasurerMemberId → «не назначен» (FUNDRAISING без него кроном пропускается). Реквизиты:
      * все поля пустые → `customPaymentDetails = null` (нет override); иначе — map из непустых ключей.
      *
-     * **Тreasurer ≠ именинник** (MINOR-1 ревью M5): именинник не участвует в сборе своего
-     * события (anti-spoiler §7 — взносы и `/pay`-ссылки на него не создаются, таблица сбора
+     * **Тreasurer ≠ именинник**: именинник не участвует в сборе своего
+     * события (anti-spoiler — взносы и `/pay`-ссылки на него не создаются, таблица сбора
      * от него скрыта [EventSpoilerGuard]), поэтому назначение его treasurer'ом отклоняется.
      *
-     * После изменения — событийный старт сбора (M7.2, §13.21): если статус WISH_* и окно
+     * После изменения — событийный старт сбора: если статус WISH_* и окно
      * сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
      *
      * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
-     *         (изоляция: чужое событие → 403); treasurer не из workspace → 403.
+     * (изоляция: чужое событие → 403); treasurer не из workspace → 403.
      * @throws BirthdayMemberTreasurerException treasurer == именинник события.
      */
     @Transactional
@@ -301,21 +298,21 @@ class EventService(
         if (treasurerMemberId != null) {
             // Treasurer обязан быть членом ЭТОГО workspace (изоляция, правило 1 AGENTS.md).
             requireMemberInWorkspace(workspaceId, treasurerMemberId)
-            // Именинник не может быть ответственным за сбор своего события (MINOR-1 ревью M5).
+            // Именинник не может быть ответственным за сбор своего события.
             if (treasurerMemberId == event.birthdayMemberId) {
                 throw BirthdayMemberTreasurerException()
             }
         }
         event.treasurerMemberId = treasurerMemberId
         event.customPaymentDetails = customPaymentDetails
-        // M7.2 (§13.21): смена treasurer'а — событийный триггер старта сбора: если статус
+        // смена treasurer'а — событийный триггер старта сбора: если статус
         // WISH_* и окно сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
         triggerStartIfDue(event)
         return event
     }
 
     /**
-     * Назначение treasurer'а события (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) —
+     * Назначение treasurer'а события (**управление ≠ просмотр**) —
      * отдельный путь для ADMIN-именинника: назначить ответственного за сбор своего события можно,
      * НЕ открывая его детали (anti-spoiler (b): [getEventDetail] для своего активного события
      * по-прежнему 403 — просмотр деталей/взносов запрещён, управление разрешено).
@@ -324,11 +321,11 @@ class EventService(
      * только факт назначения (вызывающий контроллер редиректит на список событий + flash).
      * Переназначение допустимо на любом статусе (как и в [updateEventSettings]).
      *
-     * После назначения — событийный старт сбора (M7.2, §13.21): если статус WISH_* и окно
+     * После назначения — событийный старт сбора: если статус WISH_* и окно
      * сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
      *
      * @throws AccessDeniedException если acting не ADMIN, событие не найдено в workspace или
-     *         treasurer не из workspace (изоляция, правило 1 AGENTS.md).
+     * treasurer не из workspace (изоляция, правило 1 AGENTS.md).
      * @throws BirthdayMemberTreasurerException treasurer == именинник события.
      */
     @Transactional
@@ -343,28 +340,28 @@ class EventService(
             ?: throw AccessDeniedException("Событие не найдено в этом workspace")
         // Treasurer обязан быть членом ЭТОГО workspace (изоляция, правило 1 AGENTS.md).
         requireMemberInWorkspace(workspaceId, treasurerMemberId)
-        // Именинник не может быть ответственным за сбор своего события (MINOR-1 ревью M5).
+        // Именинник не может быть ответственным за сбор своего события.
         if (treasurerMemberId == event.birthdayMemberId) {
             throw BirthdayMemberTreasurerException()
         }
         event.treasurerMemberId = treasurerMemberId
-        // M7.2 (§13.21): назначение treasurer'а — событийный триггер старта сбора: если статус
+        // назначение treasurer'а — событийный триггер старта сбора: если статус
         // WISH_* и окно сбора наступило в TZ команды, сбор стартует сразу (та же транзакция).
         triggerStartIfDue(event)
         return event
     }
 
     /**
-     * Детальная страница события (PLAN.md §5 M5, §3 п.3): данные + treasurer + кастомные реквизиты
+     * Детальная страница события: данные + treasurer + кастомные реквизиты
      * для предзаполнения формы. Доступ — члену workspace (чужой → 403).
      *
-     * **Anti-spoiler путь (b)** (§7, правило 2 AGENTS.md): залогиненный именинник НЕ видит детали
+     * **Anti-spoiler путь (b)** (правило 2 AGENTS.md): залогиненный именинник НЕ видит детали
      * своего активного события (статус ≠ COMPLETED) — [AccessDeniedException] → 403 (предикат
      * [EventSpoilerGuard] — тот же, что в [listEventsForUser] и таблице сбора
      * [com.birthday.app.payment.service.PaymentService]; COMPLETED — видно).
      *
      * @throws AccessDeniedException не member workspace / событие чужого workspace / именинник
-     *         смотрит своё активное событие.
+     * смотрит своё активное событие.
      */
     fun getEventDetail(workspaceId: Long, eventId: Long, actingUserId: Long): EventDetailData {
         requireMember(workspaceId, actingUserId)
@@ -403,22 +400,22 @@ class EventService(
      *
      * Проверки: TTL токена (истёк → [InvalidWishTokenException], defense-in-depth поверх
      * статус-гейта) → статус формы ([WishFormClosedException]) → одноразовость токена
-     * (§13.15, M7.3: погашен → [WishTokenConsumedException]) → текст при GIFT
-     * ([WishTextRequiredException]). NONE не принимается (§13.2 — значение крона M4).
+     * (погашен → [WishTokenConsumedException]) → текст при GIFT
+     * ([WishTextRequiredException]). NONE не принимается (значение крона).
      *
-     * После успешного сохранения токен ГАСИЕТСЯ (`magicTokenConsumedAt = now`, V10, §13.15):
+     * После успешного сохранения токен ГАСИЕТСЯ (`magicTokenConsumedAt = now`, V10):
      * повторный сабмит/GET по тому же токену закрывает форму («Пожелание уже сохранено.
      * Ссылка больше не действует»); изменение пожелания — по новой ссылке
      * ([requestNewWishLink] / [resendWishLink]).
      *
-     * После сохранения — событийный запуск сбора (M7.2, §13.21): если treasurer назначен
+     * После сохранения — событийный запуск сбора: если treasurer назначен
      * и окно сбора наступило в TZ команды, переход в FUNDRAISING + взносы + outbox выполняются
      * в той же транзакции (без ожидания крона); иначе событие дождётся крона. В первом случае
      * форма закрывается СТАТУСОМ (FUNDRAISING), во втором — погашенным токеном.
      *
      * @throws InvalidWishTokenException токен не найден или истёк.
      * @throws WishFormClosedException приём вишлиста закрыт (UPCOMING/FUNDRAISING/COMPLETED).
-     * @throws WishTokenConsumedException вишлист уже сохранён, токен погашен (§13.15).
+     * @throws WishTokenConsumedException вишлист уже сохранён, токен погашен.
      * @throws WishTextRequiredException GIFT без текста пожелания.
      */
     @Transactional
@@ -433,13 +430,13 @@ class EventService(
         ) {
             throw WishFormClosedException()
         }
-        // §13.15 (M7.3): токен одноразовый — после первого успешного сохранения гасится.
+        // токен одноразовый — после первого успешного сохранения гасится.
         // Проверка ПОСЛЕ статус-гейта: для FUNDRAISING/COMPLETED приоритет у статусного
         // закрытия формы (сообщение «Приём пожеланий закрыт», без кнопки перевыпуска).
         if (event.magicTokenConsumedAt != null) {
             throw WishTokenConsumedException()
         }
-        // NONE = «нет ответа» — проставляется кроном M4 (§13.2), через публичную форму не принимается.
+        // NONE = «нет ответа» — проставляется кроном, через публичную форму не принимается.
         require(wishType != WishType.NONE) { "wish_type NONE не устанавливается через публичную форму" }
         val trimmedText = wishText?.trim()?.takeIf { it.isNotEmpty() }
         if (wishType == WishType.GIFT && trimmedText == null) {
@@ -448,9 +445,9 @@ class EventService(
         event.wishType = wishType
         event.wishText = trimmedText
         event.status = BirthdayEventStatus.WISH_RECEIVED
-        // §13.15 (M7.3): гасим токен — вишлист сохранён, ссылка больше не действует.
+        // гасим токен — вишлист сохранён, ссылка больше не действует.
         event.magicTokenConsumedAt = Instant.now()
-        // M7.2 (§13.21): событийный старт сбора — если treasurer назначен и окно сбора наступило
+        // событийный старт сбора — если treasurer назначен и окно сбора наступило
         // (в TZ команды), сбор стартует сразу, не дожидаясь крона; иначе no-op (дождётся крона).
         // REQUIRED-транзакция [FundraisingTrigger.tryStartForEvent] присоединяется к этой:
         // вишлист + переход + взносы + outbox — атомарно.
@@ -459,7 +456,7 @@ class EventService(
     }
 
     /**
-     * Событийный запуск сбора после изменения события (M7.2, §13.21): окно/статус/treasurer
+     * Событийный запуск сбора после изменения события: окно/статус/treasurer
      * проверяет [FundraisingTrigger.tryStartForEvent]; workspace или событие не найдены
      * (defensive) — no-op, событие дождётся крона. Технические ошибки БД не проглатываются,
      * чтобы изменение события, переход, взносы и outbox откатились атомарно.
@@ -477,19 +474,16 @@ class EventService(
      *
      * Поиск по токену БЕЗ лока (публичный GET — паттерн claim-flow: лок вне транзакции падает).
      *
-     * Состояния формы (§13.15, M7.3): `formOpen` — статус ∈ {WISH_REQUESTED, WISH_RECEIVED}
+     * Состояния формы: `formOpen` — статус ∈ {WISH_REQUESTED, WISH_RECEIVED}
      * И токен не погашен; `consumed` — вишлист сохранён (токен погашен) и событие ещё в
      * WISH_RECEIVED (перевыпуск ссылки осмыслен; для FUNDRAISING/COMPLETED форма закрывается
      * статусом — `consumed=false`, рендерится «Приём пожеланий закрыт» без кнопки перевыпуска).
      *
      * @param authenticatedEmail email аутентифицированного пользователя для проверки «чужой
-     *        сессии» (§13.16, M7.4): если не null — проверка выполняется ЗДЕСЬ ЖЕ, с
-     *        переиспользованием уже загруженных события и claimed-члена (MINOR-1 ревью M7.4:
-     *        без дублирующих findByMagicToken/findByWorkspaceIdAndId); null/пустой — аноним,
-     *        баннер не рендерится.
-     * @throws InvalidWishTokenException токен не найден или истёк TTL (внешняя граница
-     *         `event_date + 3 дня` — сохраняется и для погашенных токенов: TTL проверяется
-     *         первым, §5 M7.3 п.4).
+     * сессии»: если не null — проверка выполняется ЗДЕСЬ ЖЕ, с
+     * переиспользованием уже загруженных события и claimed-члена (без дублирующих findByMagicToken/findByWorkspaceIdAndId); null/пустой — аноним,
+     * баннер не рендерится.
+     * @throws InvalidWishTokenException токен не найден или истёк TTL (внешняя граница `event_date + 3 дня`, сохраняется и для погашенных токенов: TTL проверяется первым).
      */
     fun getWishPageData(rawToken: String, authenticatedEmail: String? = null): WishPageData {
         val event = birthdayEventRepository.findByMagicToken(rawToken)
@@ -517,34 +511,34 @@ class EventService(
             // Кнопка «Запросить новую ссылку» — только когда перевыпуск осмыслен:
             // вишлист сохранён и событие ещё принимает вишлист (WISH_RECEIVED).
             consumed = consumed && event.status == BirthdayEventStatus.WISH_RECEIVED,
-            // §13.16 (M7.4): проверка «чужой сессии» — переиспользует уже загруженные
-            // событие и claimed-член (MINOR-1 ревью M7.4).
+            // проверка «чужой сессии» — переиспользует уже загруженные
+            // событие и claimed-член.
             foreignSessionMemberName = foreignSessionMemberName(member, authenticatedEmail),
         )
     }
 
     /**
-     * Проверка «чужой сессии» на публичной вишлист-странице (§13.16, M7.4): аутентифицирован
+     * Проверка «чужой сессии» на публичной вишлист-странице: аутентифицирован
      * ли пользователь, НЕ являющийся привязанным user'ом именинника события (claimed-член:
      * `user_id` или email).
      *
      * Публичность magic-link сохраняется (коллега может быть не зарегистрирован) — проверка
      * нужна ТОЛЬКО для предупреждающего баннера, ничего не блокирует: авторизация POST —
-     * сам токен (§5 M7.4). Вызывается из [getWishPageData] только на GET и только после
+     * сам токен. Вызывается из [getWishPageData] только на GET и только после
      * валидации токена (событие загружено и TTL не истёк); claimed-член тоже уже загружен
-     * там же (MINOR-1 ревью M7.4: без дублирующих запросов события/члена).
+     * там же (без дублирующих запросов события/члена).
      *
      * Имя именинника для баннера берётся из claimed-данных члена ([WorkspaceMember.displayName])
      * — структурных спойлеров не добавляет: treasurer/взносы/настройки workspace в ответе нет
-     * (anti-spoiler путь (a), §7 — [WishPageData] остаётся неизменным).
+     * (anti-spoiler путь (a) — [WishPageData] остаётся неизменным).
      *
      * @param member именинник события (загружен [getWishPageData]); null — defensive:
-     *        баннер не рендерится.
+     * баннер не рендерится.
      * @param authenticatedEmail email аутентифицированного пользователя; null/пустой — аноним
-     *        (баннер не рендерится, возвращается null).
+     * (баннер не рендерится, возвращается null).
      * @return `displayName` именинника — если аутентифицированный пользователь НЕ привязан к
-     *         событию (чужая сессия); null — аноним, своя сессия (user_id или email совпали)
-     *         либо член не идентифицируется (defensive: баннер не рендерится).
+     * событию (чужая сессия); null — аноним, своя сессия (user_id или email совпали)
+     * либо член не идентифицируется (defensive: баннер не рендерится).
      */
     private fun foreignSessionMemberName(member: WorkspaceMember?, authenticatedEmail: String?): String? {
         val email = authenticatedEmail?.let(EmailNormalizer::normalize)?.takeIf { it.isNotEmpty() }
@@ -561,13 +555,13 @@ class EventService(
     }
 
     /**
-     * Self-service-перевыпуск вишлист-ссылки (§13.15, M7.3): именинник на ЗАКРЫТОЙ
+     * Self-service-перевыпуск вишлист-ссылки: именинник на ЗАКРЫТОЙ
      * (погашенной) форме жмёт «Запросить новую ссылку» — публичный
      * `POST /wish/{token}/request-new` под существующим rate-limit-бакетом префикса `/wish/`
      * ([com.birthday.app.config.RateLimitFilter.isWishPath] — отдельных лимитов не нужно).
      *
      * Гейты (defensive против crafted-запросов — кнопка рендерится только на consumed-форме):
-     * токен найден и TTL не истёк (внешняя граница `event_date + 3 дня`, §5 M7.3 п.4);
+     * токен найден и TTL не истёк (внешняя граница `event_date + 3 дня`);
      * статус ∈ {WISH_REQUESTED, WISH_RECEIVED} (для FUNDRAISING/COMPLETED перевыпуск
      * бессмысленен — форма закрыта статусом); токен ПОГАШЕН (для живой ссылки перевыпуск
      * аннулировал бы её — [WishLinkResendException]).
@@ -599,23 +593,22 @@ class EventService(
     }
 
     /**
-     * Admin-перевыпуск вишлист-ссылки (§13.15, M7.3, кнопка «Выслать новую ссылку вишлиста»
-     * в списке событий): новый magic_token + TTL, `magicTokenConsumedAt` → NULL, WISH_REQUEST
+     * Admin-перевыпуск вишлист-ссылки (кнопка «Выслать новую ссылку вишлиста» в списке событий): новый magic_token + TTL, `magicTokenConsumedAt` → NULL, WISH_REQUEST
      * в outbox со следующим номером серии (идемпотентно: уникат V7 `(event, member, type,
      * remind_no)` + pessimistic-лок строки сериализуют конкурентные перевыпуски — второй
      * видит outbox первого и берёт следующий номер, дублей нет).
      *
      * Допустимо для событий в статусе WISH_REQUESTED/WISH_RECEIVED (форма ещё принимает
      * вишлист): и для погашенного токена (именинник хочет изменить сохранённый вишлист),
-     * и для живого (именинник потерял ссылку — паттерн invite-resend §13.13: старый токен
+     * и для живого (именинник потерял ссылку — паттерн invite-resend: старый токен
      * аннулируется заменой на новый). Для FUNDRAISING/COMPLETED перевыпуск отклоняется — форма
      * закрыта статусом, письмо с «мёртвой» ссылкой было бы сбивающим дублем.
      *
      * @throws AccessDeniedException если acting не ADMIN или событие не найдено в workspace
-     *         (изоляция: чужое событие → 403).
+     * (изоляция: чужое событие → 403).
      * @throws InvalidEventTransitionException статус ∉ {WISH_REQUESTED, WISH_RECEIVED}
-     *         или вычисляемый TTL нового токена истёк (M-2 ревью — событие застряло
-     *         в WISH_* с `eventDate` ≥ 3 дней в прошлом, flash-ошибка на списке).
+     * или вычисляемый TTL нового токена истёк (M-2 ревью — событие застряло
+     * в WISH_* с `eventDate` ≥ 3 дней в прошлом, flash-ошибка на списке).
      */
     @Transactional
     fun resendWishLink(workspaceId: Long, eventId: Long, actingUserId: Long) {
@@ -635,9 +628,8 @@ class EventService(
     }
 
     /**
-     * Ядро перевыпуска вишлист-ссылки (общее для self-service [requestNewWishLink] и admin
-     * [resendWishLink], §13.15): новый magic_token (≥128 бит, [generateUniqueMagicToken])
-     * + TTL той же формулы `event_date + 3 дня` (внешняя граница не расширяется — §5 M7.3 п.4),
+     * Ядро перевыпуска вишлист-ссылки (общее для self-service [requestNewWishLink] и admin [resendWishLink]): новый magic_token (≥128 бит, [generateUniqueMagicToken])
+     * + TTL той же формулы `event_date + 3 дня` (внешняя граница не расширяется),
      * `magicTokenConsumedAt` → NULL (форма открывается снова), WISH_REQUEST имениннику
      * в outbox со СЛЕДУЮЩИМ номером серии (`remind_no` = count существующих WISH_REQUEST
      * пары (event, member); первичное — 0, перевыпуски — 1, 2, ...; уникат V7 отсекает
@@ -686,7 +678,7 @@ class EventService(
     /**
      * Список событий workspace для UI (доступен ЛЮБОМУ члену; чужой → 403).
      *
-     * **Anti-spoiler путь (b)** (§7): события, где текущий пользователь — именинник
+     * **Anti-spoiler путь (b)**: события, где текущий пользователь — именинник
      * (`birthday_member_id` = его member'а) и статус ≠ COMPLETED, СКРЫТЫ (фильтрация здесь,
      * на уровне сервиса, а не только в шаблоне; предикат [EventSpoilerGuard] — тот же, что в
      * [getEventDetail] и таблице сбора [com.birthday.app.payment.service.PaymentService]).
@@ -703,7 +695,7 @@ class EventService(
 
     /**
      * Нейтральные данные блока «Ваш день рождения: назначьте ответственного за сбор»
-     * (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) — для ADMIN-именинника в списке
+     * (**управление ≠ просмотр**) — для ADMIN-именинника в списке
      * событий и на дашборде.
      *
      * Возвращает ТОЛЬКО факт события + дату и кандидатов treasurer'а (члены workspace БЕЗ
@@ -714,7 +706,7 @@ class EventService(
      * проверяет членство — сами данные (свой ДР + имена коллег) спойлером не являются.
      *
      * @return null — у пользователя нет member-записи или нет активного события
-     *         (статус ≠ COMPLETED, предикат [EventSpoilerGuard]).
+     * (статус ≠ COMPLETED, предикат [EventSpoilerGuard]).
      */
     fun getOwnTreasurerBlock(workspaceId: Long, actingUserId: Long): OwnTreasurerBlock? {
         requireMember(workspaceId, actingUserId)
@@ -743,11 +735,10 @@ class EventService(
     /**
      * `event_date` дня рождения коллеги в `[year]` из его `birth_date`.
      *
-     * **29 февраля (конвенция M3):** в невисокосный год → **28 февраля** (последний день
-     * февраля; альтернатива 1 марта не выбрана — решение задокументировано, примечание PLAN §4.4).
+     * **29 февраля:** в невисокосный год → **28 февраля** (последний день февраля, альтернатива 1 марта не выбрана).
      * В високосный год — 29 февраля. Остальные даты — та же день/месяц в `[year]`.
      *
-     * `internal` —кроме [EventService] дату использует cron M4
+     * `internal` —кроме [EventService] дату использует cron
      * ([com.birthday.app.birthday.scheduler.BirthdayWorkspaceProcessor]) для расчёта ближайшего ДР.
      */
     internal fun computeEventDate(birthDate: LocalDate, year: Int): LocalDate {
@@ -777,12 +768,12 @@ class EventService(
             ?: throw AccessDeniedException("Коллега не найден в этом workspace")
 
     /**
-     * Treasurer по умолчанию для нового события (M5, §5): `workspaces.default_treasurer_member_id`,
+     * Treasurer по умолчанию для нового события: `workspaces.default_treasurer_member_id`,
      * если задан И принадлежит этому workspace (защита от dangling-значения — FK V3 может обнулиться
      * при удалении колеги). Иначе null — назначение/переназначение на странице события
-     * ([updateEventSettings]); без treasurer'а кроном FUNDRAISING пропускается (§4.4).
+     * ([updateEventSettings]); без treasurer'а кроном FUNDRAISING пропускается.
      *
-     * **Именинник исключается** (M7.1, PLAN §0.2 п.2): если default-treasurer команды совпадает с
+     * **Именинник исключается**: если default-treasurer команды совпадает с
      * именинником события — treasurer НЕ проставляется (null). Именинник не может быть ответственным
      * за сбор своего события ([updateEventSettings]/[assignTreasurer] отклоняют такое назначение),
      * но раньше событие создавалось УЖЕ с запрещённым treasurer'ом — латентный баг.
@@ -813,7 +804,7 @@ class EventService(
         private const val MAGIC_TOKEN_BYTES = 16 // 128 бит (правило 4 AGENTS.md)
         private const val MAX_TOKEN_ATTEMPTS = 10
 
-        /** TTL magic_token = event_date + 3 дня (решение M3, §7; UTC-полночь + 3 дня). */
+        /** TTL magic_token = event_date + 3 дня (UTC-полночь + 3 дня). */
         private const val MAGIC_TOKEN_TTL_DAYS = 3L
 
         private const val FALLBACK_MEMBER_NAME = "Коллега"

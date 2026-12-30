@@ -13,19 +13,19 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 
 /**
- * Конфигурация безопасности (PLAN.md §7, M1.2).
+ * Конфигурация безопасности.
  *
  * - Серверные сессии (без JWT), fixation protection — дефолтная (changeSessionId).
  * - CSRF: [CookieCsrfTokenRepository.withHttpOnlyFalse] — cookie `XSRF-TOKEN` хранит RAW-токен,
- *   но в заголовке `X-XSRF-TOKEN` нужно **маскированное** значение из `meta[name="_csrf"]` /
- *   hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита:
- *   raw из cookie в заголовке → 403). HTMX-скрипт в layouts/base.html берёт meta (правило 3 AGENTS.md).
- * - Пароли — только BCrypt (решение §13.9).
+ * но в заголовке `X-XSRF-TOKEN` нужно **маскированное** значение из `meta[name="_csrf"]` /
+ * hidden `_csrf` (дефолт Security 6.x — `XorCsrfTokenRequestAttributeHandler`, BREACH-защита:
+ * raw из cookie в заголовке → 403). HTMX-скрипт в layouts/base.html берёт meta (правило 3 AGENTS.md).
+ * - Пароли — только BCrypt.
  * - Логин — по email (UserDetailsService грузит пользователя по email).
- * - CSP (M6b1): `Content-Security-Policy` выставляется здесь (app-level, НЕ в Caddyfile —
- *   тестуемо MockMvc); edge-заголовки Caddy (HSTS/nosniff/X-Frame-Options/Referrer-Policy)
- *   не дублируются намеренно (следующие раунды). Дефолтные заголовки Spring Security
- *   (nosniff, X-Frame-Options DENY, cache) не тронуты.
+ * - CSP: `Content-Security-Policy` выставляется здесь (app-level, НЕ в Caddyfile —
+ * тестуемо MockMvc); edge-заголовки Caddy (HSTS/nosniff/X-Frame-Options/Referrer-Policy)
+ * не дублируются намеренно (следующие раунды). Дефолтные заголовки Spring Security
+ * (nosniff, X-Frame-Options DENY, cache) не тронуты.
  */
 @Configuration
 class SecurityConfig {
@@ -64,7 +64,7 @@ class SecurityConfig {
     /**
      * Цепочка фильтров безопасности.
      *
-     * **Ширина permitAll для вишлиста (MINOR-4 ревью M3):** матчеры `/wish/` и `/pay/` с wildcards
+     * **Ширина permitAll для вишлиста:** матчеры `/wish/` и `/pay/` с wildcards
      * сейчас покрывают ТОЛЬКО публичные формы `/wish/{token}` и `/pay/{token}` (GET/POST) —
      * защищённых админ-путей под этими префиксами нет (админские пути событий — под префиксом
      * `/workspaces`, anyRequest().authenticated()), поэтому permitAll безопасен. **При добавлении
@@ -76,10 +76,10 @@ class SecurityConfig {
      * слэша — комбинация «слэш + звёздочки» внутри блочного комментария открывает вложенный
      * комментарий (Kotlin nesting) и ломает компиляцию.
      *
-     * **Правовые страницы (M6b3b):** `/privacy` и `/terms` — публичные (permitAll):
+     * **Правовые страницы:** `/privacy` и `/terms` — публичные (permitAll):
      * политика конфиденциальности (152-ФЗ) и условия использования. Ссылка на политику стоит
      * рядом с чекбоксом согласия на /register (доступ без авторизации обязателен — согласие
-     * даётся ДО создания аккаунта); ссылки на обе страницы — в нижнем футере всех страниц (M10.6).
+     * даётся ДО создания аккаунта); ссылки на обе страницы — в нижнем футере всех страниц.
      * Пути ЗАРЕГИСТРИРОВАНЫ ТОЧНО (не wildcards): под ними нет защищённых эндпоинтов, и
      * в дальнейшем расширение этих путей на подпути потребует отдельного решения.
      * Контроллер — `com.birthday.app.legal.LegalController`.
@@ -98,13 +98,13 @@ class SecurityConfig {
                         "/forgot-password",
                         "/reset-password",
                         "/verify-email",
-                        "/resend-verification-email", // публичный повтор верификации без логина (M10.3); rate-limit в RateLimitFilter
-                        "/invite/**", // claim-flow: публичный /invite/{token} (PLAN §5 M2); rate-limit в RateLimitFilter
-                        "/wish/**", // вишлист-форма: публичный /wish/{token} (PLAN §5 M3); rate-limit в RateLimitFilter
-                        "/pay/**", // взносы: публичный /pay/{payment_token} (PLAN §5 M5, §13.10); rate-limit в RateLimitFilter
+                        "/resend-verification-email", // публичный повтор верификации без логина; rate-limit в RateLimitFilter
+                        "/invite/**", // claim-flow: публичный /invite/{token}; rate-limit в RateLimitFilter
+                        "/wish/**", // вишлист-форма: публичный /wish/{token}; rate-limit в RateLimitFilter
+                        "/pay/**", // взносы: публичный /pay/{payment_token}; rate-limit в RateLimitFilter
                         "/error",
-                        "/privacy", // правовые документы (M6b3b): публичные — consent-ссылка с /register
-                        "/terms", // условия использования (M6b3b): публичные
+                        "/privacy", // правовые документы: публичные — consent-ссылка с /register
+                        "/terms", // условия использования: публичные
                         "/css/**",
                         "/js/**",
                         "/actuator/health",
@@ -121,7 +121,7 @@ class SecurityConfig {
             .formLogin { form ->
                 form
                     .loginPage("/login")
-                    // alwaysUse=false (PLAN §5 M1, deep links): если перед логином пользователь
+                    // alwaysUse=false (deep links): если перед логином пользователь
                     // запрашивал защищённую страницу (saved request), возвращаем НА НЕЁ,
                     // а не всегда на /dashboard. /workspaces/** и прочие — под anyRequest().authenticated().
                     .defaultSuccessUrl("/dashboard", false)
@@ -148,7 +148,7 @@ class SecurityConfig {
                 session.sessionFixation { fixation -> fixation.changeSessionId() }
             }
             .headers { headers ->
-                // CSP (M6b1, PLAN §5 M6/§7). 'unsafe-inline' в script-src НЕ добавлен:
+                // CSP. 'unsafe-inline' в script-src НЕ добавлен:
                 // inline-скриптов в шаблонах нет (CSRF-скрипт и confirm вынесены в static/js —
                 // см. layouts/base :: scripts). 'unsafe-inline' в style-src НУЖЕН: Play CDN
                 // Tailwind инъектирует <style> рантаймом. connect-src 'self' — HTMX same-origin.

@@ -4,12 +4,12 @@ import com.birthday.app.notification.NotificationContent
 import com.birthday.app.notification.SendResult
 
 /**
- * Транспорт email-уведомлений (PLAN.md §5 M4, §9). Абстракция над конкретной SMTP-отправкой,
+ * Транспорт email-уведомлений. Абстракция над конкретной SMTP-отправкой,
  * отделяющая [com.birthday.app.notification.EmailNotificationChannel] от JavaMailSender.
  *
  * Реализации:
  * - [StubNotificationDelivery] — dev-дефолт (`app.email.provider=stub`): логирует тип/тему и
- *   маскированный email; под prod-профилем НЕ логирует полные токены из ссылок.
+ * маскированный email; под prod-профилем НЕ логирует полные токены из ссылок.
  * - [SmtpNotificationDelivery] — реальная отправка (`app.email.provider=smtp`) через JavaMailSender.
  *
  * Ошибка транспорта → [SendResult.Error] (sender ретраит с backoff). Исключения из [send]

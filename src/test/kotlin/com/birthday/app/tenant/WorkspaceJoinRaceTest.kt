@@ -50,13 +50,13 @@ import java.util.concurrent.TimeUnit
  *
  * Три уровня проверки:
  * - сервис: приманка-репозиторий (`save` для «гоночного» email бросает
- *   `DataIntegrityViolationException`) — из-под `@Transactional` уходит доменное
- *   [WorkspaceJoinEmailTakenException], а не `UnexpectedRollbackException` и не DIV наружу;
+ * `DataIntegrityViolationException`) — из-под `@Transactional` уходит доменное
+ * [WorkspaceJoinEmailTakenException], а не `UnexpectedRollbackException` и не DIV наружу;
  * - контроллер: тот же сценарий через `POST /join` — 200 + сообщение «email уже занят»,
- *   в БД дублей нет;
+ * в БД дублей нет;
  * - живая гонка: два потока присоединяются одновременно к реальному PostgreSQL — победитель
- *   создаёт member, проигравший получает либо доменное исключение, либо дружелюбный результат;
- *   в БД ровно один member, `UnexpectedRollbackException` не возникает ни в одном потоке.
+ * создаёт member, проигравший получает либо доменное исключение, либо дружелюбный результат;
+ * в БД ровно один member, `UnexpectedRollbackException` не возникает ни в одном потоке.
  *
  * Приманка объявляется только здесь (отдельный контекст), чтобы не влиять на остальные тесты
  * join-flow: все остальные методы репозитория делегируются настоящему бину.

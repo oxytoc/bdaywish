@@ -39,7 +39,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Интеграционные тесты M7.2 (PLAN.md §5, §13.21) — **событийный запуск сбора**:
+ * Интеграционные тесты — **событийный запуск сбора**:
  * «переход WISH_* → FUNDRAISING + взносы + outbox FUNDRAISING_START» выполняется сразу при
  * сохранении вишлиста / назначении treasurer'а, БЕЗ ожидания крона (крон — страховка).
  *
@@ -50,7 +50,7 @@ import java.util.UUID
  * - updateEventSettings с назначением treasurer'а в окне → старт сразу;
  * - updateEventSettings со снятием treasurer'а → триггер no-op, WISH_RECEIVED сохраняется;
  * - повторный [FundraisingTrigger.tryStartForEvent] → без дублей взносов/outbox
- *   (идемпотентность: гейт статуса + уникаты V6/V7).
+ * (идемпотентность: гейт статуса + уникаты V6/V7).
  *
  * Часы — @Primary [MutableClock] (паттерн EventLifecycleTest); cron дёргается вручную
  * через [BirthdayCron.run] (app.scheduler.enabled=false в тестах).
@@ -109,7 +109,7 @@ class FundraisingTriggerTest {
         assertThat(event.status).isEqualTo(BirthdayEventStatus.FUNDRAISING)
         assertThat(event.wishType).isEqualTo(WishType.MONEY)
 
-        // Взносы — всем членам КРОМЕ именинника (anti-spoiler, §7): admin + treasurer + плательщик.
+        // Взносы — всем членам КРОМЕ именинника (anti-spoiler): admin + treasurer + плательщик.
         val contributions = contributionRepository.findByEventIdOrderByPayerMemberIdAsc(s.eventId)
         assertThat(contributions).hasSize(3)
         assertThat(contributions.map { it.payerMemberId })
@@ -138,14 +138,14 @@ class FundraisingTriggerTest {
         setClockMoscow(LOCAL_TODAY, hour = 10) // окно уже наступило (daysUntil=5 ≤ 7)
         setStatus(s.eventId, BirthdayEventStatus.WISH_REQUESTED)
 
-        // Вишлист без treasurer'а (§4.4) — остаётся WISH_RECEIVED, сбор НЕ стартует.
+        // Вишлист без treasurer'а — остаётся WISH_RECEIVED, сбор НЕ стартует.
         eventService.saveWish(reload(s.eventId).magicToken, WishType.GIFT, "Хочу книгу")
         assertThat(reload(s.eventId).status).isEqualTo(BirthdayEventStatus.WISH_RECEIVED)
         assertThat(reload(s.eventId).wishType).isEqualTo(WishType.GIFT) // WISH_RECEIVED — wishType сохраняется
         assertThat(contributionRepository.findByEventIdOrderByPayerMemberIdAsc(s.eventId)).isEmpty()
         assertThat(startNotifications(s.eventId)).isEmpty()
 
-        // Назначение treasurer'а в окне → старт СРАЗУ (M7.2, §13.21), без крона.
+        // Назначение treasurer'а в окне → старт СРАЗУ, без крона.
         eventService.assignTreasurer(s.wsId, s.eventId, s.adminUserId, s.treasurerId)
         assertThat(reload(s.eventId).status).isEqualTo(BirthdayEventStatus.FUNDRAISING)
         assertThat(contributionRepository.findByEventIdOrderByPayerMemberIdAsc(s.eventId)).hasSize(3)
@@ -171,7 +171,7 @@ class FundraisingTriggerTest {
         assertThat(contributionRepository.findByEventIdOrderByPayerMemberIdAsc(s.eventId)).isEmpty()
         assertThat(startNotifications(s.eventId)).isEmpty()
 
-        // Регрессия крон-пути (M7.2 п.«крон — страховка»): когда окно наступит, cron стартует сбор.
+        // Регрессия крон-пути (п.«крон — страховка»): когда окно наступит, cron стартует сбор.
         setClockMoscow(LOCAL_TODAY, hour = 10) // 2026-06-15 — окно наступило
         cron.run()
         assertThat(reload(s.eventId).status).isEqualTo(BirthdayEventStatus.FUNDRAISING)

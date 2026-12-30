@@ -1,7 +1,7 @@
 package com.birthday.app.notification
 
 /**
- * Схема ключа идемпотентности `TRANSFER_SENT` (M7.5, фиксация решения — отчёт M7.5):
+ * Схема ключа идемпотентности `TRANSFER_SENT` (фиксация решения):
  * в `notification_logs` `remind_no` = `id` взноса, о котором уведомляем treasurer'а
  * (`(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)` — уникат V7).
  *

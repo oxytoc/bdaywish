@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 
 /**
- * VK-канал доставки уведомлений (PLAN.md §5 M4, §8).
+ * VK-канал доставки уведомлений.
  *
  * **Настройки — БД с fallback на env** ([IntegrationSettingsService.vk]): токен сообщества и
  * версия API читаются из `app_settings` (шифрованное хранение, настройка в админ-панели
@@ -18,17 +18,17 @@ import org.springframework.stereotype.Component
  *
  * Маршрутизация отправки:
  * - эффективный токен ПУСТ — делегирует бину [VkApi] (при пустом env-токене это [com.birthday.app.notification.vk.StubVkApi]
- *   — заглушка; при непустом env-токене — [com.birthday.app.notification.vk.RealVkApi] с env-токеном);
+ * — заглушка; при непустом env-токене — [com.birthday.app.notification.vk.RealVkApi] с env-токеном);
  * - эффективный токен задан — реальная отправка через [RealVkApi] с эффективным токеном/версией
- *   (экземпляр кэшируется и пересоздаётся при смене токена/версии — смена настройки в админ-панели
- *   вступает в силу без рестарта).
+ * (экземпляр кэшируется и пересоздаётся при смене токена/версии — смена настройки в админ-панели
+ * вступает в силу без рестарта).
  *
  * Получателю нужен [NotificationRecipient.vkUserId]; если VK не подключён — [SendResult.Error].
  * VK не имеет отдельного поля темы, поэтому [NotificationContent.text] + [NotificationContent.link]
  * склеиваются в одно сообщение (ссылка вишлист-формы — в теле сообщения).
  *
  * Ошибка VK (пользователь не разрешил сообщения, API-ошибка) → [SendResult.Error]; sender после
- * max-attempts на VK-канале выполняет fallback-переписывание записи на Email (§8).
+ * max-attempts на VK-канале выполняет fallback-переписывание записи на Email.
  */
 @Component
 class VkNotificationChannel(

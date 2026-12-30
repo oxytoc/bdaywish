@@ -5,13 +5,13 @@ import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
 
 /**
- * Форма изменения суммы взноса (PLAN.md §5 M5, решение §13.7): редактируют только **ADMIN
+ * Форма изменения суммы взноса: редактируют только **ADMIN
  * команды** и **treasurer ЭТОГО сбора** — права проверяет
  * [com.birthday.app.payment.service.PaymentService.changeAmount]; MEMBER → 403.
  *
  * Валидация суммы: `1..MAX_AMOUNT` (₽) — на бэкенде (правило AGENTS.md «валидировать все входные
  * данные»), дублируется сервисным `require(amount > 0)` (защита от прямого вызова сервиса мимо
- * формы). Audit изменения — `contributions.updated_at` (§13.11).
+ * формы). Audit изменения — `contributions.updated_at`.
  */
 data class AmountForm(
 

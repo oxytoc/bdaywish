@@ -16,12 +16,12 @@
                     : @{/workspaces/{id}/members/{mid}/edit(id=${workspaceId}, mid=${memberId})}"
                   th:object="${form}" method="post" class="space-y-4">
 
-                <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                <!-- общий блок ошибок (shared/forms/errors) -->
                 <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <!-- M8.3: поля через shared/forms/field. Email НЕ переведён: его hint содержит
+                <!-- поля через shared/forms/field. Email НЕ переведён: его hint содержит
                      inline-разметку (<span class="font-mono">/invite/…</span>), а hint фрагмента —
-                     th:text (экранирование); th:utext запрещён аудитом §8.4. -->
+                     th:text (экранирование); th:utext запрещён аудитом. -->
                 <label th:replace="~{shared/forms/field :: field('Имя коллеги', 'displayName', ~{:: displayNameControl}, null, null)}">
                     <th:block th:fragment="displayNameControl">
                         <input type="text" th:field="*{displayName}" class="input input-bordered w-full"
@@ -57,10 +57,10 @@
                     </label>
                 </div>
 
-                <!-- Аттестация админа «коллега не против быть добавленным» (152-ФЗ / §13.1).
+                <!-- Аттестация админа «коллега не против быть добавленным» (152-ФЗ).
                      Только при СОЗДАНИИ: поле БД отсутствует, это аттестация уровня UI/сервиса.
                      Само согласие коллега даёт при активации по /invite/{token}.
-                     M8.3: checkField (label + span ошибок после). -->
+checkField (label + span ошибок после). -->
                 <div th:if="${isCreate}">
                     <th:block th:replace="~{shared/forms/field :: checkField('attested', ~{:: attestedCheck}, 'Я подтверждаю, что коллега не против быть добавленным (основание обработки ПДн, 152-ФЗ)')}">
                         <th:block th:fragment="attestedCheck">
@@ -90,7 +90,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

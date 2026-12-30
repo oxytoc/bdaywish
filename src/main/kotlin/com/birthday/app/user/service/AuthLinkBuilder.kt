@@ -10,7 +10,6 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder
  * сервисы вызываются из контроллеров в контексте запроса. За Caddy с
  * `forward-headers-strategy: native` запрос несёт внешнюю схему/хост (X-Forwarded-*),
  * поэтому ссылка получается внешней без отдельного свойства app.base-url.
- * Решение зафиксировано в отчёте M1.2.
  */
 @Component
 class AuthLinkBuilder {

@@ -11,8 +11,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 
 /**
- * Фильтр регистрации живых сессий в [UserSessionRegistry] (PLAN.md §5 M6: инвалидация сессий
- * после сброса пароля / удаления аккаунта).
+ * Фильтр регистрации живых сессий в [UserSessionRegistry] (инвалидация сессий после сброса пароля / удаления аккаунта).
  *
  * На КАЖДOM аутентифицированном запросе: если у сессии ещё нет атрибута [TRACKED_USER_ID] —
  * резолвит userId по email аутентификации и кэширует его в сессии (далее — без похода в `users`

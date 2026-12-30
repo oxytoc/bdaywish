@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /**
- * Outbox-очередь уведомлений (PLAN.md §4.6, §5 M4).
+ * Outbox-очередь уведомлений.
  *
  * [enqueue] пишется **В ТОЙ ЖЕ транзакции**, что и бизнес-переход (например, UPCOMING→WISH_REQUESTED):
  * запись PENDING фиксируется атомарно с переходом, отдельный sender ([NotificationSender]) позже
@@ -32,7 +32,7 @@ class NotificationOutboxService(
      * Ставит уведомление в outbox (status=PENDING) в текущей транзакции.
      *
      * @param remindNo 0 — первичное уведомление, 1..N — повторные напоминания (серия через
-     *         разные `remind_no` не блокируется уникатом — ключ включает `remind_no`).
+     * разные `remind_no` не блокируется уникатом — ключ включает `remind_no`).
      * @return созданная [NotificationLog] или `null`, если such `(event, member, type, remindNo)` уже есть.
      */
     @Transactional

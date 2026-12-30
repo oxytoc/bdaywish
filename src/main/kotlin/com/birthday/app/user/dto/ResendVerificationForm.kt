@@ -4,7 +4,7 @@ import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 
 /**
- * Форма публичной повторной отправки письма верификации email (M10.3) — только email.
+ * Форма публичной повторной отправки письма верификации email — только email.
  * Ответ контроллера одинаков во всех случаях (защита от user enumeration).
  */
 data class ResendVerificationForm(

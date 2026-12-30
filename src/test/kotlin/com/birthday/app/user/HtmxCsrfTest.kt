@@ -33,7 +33,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * C1 (M1.2, ревью): HTMX-CSRF — сервер принимает МАСКИРОВАННОЕ значение из
+ * C1: HTMX-CSRF — сервер принимает МАСКИРОВАННОЕ значение из
  * `meta[name="_csrf"]` в заголовке `X-XSRF-TOKEN` (cookie XSRF-TOKEN при этом хранит RAW).
  *
  * Выделен в ОТДЕЛЬНЫЙ класс с уникальным @ActiveProfiles, потому что контекст должен
@@ -48,8 +48,7 @@ import java.util.UUID
  * 302 /login?error. Главное — НЕ 403 (иначе CSRF-отказ, как было с raw из cookie до фикса).
  *
  * Покрытые HTMX-потоки (паттерн «POST на URL из отрендеренного hx-post»): /wish/{token}
- * (M3) и публичный /pay/{token} (M5, MINOR-7 ревью M5: извлечение hx-post → masked-CSRF →
- * 200 + статус SENT в БД).
+ * и публичный /pay/{token} (извлечение hx-post → masked-CSRF → 200 + статус SENT в БД).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -133,7 +132,7 @@ class HtmxCsrfTest {
 
     @Test
     fun `csrf - HTMX scheme для публичной вишлист-формы wish принимается (не 403)`() {
-        // Публичная HTMX-форма /wish/{token} (PLAN §5 M3): GET рендерит meta[name="_csrf"]
+        // Публичная HTMX-форма /wish/{token}: GET рендерит meta[name="_csrf"]
         // (МАСКИРОВАННОЕ) + cookie XSRF-TOKEN (RAW); скрипт layouts/base.html шлёт masked
         // значение в X-XSRF-TOKEN — ровно как здесь вручную.
         val workspace = newWorkspaceRaw()
@@ -168,8 +167,8 @@ class HtmxCsrfTest {
     }
 
     @Test
-    fun `HTMX flow wish - POST РОВНО на URL из отрендеренного hx-post сохраняет вишлист (регрессия — th-префикс)`() {
-        // Регрессия (баг M3): hx-post БЕЗ th:-префикса не вычисляется Thymeleaf и попадает
+    fun `HTMX flow wish - POST РОВНО на URL из отрендеренного hx-post сохраняет вишлист (th-префикс)`() {
+        // Регрессия (баг): hx-post БЕЗ th:-префикса не вычисляется Thymeleaf и попадает
         // в HTML литералом (@{/wish/{token}(token=${token})}) — HTMX в живом браузере постит
         // на строку-литерал → 404, вишлист не сохраняется. Здесь ровно то, что делает браузер:
         // извлекаем значение атрибута hx-post из ОТРЕНДЕРЕННОЙ страницы и постим на него.
@@ -217,8 +216,8 @@ class HtmxCsrfTest {
     }
 
     @Test
-    fun `HTMX flow pay - POST на извлечённый hx-post URL с masked-CSRF переводит взнос в SENT (MINOR-7)`() {
-        // Публичная HTMX-форма /pay/{token} (PLAN §5 M5, §6 сценарий 3, §13.10): GET рендерит
+    fun `HTMX flow pay - POST на извлечённый hx-post URL с masked-CSRF переводит взнос в SENT`() {
+        // Публичная HTMX-форма /pay/{token}: GET рендерит
         // meta[name="_csrf"] (МАСКИРОВАННОЕ) + cookie XSRF-TOKEN (RAW) + форму «Я перевёл».
         // Контекст класса чист (CookieCsrfTokenRepository) — cookie выдаётся. Rate-limit /pay:
         // бакет IP|pay (10/мин) — GET+POST этого теста = 2 хита, вписываются в дефолт.
@@ -235,7 +234,7 @@ class HtmxCsrfTest {
 
         // URL из отрендеренного атрибута hx-post — именно на него HTMX отправит форму.
         // Regex заякорен на hx-target (следующий атрибут той же формы) — паттерн wish-теста
-        // выше (регрессия th-префикса M3).
+        // выше (регрессия th-префикса).
         val hxPostUrl = Regex("hx-post=\"([^\"]+)\"\\s+hx-target")
             .find(page.response.contentAsString)
             ?.groupValues?.get(1)
@@ -258,7 +257,7 @@ class HtmxCsrfTest {
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("Перевод отмечен")))
 
-        // Статус взноса в БД — SENT (§13.10)
+        // Статус взноса в БД — SENT
         assertThat(contributionRepository.findByPaymentToken(contribution.paymentToken)!!.status)
             .isEqualTo(PaymentStatus.SENT)
     }

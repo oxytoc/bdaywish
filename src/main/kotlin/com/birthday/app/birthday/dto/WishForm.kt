@@ -4,11 +4,11 @@ import com.birthday.app.birthday.model.WishType
 import jakarta.validation.constraints.NotNull
 
 /**
- * Форма публичной вишлист-страницы `/wish/{token}` (PLAN.md §5 M3, §6 сценарий 2):
+ * Форма публичной вишлист-страницы `/wish/{token}`:
  * выбор `wish_type` (radio GIFT/MONEY) + `wish_text` (описание подарка или ссылка).
  *
- * Решение M3: на форме доступны ТОЛЬКО GIFT и MONEY — NONE = «нет ответа» проставляется
- * логикой крона в M4 (§13.2), а не человеком; контроллер отклоняет NONE.
+ * Решение: на форме доступны ТОЛЬКО GIFT и MONEY — NONE = «нет ответа» проставляется
+ * логикой крона, а не человеком; контроллер отклоняет NONE.
  * `wish_text` обязателен при GIFT, опционален при MONEY — проверка в сервисе
  * ([com.birthday.app.birthday.service.WishTextRequiredException]) и контроллере.
  *

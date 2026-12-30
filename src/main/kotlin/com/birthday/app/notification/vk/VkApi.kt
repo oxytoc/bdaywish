@@ -3,7 +3,7 @@ package com.birthday.app.notification.vk
 import com.birthday.app.notification.SendResult
 
 /**
- * Транспорт VK-уведомлений (PLAN.md §5 M4, §8 — интеграция через единое сообщество сервиса).
+ * Транспорт VK-уведомлений (интеграция через единое сообщество сервиса).
  * Абстракция над `messages.send`, отделяющая [com.birthday.app.notification.VkNotificationChannel]
  * от конкретного VK API.
  *
@@ -14,7 +14,7 @@ import com.birthday.app.notification.SendResult
  * Выбор реализации — через [VkTokenPresentCondition]/[VkTokenAbsentCondition] (взаимное
  * исключение по непустоте токена сообщества). Ошибка VK (пользователь не разрешил сообщения,
  * API-ошибка) → [SendResult.Error]; sender после max-attempts на VK-канале выполняет
- * fallback-переписывание на Email (§8).
+ * fallback-переписывание на Email.
  */
 interface VkApi {
 

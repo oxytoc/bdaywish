@@ -14,11 +14,11 @@ import org.hibernate.type.SqlTypes
 import java.time.Instant
 
 /**
- * Запись outbox'а уведомлений (таблица `notification_logs`, PLAN.md §4.6, миграция V7).
+ * Запись outbox'а уведомлений (таблица `notification_logs`, миграция V7).
  *
  * **Outbox-паттерн:** [status]=PENDING пишется В ТОЙ ЖЕ транзакции, что и бизнес-переход
  * (например, UPCOMING→WISH_REQUESTED); отдельный sender читает PENDING/ERROR с
- * `next_retry_at <= now()` и отправляет с ретраями/backoff (§4.6, §5 M4).
+ * `next_retry_at <= now()` и отправляет с ретраями/backoff.
  *
  * **Ключ идемпотентности:** unique `(event_id, member_id, type, remind_no)` — первичное
  * уведомление `remind_no=0`, каждое следующее напоминание — следующий номер; дубли одного
@@ -31,7 +31,7 @@ import java.time.Instant
  *
  * [channel]/[status] — нативные PG enum'ы (`notification_channel`/`notification_status`, V7);
  * [type] — обычный VARCHAR (имя enum'ы [NotificationType]). FK на `birthday_events` и
- * `workspace_members` — ON DELETE CASCADE (удаление команды сносит логи, §13.12).
+ * `workspace_members` — ON DELETE CASCADE (удаление команды сносит логи).
  *
  * [workspaceId]/[eventId]/[memberId] — голые колонки-FK без @ManyToOne (изоляция по workspace
  * не требуется: sender — системный актор без пользовательского контекста; паттерн

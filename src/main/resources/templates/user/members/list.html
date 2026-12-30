@@ -5,8 +5,8 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-5xl p-4 space-y-4">
-    <!-- Гард «последний ADMIN» (MINOR-8): flash-ошибка после отказа удалить единственного админа
-         — M8.3: shared/alerts -->
+    <!-- Гард «последний ADMIN»: flash-ошибка после отказа удалить единственного админа
+         —: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('error', ${deleteError}, null, 'alert')}"></th:block>
     <div class="card bg-base-100 shadow-xl">
         <div class="card-body">
@@ -56,7 +56,7 @@
                             <span th:if="${m.claimed}" class="badge badge-success badge-sm">активирован</span>
                             <span th:unless="${m.claimed}" class="badge badge-warning badge-sm">не активировал</span>
                         </td>
-                        <!-- Косметика (ревью M2): invite_sent_at больше НЕ сырой Instant —
+                        <!-- Косметика: invite_sent_at больше НЕ сырой Instant —
                              контроллер пред-форматирует в dd.MM.yyyy HH:mm (карта inviteSentAtFormatted). -->
                         <td class="text-sm" th:text="${inviteSentAtFormatted[m.id]} ?: '—'">—</td>
                         <td th:if="${isAdmin}" class="flex gap-2">
@@ -87,7 +87,7 @@
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

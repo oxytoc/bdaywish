@@ -31,21 +31,21 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes
 import java.time.LocalDate
 
 /**
- * События дня рождения команды (PLAN.md §5 M3–M5, §6 сценарий 2).
+ * События дня рождения команды.
  *
  * Изоляция (правило 1 AGENTS.md): все операции проверяют членство/роль в [EventService] —
  * чужой workspace → [AccessDeniedException] → 403. Список доступен всем членам (со своим
  * anti-spoiler-фильтром: именинник не видит своих активных событий — [EventService.listEventsForUser]);
  * создание события и запрос вишлиста — только ADMIN.
  *
- * M5 (§5, §3 п.3): детальная страница события (`/{eventId}` — treasurer + кастомные реквизиты
+ *: детальная страница события (`/{eventId}` — treasurer + кастомные реквизиты
  * сбора; anti-spoiler (b): именинник не видит детали своего активного события) и её сохранение
  * (`/{eventId}/settings`, ADMIN). Таблица сбора — отдельный
  * [com.birthday.app.payment.controller.CollectionController] (`/{eventId}/collections`).
  *
  * Все POST-формы закрыты CSRF (SecurityConfig); скрытый `_csrf` добавляет Spring Security
- * через th:action (правило 3 AGENTS.md). Ссылку на `/wish/{token}` UI в M3 НЕ показывает —
- * доставка ссылки имениннику через уведомления (Email/VK) — M4.
+ * через th:action (правило 3 AGENTS.md). Ссылку на `/wish/{token}` UI НЕ показывает —
+ * доставка ссылки имениннику через уведомления (Email/VK).
  */
 @Controller
 @RequestMapping("/workspaces/{workspaceId}/events")
@@ -71,15 +71,15 @@ class EventController(
                 birthdayMemberName = names[event.birthdayMemberId] ?: FALLBACK_MEMBER_NAME,
                 status = event.status,
                 wishType = event.wishType,
-                // M5 (§5): warning-бейдж админу «нет treasurer'а» — FUNDRAISING без treasurer'а
-                // кроном не запустится (§4.4); рендерится только при isAdmin.
+                // warning-бейдж админу «нет treasurer'а» — FUNDRAISING без treasurer'а
+                // кроном не запустится; рендерится только при isAdmin.
                 treasurerMissing = event.treasurerMemberId == null && event.status != BirthdayEventStatus.COMPLETED,
             )
         }
         model.addAttribute("events", events)
         val isAdmin = workspaceService.roleInWorkspace(workspaceId, userId) == WorkspaceMemberRole.ADMIN
         model.addAttribute("isAdmin", isAdmin)
-        // M7.1 (§13.14: управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
+        // (управление ≠ просмотр): нейтральный блок ADMIN-имениннику — назначить
         // treasurer'а своего события, НЕ раскрывая его детали (anti-spoiler (b) сохраняется:
         // своё активное событие в таблице скрыто, в блоке нет статуса/вишлиста/сумм).
         if (isAdmin) {
@@ -137,7 +137,7 @@ class EventController(
 
     /**
      * Ручной переход UPCOMING → WISH_REQUESTED (только ADMIN; «Запросить вишлист»).
-     * В M3 — admin-override до крона M4 (крон отправит опрос сам); уведомления не шлёт.
+     * Это admin-override до крона (крон отправит опрос сам); уведомления не шлёт.
      * Недопустимый переход → flash-ошибка на списке ([InvalidEventTransitionException]).
      */
     @PostMapping("/{eventId}/request-wish")
@@ -158,14 +158,14 @@ class EventController(
     }
 
     /**
-     * Выслать новую ссылку вишлиста (M7.3, §13.15; только ADMIN): новый magic_token + TTL,
+     * Выслать новую ссылку вишлиста (только ADMIN): новый magic_token + TTL,
      * `magicTokenConsumedAt` → NULL, WISH_REQUEST имениннику в outbox (remind_no + 1,
      * идемпотентно уникатом V7 + pessimistic-локом строки). Старый токен аннулируется —
      * ссылка доставляется имениннику уведомлением (Email/VK), в UI НЕ показывается.
      *
      * Допустимо для WISH_REQUESTED/WISH_RECEIVED (форма ещё принимает вишлист): и для
      * погашенного токена (именинник хочет изменить сохранённый вишлист), и для живого
-     * (потерял ссылку — паттерн invite-resend §13.13). Для FUNDRAISING/COMPLETED —
+     * (потерял ссылку — паттерн invite-resend). Для FUNDRAISING/COMPLETED —
      * flash-ошибка ([InvalidEventTransitionException]). Не-ADMIN / чужой workspace → 403
      * в сервисе (изоляция, правило 1 AGENTS.md).
      */
@@ -188,7 +188,7 @@ class EventController(
     }
 
     /**
-     * Назначение treasurer'а события (M7.1, PLAN §5, §13.14: **управление ≠ просмотр**) —
+     * Назначение treasurer'а события (**управление ≠ просмотр**) —
      * нейтральный путь для ADMIN-именинника: назначить ответственного за сбор своего события
      * можно, НЕ открывая его детали (anti-spoiler (b): [detail] для своего активного события
      * по-прежнему 403). НЕ вызывает [com.birthday.app.birthday.service.EventService.getEventDetail]
@@ -231,10 +231,10 @@ class EventController(
     }
 
     /**
-     * Детальная страница события (PLAN.md §5 M5, §3 п.3): информация + treasurer + кастомные
+     * Детальная страница события: информация + treasurer + кастомные
      * реквизиты сбора (форма — только ADMIN; сохранение — [saveSettings]). Доступ — члену
      * workspace; anti-spoiler (b): залогиненный именинник не видит детали своего активного
-     * события (403 в сервисе, §7). Чужой workspace → 403.
+     * события (403 в сервисе). Чужой workspace → 403.
      */
     @GetMapping("/{eventId}")
     fun detail(
@@ -249,7 +249,7 @@ class EventController(
         val detail = eventService.getEventDetail(workspaceId, eventId, userId)
         model.addAttribute("detail", detail)
         val members = memberService.listMembers(workspaceId, userId)
-        // M7.1 (§0.2 п.2): именинник НЕ попадает в select кандидатов treasurer'а — сервис всё
+        // именинник НЕ попадает в select кандидатов treasurer'а — сервис всё
         // равно отклоняет такое назначение (BirthdayMemberTreasurerException), UI не предлагает
         // заведомо невалидный вариант; подсказка — events/detail.html.
         model.addAttribute("members", members.filter { it.id != detail.birthdayMemberId })
@@ -265,7 +265,7 @@ class EventController(
                 ).also { it.paymentAccount = detail.customPaymentAccount },
             )
         }
-        // Права на таблицу сбора (§13.7): ADMIN workspace или treasurer ЭТОГО события —
+        // Права на таблицу сбора: ADMIN workspace или treasurer ЭТОГО события —
         // для ссылки на /collections (доступ всё равно проверяется PaymentService).
         // MemberRow не содержит userId — свой member ищем отдельным запросом
         // (findMember; членство уже проверено getEventDetail → requireMember выше).
@@ -274,7 +274,7 @@ class EventController(
             "canManageCollections",
             detail.hasCollections && (isAdmin || (myMemberId != null && detail.treasurerMemberId == myMemberId)),
         )
-        // M7.5 (§0.2 п.6): карточка «Ваш взнос» — ТОЛЬКО у плательщика этого события (у кого
+        // карточка «Ваш взнос» — ТОЛЬКО у плательщика этого события (у кого
         // ЕСТЬ взнос; у member'а без взноса — null, карточка не рендерится). Anti-spoiler не
         // ломается: плательщик ≠ именинник (взносы создаются для всех КРОМЕ него), а своё
         // активное событие именинник и так не видит — 403 выше в getEventDetail.
@@ -285,12 +285,12 @@ class EventController(
     }
 
     /**
-     * Сохранение настроек события (только ADMIN; §5 M5, §3 п.3): treasurer сбора + кастомные
+     * Сохранение настроек события (только ADMIN): treasurer сбора + кастомные
      * реквизиты `custom_payment_details` (per-field override реквизитов workspace). Переназначение
      * treasurer'а допустимо до и после FUNDRAISING. Невалидный paymentMethod / превышение длины
      * реквизитов → ошибка формы; treasurer == именинник события → ошибка поля `treasurerMemberId`
-     * (MINOR-1 ревью M5: [BirthdayMemberTreasurerException]); treasurer не из workspace /
-     * чужое событие → 403 в сервисе (изоляция, правило 1).
+     * ([BirthdayMemberTreasurerException]); treasurer не из workspace /
+     * чужое событие → 403 в сервисе (изоляция).
      */
     @PostMapping("/{eventId}/settings")
     fun saveSettings(
@@ -325,7 +325,7 @@ class EventController(
             redirectAttributes.addFlashAttribute("eventSuccess", "Настройки события сохранены")
             "redirect:/workspaces/$workspaceId/events/$eventId"
         } catch (e: BirthdayMemberTreasurerException) {
-            // Именинник не может быть treasurer'ом своего события (MINOR-1 ревью M5) —
+            // Именинник не может быть treasurer'ом своего события —
             // ошибка поля формы, деталь перерисовывается.
             binding.rejectValue("treasurerMemberId", "treasurer.isBirthdayMember", BirthdayMemberTreasurerException.MESSAGE)
             rerenderDetail(workspaceId, eventId, userId, model)
@@ -344,13 +344,13 @@ class EventController(
     private fun rerenderDetail(workspaceId: Long, eventId: Long, userId: Long, model: Model): String {
         val detail = eventService.getEventDetail(workspaceId, eventId, userId)
         model.addAttribute("detail", detail)
-        // M7.1: как в [detail] — именинник исключается из кандидатов treasurer'а.
+        // как в [detail] — именинник исключается из кандидатов treasurer'а.
         model.addAttribute(
             "members",
             memberService.listMembers(workspaceId, userId).filter { it.id != detail.birthdayMemberId },
         )
         model.addAttribute("isAdmin", true) // requireAdmin уже пройден
-        // M7.5: как в [detail] — карточка «Ваш взнос» ADMIN'а-плательщика (если он платил).
+        // как в [detail] — карточка «Ваш взнос» ADMIN'а-плательщика (если он платил).
         paymentService.getMyEventContribution(workspaceId, eventId, userId)?.let {
             model.addAttribute("myContribution", it)
         }
@@ -369,7 +369,7 @@ class EventController(
 
     /**
      * Сборка `custom_payment_details` (jsonb) из формы: per-field override реквизитов workspace
-     * (§4.4). Все поля пустые → null (override нет — используются реквизиты команды); иначе map
+     *. Все поля пустые → null (override нет — используются реквизиты команды); иначе map
      * из непустых ключей `{method, account, bank}` (формат читает [PaymentDetailsResolver]).
      */
     private fun buildCustomDetails(method: String?, form: EventSettingsForm): Map<String, Any>? {

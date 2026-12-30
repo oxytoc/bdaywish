@@ -38,12 +38,12 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты workspace (PLAN.md §5 M1.3, §6 сценарий 1, §7, §13.6/§13.8):
+ * Интеграционные тесты workspace:
  * создание команды (workspace + создатель-ADMIN + invite_code + активный workspace в
  * сессии и users.last_active_workspace_id), валидация формы, изоляция (чужой workspace
  * → 403, в списках — только свои), переключение, dangling last_active_workspace_id
- * (fallback через сессию; GET-путь в БД не пишет — поле чинится мутациями, MINOR-1),
- * role-gating invite_code (только ADMIN видит код, MINOR-6), правила доступа и
+ * (fallback через сессию, GET-путь в БД не пишет, поле чинится мутациями),
+ * role-gating invite_code (только ADMIN видит код), правила доступа и
  * defaultSuccessUrl(false).
  *
  * Паттерн — как в LoginTest: реальный PostgreSQL (Testcontainers), MockMvc, логин
@@ -105,7 +105,7 @@ class WorkspaceFlowTest {
         val ws = workspaceOf(user)
         // name тримится
         assertThat(ws.name).isEqualTo("Команда мечты")
-        // defaults из схемы (§4.2 / V2)
+        // defaults из схемы (V2)
         assertThat(ws.defaultAmount).isEqualTo(500)
         assertThat(ws.askWishDaysBefore).isEqualTo(21)
         assertThat(ws.startFundraisingDaysBefore).isEqualTo(7)
@@ -127,7 +127,7 @@ class WorkspaceFlowTest {
         assertThat(member.email).isEqualTo(email)
         assertThat(member.displayName).isEqualTo("Иван Петров")
 
-        // активный workspace: ключ сессии + дубль в users.last_active_workspace_id (§13.6)
+        // активный workspace: ключ сессии + дубль в users.last_active_workspace_id
         assertThat(session.getAttribute(WorkspaceService.SESSION_ATTR_ACTIVE_WORKSPACE))
             .isEqualTo(ws.id)
         assertThat(reloadUser(user).lastActiveWorkspaceId).isEqualTo(ws.id)
@@ -253,7 +253,7 @@ class WorkspaceFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Изоляция (правило 1 AGENTS.md, §13.8 — без RLS)
+    // Изоляция (правило 1 AGENTS.md, без RLS)
     // ------------------------------------------------------------------
 
     @Test
@@ -297,7 +297,7 @@ class WorkspaceFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Переключение активного workspace (§13.6)
+    // Переключение активного workspace
     // ------------------------------------------------------------------
 
     @Test
@@ -332,7 +332,7 @@ class WorkspaceFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Dangling last_active_workspace_id / ключа сессии (§5 M1: сброс/валидация)
+    // Dangling last_active_workspace_id / ключа сессии (сброс/валидация)
     // ------------------------------------------------------------------
 
     @Test
@@ -362,7 +362,7 @@ class WorkspaceFlowTest {
 
         assertThat(freshSessionB.getAttribute(WorkspaceService.SESSION_ATTR_ACTIVE_WORKSPACE))
             .isEqualTo(wsB.id)
-        // MINOR-1: GET-путь в БД НЕ пишет — dangling-поле остаётся до следующей мутации
+        // GET-путь в БД НЕ пишет — dangling-поле остаётся до следующей мутации
         // (createWorkspace/activateWorkspace); корректный fallback даёт ключ сессии.
         assertThat(reloadUser(userB).lastActiveWorkspaceId).isEqualTo(wsA.id)
         // sessionA не задет
@@ -408,7 +408,7 @@ class WorkspaceFlowTest {
             .andExpect(content().string(containsString("/workspaces/new")))
 
         assertThat(session.getAttribute(WorkspaceService.SESSION_ATTR_ACTIVE_WORKSPACE)).isNull()
-        // MINOR-1: GET-путь в БД НЕ пишет — dangling-поле остаётся (команд нет,
+        // GET-путь в БД НЕ пишет — dangling-поле остаётся (команд нет,
         // fallback'нуться некуда); оно будет перезаписано при следующей мутации.
         assertThat(reloadUser(user).lastActiveWorkspaceId).isEqualTo(999_999L)
     }
@@ -436,7 +436,7 @@ class WorkspaceFlowTest {
     }
 
     // ------------------------------------------------------------------
-    // Role-gating invite_code (ревью M1.3, MINOR-6)
+    // Role-gating invite_code
     // ------------------------------------------------------------------
 
     @Test
@@ -451,7 +451,7 @@ class WorkspaceFlowTest {
         createWorkspace(sessionAdmin, name)
         val ws = workspaceOf(admin)
 
-        // Вручную заводим MEMBER с привязанным аккаунтом (join-flow по /invite/{token} — M2)
+        // Вручную заводим MEMBER с привязанным аккаунтом (join-flow по /invite/{token})
         workspaceMemberRepository.saveAndFlush(
             WorkspaceMember().apply {
                 workspaceId = ws.id

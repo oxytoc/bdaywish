@@ -5,8 +5,8 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-md p-4">
-    <!-- Публичная страница взноса /pay/{token} (PLAN §5 M5, §6 сценарий 3, решение §13.10) —
-         БЕЗ логина. ANTI-SPOILER (§5 M5): в модели ТОЛЬКО данные этого плательщика
+    <!-- Публичная страница взноса /pay/{token} —
+         БЕЗ логина. ANTI-SPOILER: в модели ТОЛЬКО данные этого плательщика
          (PayPageData структурно не содержит статусов других плательщиков, treasurer-личных
          данных и настроек workspace). HTMX: POST отвечает фрагментом `pay :: content`,
          который заменяет #pay-content (hx-swap outerHTML). Реквизиты treasurer'а отображаются
@@ -14,12 +14,12 @@
     <!-- Определение фрагмента content (th:fragment — лишь маркер): див рендерится ОДИН раз как
          часть страницы (GET) и извлекается из того же места как HTMX-ответ (POST «Я перевёл»).
          Держать ВНУТРЬ <main>: хвостовое определение после </html> дало бы дубль id при
-         рендере страницы (регрессия M5). -->
+         рендере страницы. -->
     <div th:fragment="content" id="pay-content" class="card bg-base-100 shadow-xl">
         <div class="card-body space-y-4">
 
-            <!-- Ошибка: ссылка недействительна (токен не найден — единое сообщение, §7)
-                 — M8.3: shared/alerts (model-driven) -->
+            <!-- Ошибка: ссылка недействительна (токен не найден, единое сообщение)
+                 —: shared/alerts (model-driven) -->
             <th:block th:replace="~{shared/alerts :: alert('error', ${error}, null, 'alert')}"></th:block>
 
             <div th:if="${data != null}">
@@ -28,7 +28,7 @@
                 </h1>
                 <p class="text-sm opacity-70" th:text="${data.eventDate}">2026-05-15</p>
 
-                <!-- Статус-сообщения после POST «Я перевёл» (идемпотентность, §13.10) -->
+                <!-- Статус-сообщения после POST «Я перевёл» (идемпотентность) -->
                 <div th:if="${success != null}" class="alert alert-success mt-2" role="alert">
                     <span>Перевод отмечен. Ожидайте подтверждения treasurer'а.</span>
                 </div>
@@ -56,7 +56,7 @@
                     </p>
                 </div>
 
-                <!-- Статус ЭТОГО взноса (только свой — anti-spoiler §5 M5) -->
+                <!-- Статус ЭТОГО взноса (только свой — anti-spoiler) -->
                 <p class="mt-2">
                     <span th:switch="${data.status.name()}">
                         <span th:case="'PENDING'" class="badge badge-warning">Ожидает перевода</span>
@@ -65,8 +65,7 @@
                     </span>
                 </p>
 
-                <!-- Кнопка публичного сабмита перевода — только для PENDING (одноразовость токена,
-                     §13.10): после SENT/CONFIRMED форма отсутствует. HTMX-сабмит на тот же путь;
+                <!-- Кнопка публичного сабмита перевода — только для PENDING (одноразовость токена): после SENT/CONFIRMED форма отсутствует. HTMX-сабмит на тот же путь;
                      CSRF — скрипт layouts/base :: scripts (заголовок X-XSRF-TOKEN = маскированное
                      значение из meta[name="_csrf"], правило 3 AGENTS.md). -->
                 <form th:if="${data.canMarkSent}"
@@ -82,7 +81,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

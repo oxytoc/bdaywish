@@ -14,20 +14,19 @@ import java.time.Duration
 
 /**
  * Реальная VK-отправка через `messages.send` от лица единого сообщества сервиса
- * (PLAN.md §5 M4, §8, решение §13.3). Активна при непустом `vk.community-token`
+ *. Активна при непустом `vk.community-token`
  * ([VkTokenPresentCondition]); токен сообщества с правами `community` + `messages` — в env.
  *
  * Запрос: POST на endpoint `messages.send` (базовый URL — свойство `vk.api-url` / env
  * `VK_API_URL`, дефолт [DEFAULT_API_BASE_URL]) с form-параметрами `user_id`, `message`,
  * `access_token` (= `vk.community-token`), `v` (= `vk.api-version`). Ответ VK:
  * `{"response": <id>}` — успех; `{"error": {"error_code": N, "error_msg": "..."}}` — ошибка
- * (напр. пользователь не разрешил сообщения) → [SendResult.Error] (sender ретраит, после
- * max-attempts — fallback на Email, §8).
+ * (напр. пользователь не разрешил сообщения) → [SendResult.Error] (sender ретраит, после max-attempts, fallback на Email).
  *
  * **Токен не логируется.** Ошибки транспорта/парсинга → [SendResult.Error] (исключение
  * перехватывается на границе транспорта, чтобы цикл sender'а не падал).
  *
- * **Таймауты (ревью M4, MINOR-6):** connect [VK_CONNECT_TIMEOUT_SECONDS] / read
+ * **Таймауты:** connect [VK_CONNECT_TIMEOUT_SECONDS] / read
  * [VK_READ_TIMEOUT_SECONDS] секунд — зависший VK API не блокирует насовсем однопоточный
  * TaskScheduler (общий для крона дней рождения и poll'а outbox'а).
  *
@@ -51,7 +50,7 @@ class RealVkApi(
 
     private val log = LoggerFactory.getLogger(RealVkApi::class.java)
 
-    /** RestClient с явными таймаутами транспорта (MINOR-6): default `RestClient.create()` — без таймаутов. */
+    /** RestClient с явными таймаутами транспорта: default `RestClient.create()` — без таймаутов. */
     private val restClient: RestClient = RestClient.builder()
         .requestFactory(
             SimpleClientHttpRequestFactory().apply {
@@ -105,19 +104,19 @@ class RealVkApi(
         /** Базовый URL VK API по умолчанию (свойство `vk.api-url` / env `VK_API_URL` — override). */
         const val DEFAULT_API_BASE_URL = "https://api.vk.com"
 
-        /** Путь endpoint `messages.send` VK API (единое сообщество, §8/§13.3). */
+        /** Путь endpoint `messages.send` VK API (единое сообщество). */
         private const val MESSAGES_SEND_PATH = "/method/messages.send"
 
         /** Endpoint `messages.send` при дефолтном базовом URL — константа для тестов/ссылок. */
         const val MESSAGES_SEND_URL = DEFAULT_API_BASE_URL + MESSAGES_SEND_PATH
 
         /**
-         * Таймаут соединения с VK API, секунды (ревью M4, MINOR-6): однопоточный TaskScheduler
+         * Таймаут соединения с VK API, секунды: однопоточный TaskScheduler
          * (крон + poll outbox'а) не должен блокироваться зависшим VK навсегда.
          */
         const val VK_CONNECT_TIMEOUT_SECONDS = 10L
 
-        /** Таймаут чтения ответа VK API, секунды ([SimpleClientHttpRequestFactory] readTimeout, MINOR-6). */
+        /** Таймаут чтения ответа VK API, секунды ([SimpleClientHttpRequestFactory] readTimeout). */
         const val VK_READ_TIMEOUT_SECONDS = 30L
 
         /**

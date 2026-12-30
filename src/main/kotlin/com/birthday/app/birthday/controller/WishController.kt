@@ -21,18 +21,18 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 
 /**
- * Публичная вишлист-форма `/wish/{token}` (PLAN.md §5 M3, §6 сценарий 2) — БЕЗ логина.
+ * Публичная вишлист-форма `/wish/{token}` — БЕЗ логина.
  *
- * Именинник открывает персональную ссылку из уведомления (Email/VK — доставка в M4):
+ * Именинник открывает персональную ссылку из уведомления (Email/VK — доставка):
  * видит только имя + дату события и форму (radio GIFT/MONEY + текст пожелания) —
- * **anti-spoiler путь (a)** (§7): в модели страницы нет treasurer'а, взносов и настроек
+ * **anti-spoiler путь (a)**: в модели страницы нет treasurer'а, взносов и настроек
  * workspace (гарантировано [com.birthday.app.birthday.dto.WishPageData] структурно).
  *
- * **HTMX-сабмит (решение M3):** форма отправляется `hx-post` на тот же путь, сервер отвечает
+ * **HTMX-сабмит:** форма отправляется `hx-post` на тот же путь, сервер отвечает
  * ФРАГМЕНТОМ `public/wish :: content` (hx-target `#wish-content`, hx-swap outerHTML) — success-блок
  * «Спасибо! Пожелание сохранено», ошибки валидации (перерисовка формы с сохранением введённого),
  * страницы «Ссылка недействительна или устарела» / «Приём пожеланий закрыт» и consumed-состояние
- * «Пожелание уже сохранено. Ссылка больше не действует» (§13.15, M7.3 — токен одноразовый)
+ * «Пожелание уже сохранено. Ссылка больше не действует» (токен одноразовый)
  * с кнопкой «Запросить новую ссылку» (`POST /wish/{token}/request-new` — self-service-перевыпуск:
  * новый magic_token + TTL, письмо имениннику). CSRF — скрипт `htmx:configRequest` в
  * layouts/base.html (маскированное значение из meta, правило 3 AGENTS.md).
@@ -42,7 +42,7 @@ import org.springframework.web.bind.annotation.PostMapping
  * ключ бакета только IP; под-эндпоинт `/wish/{token}/request-new` попадает в тот же бакет
  * (isWishPath — префикс `/wish/`).
  *
- * Валидация на сервере: wishType ∈ {GIFT, MONEY} (NONE отклоняется — §13.2, значение крона M4);
+ * Валидация на сервере: wishType ∈ {GIFT, MONEY} (NONE отклоняется, значение крона);
  * GIFT требует текст ([WishTextRequiredException] из сервиса → ошибка формы).
  */
 @Controller
@@ -52,9 +52,9 @@ class WishController(
 
     /**
      * Страница вишлиста: форма (открыт), ошибка токена, «приём закрыт» или «пожелание уже
-     * сохранено» (токен погашен, §13.15/M7.3 — с кнопкой «Запросить новую ссылку»).
+     * сохранено» (токен погашен, с кнопкой «Запросить новую ссылку»).
      *
-     * §13.16 (M7.4): на всех GET-ветках с валидным токеном (форма / consumed / closed) —
+     *: на всех GET-ветках с валидным токеном (форма / consumed / closed) —
      * предупреждающий баннер «чужой сессии» (НЕ блокировка; аноним — без баннера).
      */
     @GetMapping("/wish/{token}")
@@ -64,9 +64,9 @@ class WishController(
         authentication: Authentication?,
     ): String {
         model.addAttribute("token", token)
-        // §13.16 (M7.4): email аутентифицированного пользователя для проверки «чужой сессии» —
+        // email аутентифицированного пользователя для проверки «чужой сессии» —
         // передаётся в getWishPageData, проверка выполняется там же с переиспользованием уже
-        // загруженных события и claimed-члена (MINOR-1 ревью M7.4: без дублирующих запросов).
+        // загруженных события и claimed-члена (без дублирующих запросов).
         val authenticatedEmail = authentication
             ?.takeIf { it.isAuthenticated && it !is AnonymousAuthenticationToken }
             ?.name
@@ -75,20 +75,20 @@ class WishController(
             if (data.formOpen) {
                 model.addAttribute("birthdayMemberName", data.birthdayMemberName)
                 model.addAttribute("eventDate", data.eventDate)
-                // Предзаполнение при повторном редактировании (статус WISH_RECEIVED — решение M3;
+                // Предзаполнение при повторном редактировании (статус WISH_RECEIVED — решение;
                 // возможно только для НЕпогашенных токенов — legacy-строки до V10).
                 if (!model.containsAttribute("form")) {
                     model.addAttribute("form", WishForm(wishType = data.wishType, wishText = data.wishText))
                 }
             } else if (data.consumed) {
-                // §13.15 (M7.3): вишлист сохранён, токен погашен — форма закрыта, именинник
+                // вишлист сохранён, токен погашен — форма закрыта, именинник
                 // может запросить новую ссылку (self-service-перевыпуск). Спойлеров нет:
                 // ни имени, ни вишлист-данных в consumed-состоянии не рендерим.
                 model.addAttribute("consumed", true)
             } else {
                 model.addAttribute("closed", true)
             }
-            // §13.16 (M7.4): баннер «чужой сессии» — на всех ветках с валидным токеном
+            // баннер «чужой сессии» — на всех ветках с валидным токеном
             // (консистентно: форма / consumed / closed); аноним — блок не рендерится.
             addForeignSessionWarning(authenticatedEmail, data, model)
             "public/wish"
@@ -100,10 +100,7 @@ class WishController(
 
     /**
      * HTMX-сабмит формы: валидное сохранение → success-фрагмент; невалидный токен / закрытый
-     * статус / погашенный токен / GIFT без текста → соответствующий фрагмент (перерисовка формы
-     * сохраняет введённое; если к моменту POST форма уже закрыта — closed-состояние вместо
-     * перерисовки, MINOR-3 ревью M3; если токен погашен (§13.15/M7.3) — consumed-состояние
-     * «Пожелание уже сохранено» с кнопкой перевыпуска).
+     * статус / погашенный токен / GIFT без текста → соответствующий фрагмент (перерисовка формы сохраняет введённое, если к моменту POST форма уже закрыта, closed-состояние вместо перерисовки, если токен погашен, consumed-состояние «Пожелание уже сохранено» с кнопкой перевыпуска).
      */
     @PostMapping("/wish/{token}")
     fun submitWish(
@@ -114,7 +111,7 @@ class WishController(
     ): String {
         model.addAttribute("token", token)
         if (binding.hasErrors() || form.wishType == WishType.NONE) {
-            // Пустой/некорректный выбор или NONE (значение крона M4, не человека) — ошибка формы.
+            // Пустой/некорректный выбор или NONE (значение крона, не человека) — ошибка формы.
             return rerenderFormWithError(token, model, SELECT_WISH_TYPE_MESSAGE)
         }
         return try {
@@ -131,7 +128,7 @@ class WishController(
             model.addAttribute("closed", true)
             CONTENT_VIEW
         } catch (e: WishTokenConsumedException) {
-            // §13.15 (M7.3): токен погашен — «Пожелание уже сохранено. Ссылка больше не
+            // токен погашен — «Пожелание уже сохранено. Ссылка больше не
             // действует» + кнопка «Запросить новую ссылку» (данные вишлиста не меняются).
             model.addAttribute("consumed", true)
             CONTENT_VIEW
@@ -139,7 +136,7 @@ class WishController(
     }
 
     /**
-     * Self-service-запрос новой вишлист-ссылки (§13.15, M7.3): публичный
+     * Self-service-запрос новой вишлист-ссылки: публичный
      * `POST /wish/{token}/request-new` с погашенного токена — новый magic_token + TTL,
      * consumed → NULL, письмо имениннику с новой ссылкой (outbox WISH_REQUEST, remind_no + 1).
      * Rate-limit — существующий бакет префикса `/wish/` (RateLimitFilter.isWishPath); CSRF — скрытое
@@ -168,10 +165,8 @@ class WishController(
     /**
      * Перерисовка формы с ошибкой: подгружает имя/дату для фрагмента; если токен уже
      * недействителен (истёк между GET и POST) — показывает ошибку токена вместо формы;
-     * если токен погашен (§13.15/M7.3: конкурентный сабмит успел сохранить вишлист между
-     * GET и POST, либо crafted POST) — consumed-состояние ВМЕСТО перерисовки формы;
-     * если форма уже ЗАКРЫТА (статус сменился между GET и POST, либо crafted POST с
-     * невалидным wishType на закрытое событие — MINOR-3 ревью M3) — показывает closed-состояние
+     * если токен погашен (конкурентный сабмит успел сохранить вишлист между GET и POST, либо crafted POST) — consumed-состояние ВМЕСТО перерисовки формы;
+     * если форма уже ЗАКРЫТА (статус сменился между GET и POST, либо crafted POST с невалидным wishType на закрытое событие) — показывает closed-состояние
      * («Приём пожеланий закрыт») ВМЕСТО перерисовки формы. Шаблон public/wish :: content рендерит
      * форму только при `closed == null and consumed == null`, поэтому радиокнопки/textarea
      * в ответе отсутствуют.
@@ -198,7 +193,7 @@ class WishController(
     }
 
     /**
-     * §13.16 (M7.4): атрибуты баннера «чужой сессии» на публичной вишлист-странице.
+     *: атрибуты баннера «чужой сессии» на публичной вишлист-странице.
      *
      * Баннер рендерится ТОЛЬКО если: (1) запрос аутентифицирован (не анонимный —
      * [AnonymousAuthenticationToken] отброшен), и (2) пользователь не является привязанным

@@ -35,7 +35,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты CSV-импорта коллег (PLAN.md §5 M2): валидный файл → N импортировано
+ * Интеграционные тесты CSV-импорта коллег: валидный файл → N импортировано
  * (member + invite_token + письмо), битые строки → отчёт с номерами строк (частичный импорт),
  * превышение лимита строк → отказ, не-ADMIN → 403.
  *
@@ -199,7 +199,7 @@ class MemberImportTest {
     }
 
     @Test
-    fun `пустые строки в файле - отчёт показывает оригинальные номера строк (MINOR-2)`() {
+    fun `пустые строки в файле - отчёт показывает оригинальные номера строк`() {
         val admin = createUser("imp-blank-${UUID.randomUUID()}@example.com")
         val session = login(admin.email)
         val ws = createWorkspace(session, "Импорт ${UUID.randomUUID()}")
@@ -207,7 +207,7 @@ class MemberImportTest {
 
         // Позиции строк файла: 1 — заголовок; 2 — валидная; 3 — ПУСТАЯ; 4 — битая
         // (пустое display_name). Отчёт обязан показать оригинальный номер строки 4,
-        // а не «сжатый» 3 (баг MINOR-2: нумерация по списку без пустых строк).
+        // а не «сжатый» 3 (баг: нумерация по списку без пустых строк).
         val csv = "display_name,birth_date,email\n" +
             "Валий Коллегин,1990-05-15,$goodEmail\n" +
             "\n" +

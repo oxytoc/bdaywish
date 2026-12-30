@@ -21,7 +21,7 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: true
 
-  # Multipart-лимиты (MINOR-5 ревью M2): транспортный guard для CSV-импорта — ДОЛЖНЫ быть
+  # Multipart-лимиты: транспортный guard для CSV-импорта — ДОЛЖНЫ быть
   # ≥ app.members.csv-max-bytes (1 МБ), иначе Spring обрывает файл РАНЬШЕ контроллера и
   # friendly-сообщение («Файл больше N») не показывается (MaxUploadSizeExceededException
   # → @ExceptionHandler в MemberController). Если поднимаете app.members.csv-max-bytes —
@@ -50,7 +50,7 @@ spring:
           ssl:
             # Implicit SSL (при подключении) — переключается env MAIL_SSL_ENABLE.
             enable: ${MAIL_SSL_ENABLE:false}
-          # Таймауты внешнего I/O (ревью M4, MINOR-6): зависший SMTP не должен блокировать
+          # Таймауты внешнего I/O: зависший SMTP не должен блокировать
           # насовсем однопоточный планировщик (крон дней рождения + poll outbox'а) —
           # соединение/чтение/запись по 10с (свойства JavaMail).
           connectiontimeout: 10000
@@ -79,46 +79,46 @@ management:
       show-details: when_authorized
   health:
     mail:
-      # SMTP-отправка — opt-in (app.email.provider=smtp, M4): MAIL_HOST обретает смысл
+      # SMTP-отправка — opt-in (app.email.provider=smtp): MAIL_HOST обретает смысл
       # только с provider=smtp; MailHealthIndicator оставлен выключенным, чтобы health
       # не уходил в DOWN без настроенного SMTP (иначе — включите вместе с provider=smtp).
       enabled: false
 
-# Rate limiting публичных форм (PLAN §5 M1, §7): POST-запросы в минуту на IP+path,
+# Rate limiting публичных форм: POST-запросы в минуту на IP+path,
 # sliding window 60s, фильтр config/RateLimitFilter. Single-instance in-memory;
-# при нескольких инстансах (M6) — внешний стор (Redis). См. KDoc RateLimitProperties.
+# при нескольких инстансах — внешний стор (Redis). См. KDoc RateLimitProperties.
 app:
   rate-limit:
     register-per-minute: 5
     login-per-minute: 10
     forgot-password-per-minute: 5
-    # /invite/{token} (claim-flow, M2): GET и POST в минуту на IP (перебор токенов — через GET).
+    # /invite/{token} (claim-flow): GET и POST в минуту на IP (перебор токенов — через GET).
     invite-per-minute: 10
-    # /wish/{token} (вишлист-форма, M3): GET и POST в минуту на IP (перебор magic-токенов — через GET).
+    # /wish/{token} (вишлист-форма): GET и POST в минуту на IP (перебор magic-токенов — через GET).
     wish-per-minute: 10
-    # /pay/{token} (взнос без логина, M5): GET и POST в минуту на IP (перебор payment-токенов — через GET).
+    # /pay/{token} (взнос без логина): GET и POST в минуту на IP (перебор payment-токенов — через GET).
     pay-per-minute: 10
-    # POST /resend-verification (M4): повторная отправка письма верификации в минуту на IP.
+    # POST /resend-verification: повторная отправка письма верификации в минуту на IP.
     resend-verification-per-minute: 3
-    # POST /resend-verification-email (M10.3): публичная повторная отправка письма
+    # POST /resend-verification-email: публичная повторная отправка письма
     # верификации без логина в минуту на IP (отдельный бакет, не общий с register).
     resend-verification-email-per-minute: 3
     # Жёсткий bound на число ключей счётчиков (IP|path) в памяти процесса (KDoc
-    # RateLimitProperties.maxKeys; ревью M1.3 MINOR-3): при превышении RateLimitFilter
+    # RateLimitProperties.maxKeys): при превышении RateLimitFilter
     # чистит stale-ключи / evict'ит самые старые по last-hit.
     max-keys: 10000
-  # Коллеги (M2): лимиты CSV-импорта.
+  # Коллеги: лимиты CSV-импорта.
   members:
     csv-max-rows: 500      # максимум строк данных (без заголовка); превышение → отказ импорта
     csv-max-bytes: 1048576 # максимум размера файла (1 МБ)
-  # Разработчик (нижний футер, M10.6): имя/email для строки «Разработчик: ...».
+  # Разработчик (нижний футер): имя/email для строки «Разработчик: ...».
   # Пусто (дефолт) — строка футера скрывается: контактов оператора пока нет, вымышленные
   # подставлять нельзя; правовые плейсхолдеры [УКАЗАТЬ] живут на /terms и /privacy.
   # Заполняется через окружение (APP_DEVELOPER_NAME / APP_DEVELOPER_EMAIL).
   developer:
     name: ${APP_DEVELOPER_NAME:}
     email: ${APP_DEVELOPER_EMAIL:}
-  # Планировщик (M4): cron дней рождения + «утреннее» окно по локальному TZ команды.
+  # Планировщик: cron дней рождения + «утреннее» окно по локальному TZ команды.
   # Значения — ДЕФОЛТЫ для динамического планировщика (BirthdayCronScheduler):
   # настройки БД (app_settings: scheduler.cron / scheduler.morning-hour / scheduler.enabled)
   # перекрывают их и применяются без рестарта (UI /admin/scheduler).
@@ -133,15 +133,15 @@ app:
     # дефолт динамического триггера BirthdayCronScheduler (перекрывается настройкой БД scheduler.cron)
   email:
     # stub — dev-заглушки (LoggingEmailSender / StubNotificationDelivery, маскированный лог);
-    # smtp — реальная отправка через spring.mail.* (SmtpEmailSender / SmtpNotificationDelivery, M4, §9).
+    # smtp — реальная отправка через spring.mail.* (SmtpEmailSender / SmtpNotificationDelivery).
     provider: ${APP_EMAIL_PROVIDER:stub}
-    from: ${MAIL_FROM:}      # явный адрес отправителя (§9); пусто → spring.mail.username
+    from: ${MAIL_FROM:}      # явный адрес отправителя; пусто → spring.mail.username
   notification:
-    poll-seconds: 60                                     # интервал опроса outbox'а sender'ом (§4.6)
-    max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback, §8)
-    base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (§6: https://{domain}/wish/{token})
+    poll-seconds: 60                                     # интервал опроса outbox'а sender'ом
+    max-attempts: 5                                      # попыток доставки до терминального ERROR (+ VK→Email fallback)
+    base-url: ${APP_BASE_URL:http://localhost:8080}      # внешний базис ссылок в уведомлениях (https://{domain}/wish/{token})
   security:
-    # Шифрование реквизитов at-rest (M6, PLAN §5 M6/§7): AES-256-GCM ключ (32 байта base64) для
+    # Шифрование реквизитов at-rest: AES-256-GCM ключ (32 байта base64) для
     # workspaces.payment_account/payment_bank_name + birthday_events.custom_payment_details.
     # Генерация: openssl rand -base64 32. ОБЯЗАТЕЛЕН под профилем prod (fail-fast на старте —
     # FieldEncryption); пусто в dev — шифрование выключено (plaintext, log.warn). Невалидный

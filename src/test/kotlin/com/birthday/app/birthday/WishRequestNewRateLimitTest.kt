@@ -34,7 +34,7 @@ import java.util.UUID
 
 /**
  * Rate-limit публичного self-service-перевыпуска вишлист-ссылки `POST /wish/{token}/request-new`
- * (PLAN.md §5 M7.3, §13.15): эндпоинт попадает в СУЩЕСТВУЮЩИЙ бакет `/wish/`
+ *: эндпоинт попадает в СУЩЕСТВУЮЩИЙ бакет `/wish/`
  * ([com.birthday.app.config.RateLimitFilter.isWishPath] — префикс, ключ только IP): отдельные
  * лимиты не вводятся. Лимит занижен до 2/мин @TestPropertySource (паттерн RateLimitTest —
  * свой контекст, состояние фильтра не пересекается с другими классами); часы фильтра —

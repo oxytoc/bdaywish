@@ -15,9 +15,9 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
- * Health-эндпоинт (M1.2, пункт ревью «a»): при пустом MAIL_HOST MailHealthIndicator
+ * Health-эндпоинт (пункт ревью «a»): при пустом MAIL_HOST MailHealthIndicator
  * ронял health в DOWN → 503. Отключён через `management.health.mail.enabled: false`
- * (MAIL_HOST обретает смысл в M4) → GET /actuator/health анониму даёт 200 UP.
+ * (MAIL_HOST обретает смысл) → GET /actuator/health анониму даёт 200 UP.
  */
 @SpringBootTest
 @AutoConfigureMockMvc

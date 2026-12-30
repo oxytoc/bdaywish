@@ -50,28 +50,28 @@ import java.util.UUID
 
 /**
  * Интеграционные тесты одноразового magic_token вишлиста и перевыпуска ссылки
- * (PLAN.md §5 M7.3, §13.15, дефект §0.2 п.4 / UI 15): токен гасится после первого
+ * (дефект / UI 15): токен гасится после первого
  * успешного сохранения вишлиста (`magic_token_consumed_at`, V10); изменение пожелания —
  * только по новой ссылке.
  *
  * Сценарии:
  * - consumed-форма: GET/POST по погашенному токену → «Пожелание уже сохранено. Ссылка
- *   больше не действует» + кнопка «Запросить новую ссылку», данные вишлиста НЕ меняются,
- *   спойлеров нет (anti-spoiler путь (a): ни treasurer'а, ни текста вишлиста);
+ * больше не действует» + кнопка «Запросить новую ссылку», данные вишлиста НЕ меняются,
+ * спойлеров нет (anti-spoiler путь (a): ни treasurer'а, ни текста вишлиста);
  * - self-service-перевыпуск `POST /wish/{token}/request-new`: новый magic_token + TTL
- *   (внешняя граница event_date + 3 дня сохраняется), consumed → NULL, WISH_REQUEST
- *   имениннику в outbox (следующий remind_no серии, письмо содержит ссылку НОВОГО токена);
- *   новая ссылка работает (GET/POST), старая — нет;
+ * (внешняя граница event_date + 3 дня сохраняется), consumed → NULL, WISH_REQUEST
+ * имениннику в outbox (следующий remind_no серии, письмо содержит ссылку НОВОГО токена);
+ * новая ссылка работает (GET/POST), старая — нет;
  * - defensive-гейты: request-new по непогашенному токену отклоняется, по токену события
- *   вне WISH_* — отклоняется; истёкший TTL — верхняя граница и для перевыпуска;
+ * вне WISH_* — отклоняется; истёкший TTL — верхняя граница и для перевыпуска;
  * - admin-перевыпуск `POST /workspaces/{id}/events/{eid}/resend-wish-link`: новый токен
- *   + WISH_REQUEST с remind_no + 1, повторные перевыпуски не плодят дубли outbox
- *   (серия remind_no, уникат V7); не-ADMIN / чужой workspace → 403; FUNDRAISING → ошибка;
- *   истёкший TTL (eventDate ≥ 3 дней в прошлом) → flash-ошибка, токен/outbox не тронуты
- *   (M-2 ревью);
- * - регрессия 7.2 (§13.21): вишлист в окне + treasurer → сразу FUNDRAISING, токен
- *   погашен, но форма закрывается СТАТУСОМ («Приём пожеланий закрыт», без кнопки
- *   перевыпуска) — приоритет статус-гейта над consumed.
+ * + WISH_REQUEST с remind_no + 1, повторные перевыпуски не плодят дубли outbox
+ * (серия remind_no, уникат V7); не-ADMIN / чужой workspace → 403; FUNDRAISING → ошибка;
+ * истёкший TTL (eventDate ≥ 3 дней в прошлом) → flash-ошибка, токен/outbox не тронуты
+ * (M-2 ревью);
+ * - регрессия 7.2: вишлист в окне + treasurer → сразу FUNDRAISING, токен
+ * погашен, но форма закрывается СТАТУСОМ («Приём пожеланий закрыт», без кнопки
+ * перевыпуска) — приоритет статус-гейта над consumed.
  *
  * События создаются ВРУЧНУГ через репозиторий; `event_date` = завтра (внешний TTL
  * event_date + 3 дня не истёк, окно сбора открыто при реальных часах — MutableClock
@@ -184,7 +184,7 @@ class WishLinkResendTest {
     fun `погашенный токен с истёкшим TTL - «Ссылка недействительна или устарела» (внешняя граница сохранена)`() {
         val ws = newWorkspaceRaw()
         val bday = newMemberRaw(ws.id!!, "Именинник")
-        // токен погашен, но TTL истёк (event_date + 3 дня — верхняя граница, §5 M7.3 п.4)
+        // токен погашен, но TTL истёк (event_date + 3 дня, верхняя граница)
         val event = newEventRaw(
             ws.id!!, bday.id!!, BirthdayEventStatus.WISH_RECEIVED,
             expiresAt = Instant.now().minusSeconds(3600),
@@ -409,7 +409,7 @@ class WishLinkResendTest {
         eventService.saveWish(reload(eventB.id!!).magicToken, WishType.MONEY, null)
         val oldToken = reload(eventB.id!!).magicToken
 
-        // админ workspace A перевыпускает ссылку события workspace B → 403 (изоляция, правило 1)
+        // админ workspace A перевыпускает ссылку события workspace B → 403 (изоляция)
         mockMvc.perform(
             post("/workspaces/${wsB.id}/events/${eventB.id}/resend-wish-link").session(sessionA).with(csrf())
         )
@@ -482,7 +482,7 @@ class WishLinkResendTest {
     }
 
     // ------------------------------------------------------------------
-    // Регрессия 7.2 (§13.21) + приоритет статус-гейта над consumed
+    // Регрессия 7.2 + приоритет статус-гейта над consumed
     // ------------------------------------------------------------------
 
     @Test
@@ -491,14 +491,14 @@ class WishLinkResendTest {
         val bday = newMemberRaw(ws.id!!, "Именинник")
         val treasurer = newMemberRaw(ws.id!!, "Казначей")
         // event_date = завтра: окно сбора открыто (daysUntil ≤ startFundraisingDaysBefore=7
-        // при реальных часах — формула крона §10/§13.5), treasurer назначен.
+        // при реальных часах — формула крона), treasurer назначен.
         val event = newEventRaw(
             ws.id!!, bday.id!!, BirthdayEventStatus.WISH_REQUESTED,
             eventDate = LocalDate.now().plusDays(1),
         )
         setTreasurer(event.id!!, treasurer.id!!)
 
-        // сохранение вишлиста → НЕМЕДЛЕННЫЙ старт сбора (M7.2, §13.21) + токен погашен (M7.3)
+        // сохранение вишлиста → НЕМЕДЛЕННЫЙ старт сбора + токен погашен
         eventService.saveWish(reload(event.id!!).magicToken, WishType.MONEY, null)
 
         val saved = reload(event.id!!)
@@ -514,7 +514,7 @@ class WishLinkResendTest {
             // definitive-признак: consumed-блок (сообщение + форма перевыпуска) не отрендерен
             .andExpect(content().string(not(containsString("Пожелание уже сохранено. Ссылка больше не действует"))))
 
-        // POST по тому же токену — тоже статусное закрытие (приоритет статус-гейта, §13.15)
+        // POST по тому же токену — тоже статусное закрытие (приоритет статус-гейта)
         mockMvc.perform(
             post("/wish/${saved.magicToken}").with(csrf()).param("wishType", "GIFT").param("wishText", "текст")
         )

@@ -32,7 +32,7 @@ class SyncRateLimiter(private val clock: Clock) {
      * Засчитывает попытку запуска синхронизации команды [workspaceId].
      *
      * @return `true` — прогон разрешён (последний был больше [WINDOW_MILLIS] назад или не было);
-     *         `false` — лимит исчерпан (вызывающий показывает дружелюбное сообщение, не ошибку).
+     * `false` — лимит исчерпан (вызывающий показывает дружелюбное сообщение, не ошибку).
      */
     fun tryAcquire(workspaceId: Long): Boolean {
         val now = clock.millis()
@@ -48,7 +48,7 @@ class SyncRateLimiter(private val clock: Clock) {
         return allowed
     }
 
-    /** Удаляет записи, чей последний прогон старше окна (hard-bound на размер карты). */
+    /** Удаляет записи, чей последний прогон старше окна (чистка по устаревшим записям, не hard-cap). */
     private fun evictStale(now: Long) {
         val cutoff = now - WINDOW_MILLIS
         lastRunAt.entries.removeIf { it.value <= cutoff }
@@ -58,7 +58,7 @@ class SyncRateLimiter(private val clock: Clock) {
         /** Окно лимита — 60 секунд (как лимиты публичных форм). */
         const val WINDOW_MILLIS = 60_000L
 
-        /** Жёсткий bound на число ключей (по одному на команду); при превышении — чистка stale-ключей. */
+        /** Порог, после которого запускается чистка stale-ключей (не жёсткий bound: карта ограничена числом активных команд). */
         const val MAX_KEYS = 10_000
     }
 }

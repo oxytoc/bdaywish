@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Positive
  * Форма передачи прав администратора команды (`/workspaces/{id}/transfer-admin`) — только ADMIN.
  *
  * [targetMemberId] — коллега этого workspace, повышаемый до ADMIN; должен быть заявлен
- * (`userId != null`) и не совпадать с.actor'ом — проверки в
+ * (`userId != null`) и не совпадать.actor'ом — проверки в
  * [com.birthday.app.tenant.service.WorkspaceService.transferAdmin].
  * [demoteSelf] — «передать права и стать участником»: понижение actor'а до MEMBER после
  * повышения цели (гард «последний ADMIN» сохраняется порядком операций — цель уже ADMIN

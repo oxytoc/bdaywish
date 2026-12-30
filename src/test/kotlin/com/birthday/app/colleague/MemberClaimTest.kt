@@ -36,7 +36,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты claim-flow `/invite/{token}` (PLAN.md §5 M2, §6 сценарий 2, §13.1):
+ * Интеграционные тесты claim-flow `/invite/{token}`:
  * форма активации, создание User (BCrypt, email_verified=true, consent_given_at) + привязка
  * member + погашение invite_token (одноразовость), повторное использование/невалидный токен,
  * consent=false, короткий пароль, VK-стаб (claim и профиль), и полный flow «существующий email →
@@ -215,7 +215,7 @@ class MemberClaimTest {
     }
 
     @Test
-    fun `аутентифицированный claim - неположительный vkUserId отклоняется, member не привязан (MINOR-1)`() {
+    fun `аутентифицированный claim - неположительный vkUserId отклоняется, member не привязан`() {
         val ws = createWorkspaceRaw()
         val email = "authvk-${UUID.randomUUID()}@example.com"
         val token = "tok-${UUID.randomUUID()}"

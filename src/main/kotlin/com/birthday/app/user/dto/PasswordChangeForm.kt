@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
 /**
- * Форма смены пароля в профиле (M10.2): текущий пароль (подтверждение владением),
+ * Форма смены пароля в профиле: текущий пароль (подтверждение владением),
  * новый пароль (мин. 8 символов — как в [RegisterForm]) и подтверждение.
  */
 data class PasswordChangeForm(

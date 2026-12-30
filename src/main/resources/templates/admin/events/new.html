@@ -14,10 +14,10 @@
             <form th:action="@{/workspaces/{id}/events/new(id=${workspaceId})}"
                   th:object="${form}" method="post" class="space-y-4">
 
-                <!-- M8.3: общий блок ошибок (shared/forms/errors) -->
+                <!-- общий блок ошибок (shared/forms/errors) -->
                 <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <!-- M8.3: поля через shared/forms/field (slot — select с th:each-опциями / input) -->
+                <!-- поля через shared/forms/field (slot — select с th:each-опциями / input) -->
                 <label th:replace="~{shared/forms/field :: field('Именинник', 'birthdayMemberId', ~{:: birthdayMemberControl}, null, null)}">
                     <th:block th:fragment="birthdayMemberControl">
                         <select th:field="*{birthdayMemberId}" class="select select-bordered w-full" required>
@@ -43,7 +43,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

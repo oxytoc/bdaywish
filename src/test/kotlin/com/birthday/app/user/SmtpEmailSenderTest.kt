@@ -11,7 +11,7 @@ import org.springframework.mail.SimpleMailMessage
 import org.springframework.mail.javamail.JavaMailSender
 
 /**
- * Юнит-тесты [SmtpEmailSender] (PLAN.md §5 M4, §9): формирование писем (верификация/сброс/инвайт)
+ * Юнит-тесты [SmtpEmailSender]: формирование писем (верификация/сброс/инвайт)
  * через мок [JavaMailSender] — живая SMTP-проверка отложена до появления кредшелов (нет тестового
  * SMTP-сервера). Покрытие: состав письма (to/тема/текст со ссылкой), разрешение адреса отправителя
  * (app.email.from → fallback на spring.mail.username), и что отказ SMTP НЕ роняет бизнес-операцию

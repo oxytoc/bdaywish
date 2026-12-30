@@ -10,12 +10,12 @@
             <h1 class="card-title text-xl">Регистрация</h1>
 
             <form th:action="@{/register}" th:object="${form}" method="post" class="space-y-4">
-                <!-- M8.3: общий блок ошибок (shared/forms/errors). Перечисление полей в прежнем
+                <!-- общий блок ошибок (shared/forms/errors). Перечисление полей в прежнем
                      условии эквивалентно #fields.hasErrors('*') — fullName не валидируется,
-                     глобальных reject() нет (PLAN §8.4). alert внутри <form th:object>. -->
+                     глобальных reject() нет. alert внутри <form th:object>. -->
                 <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <!-- M8.3: поля через shared/forms/field (slot контрола + span ошибок + hint) -->
+                <!-- поля через shared/forms/field (slot контрола + span ошибок + hint) -->
                 <label th:replace="~{shared/forms/field :: field('Email', 'email', ~{:: emailControl}, null, null)}">
                     <th:block th:fragment="emailControl">
                         <input type="email" th:field="*{email}" class="input input-bordered w-full"
@@ -45,7 +45,7 @@
                 </label>
 
                 <!-- Согласие на обработку ПДн (152-ФЗ) — обязательное поле.
-                     M6b3b: ссылка на политику конфиденциальности — рядом с чекбоксом,
+ссылка на политику конфиденциальности — рядом с чекбоксом,
                      вне <label> (клик по ссылке внутри label переключал бы чекбокс).
                      НЕ переведено на checkField: между чекбоксом и span ошибок находится <p> со
                      ссылкой — checkField рендерит label+ошибку подряд, структура иная. -->
@@ -72,7 +72,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

@@ -31,7 +31,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты регистрации (PLAN.md §5 M1.2, §7): создание User с BCrypt-хэшем,
+ * Интеграционные тесты регистрации: создание User с BCrypt-хэшем,
  * согласием 152-ФЗ (consentGivenAt), флагом emailVerified=false и токеном EMAIL_VERIFY
  * (хэш в БД, TTL ~24ч). Плюс серверная валидация формы (невалидный email, короткий пароль,
  * отсутствие пароля, consent=false, дубль email, несовпадение паролей).
@@ -230,7 +230,7 @@ class RegistrationTest {
 
     @Test
     fun `регистрация - пароль длиннее 72 байт (кириллица) отклоняется с ошибкой поля, а не 500`() {
-        // M2: 37 кириллических символов = 74 байта UTF-8 > лимита BCrypt (72 байта).
+        // 37 кириллических символов = 74 байта UTF-8 > лимита BCrypt (72 байта).
         // @Size считает СИМВОЛЫ, поэтому байтовую длину проверяет контроллер.
         val password = "я".repeat(37)
         assertThat(password.toByteArray(StandardCharsets.UTF_8)).hasSize(74)

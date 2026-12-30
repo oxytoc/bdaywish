@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
 /**
- * Форма регистрации (PLAN.md §5 M1.2, 152-ФЗ).
+ * Форма регистрации (152-ФЗ).
  *
  * [consent] — обязательное согласие на обработку персональных данных;
  * без него форма не проходит валидацию (сообщение «Необходимо согласие на обработку ПДн»).

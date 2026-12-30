@@ -10,9 +10,9 @@ import jakarta.validation.constraints.Size
  *
  * Все поля опциональны:
  * - `treasurerMemberId` — null/пусто → treasurer не назначен; именинник события treasurer'ом
- *   быть не может ( BirthdayMemberTreasurerException);
+ * быть не может ( BirthdayMemberTreasurerException);
  * - реквизиты — per-field override Реквизитов workspace: пустые поля → fallback на реквизиты
- *   команды (PaymentDetailsResolver); длина — не более 200 символов.
+ * команды (PaymentDetailsResolver); длина — не более 200 символов.
  *
  * Способ оплаты — только СБП: `paymentMethod` ∈ {`""`, `"PHONE_SBP"`} (валидируется
  * контроллером). Legacy-`CARD` в БД отображается как есть (read-only), новый выбор не

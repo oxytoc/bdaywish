@@ -28,7 +28,7 @@ import java.time.ZonedDateTime
  *
  * **Права:** только ADMIN этой команды (изоляция — [WorkspaceService.roleInWorkspace]:
  * не-member / MEMBER → [AccessDeniedException] → 403; rate-limit-consuming запросов
- * от не-админов не происходит — проверка прав идёт первой).
+ * не-админов не происходит — проверка прав идёт первой).
  */
 @Service
 class WorkspaceSyncService(

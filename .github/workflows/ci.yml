@@ -1,10 +1,10 @@
 # ============================================================
-# CI — quality gate: compile + test (PLAN.md §5 M6, §11).
+# CI — quality gate: compile + test.
 #
 # ВНИМАНИЕ: репозиторий пока ЛОКАЛЬНЫЙ (git remote пуст) — workflow
 # НЕ активен. Он заработает автоматически при первом пуше на GitHub
 # (ветка main + PR в main): GitHub Actions подхватит файл из .github/.
-# До этого момента файл — задел на будущее (см. также PLAN.md, M6b3a).
+# До этого момента файл — задел на будущее.
 #
 # Что делает:
 #   * JDK 21 (Temurin) — совпадает с toolchain build.gradle.kts и

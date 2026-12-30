@@ -9,9 +9,9 @@ import org.springframework.data.jpa.repository.Query
 import java.time.LocalDate
 
 /**
- * Репозиторий событий дня рождения (PLAN.md §4.4, §5 M3).
+ * Репозиторий событий дня рождения.
  * Все finders, кроме поиска по magic_token, обязательным образом фильтруют по workspaceId —
- * изоляция мультитенантности на уровне репозиториев (AGENTS.md, правило 1; RLS не используем).
+ * изоляция мультитенантности на уровне репозиториев (AGENTS.md, RLS не используем).
  *
  * Поиск по `magicToken` — единственный легальный «глобальный» доступ: публичный `/wish/{token}`
  * не знает workspace (паттерн `WorkspaceMemberRepository.findByInviteToken`).
@@ -34,7 +34,7 @@ interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findByWorkspaceIdAndIdForUpdate(workspaceId: Long, id: Long): BirthdayEvent?
 
-    /** События workspace в заданном статусе (оконная логика крона — M4). */
+    /** События workspace в заданном статусе (оконная логика крона). */
     fun findByWorkspaceIdAndStatus(workspaceId: Long, status: BirthdayEventStatus): List<BirthdayEvent>
 
     /** Публичный поиск по токену вишлист-формы (GET-просмотр; без лока — лок вне транзакции падает). */
@@ -44,7 +44,7 @@ interface BirthdayEventRepository : JpaRepository<BirthdayEvent, Long> {
      * Тот же поиск по [findByMagicToken], но с pessimistic-локом строки (`SELECT ... FOR UPDATE`).
      * Использовать ТОЛЬКО внутри активной транзакции (@Transactional сервиса): сериализует
      * параллельные сабмиты/перевыпуски одного токена — второй ждёт коммита первого и видит
-     * актуальную строку. Токен одноразовый (§13.15, M7.3): успешный saveWish гасит его
+     * актуальную строку. Токен одноразовый: успешный saveWish гасит его
      * (`magic_token_consumed_at`, V10); повторный сабмит погашенного токена отклоняется
      * ([com.birthday.app.birthday.service.WishTokenConsumedException]), перевыпуск
      * ([com.birthday.app.birthday.service.EventService.requestNewWishLink]) заменяет значение

@@ -10,11 +10,11 @@ import org.hibernate.annotations.CreationTimestamp
 import java.time.Instant
 
 /**
- * Учётная запись (таблица `users`, PLAN.md §4.1, миграция V1).
+ * Учётная запись (таблица `users`, миграция V1).
  *
- * Пароль хранится только в виде BCrypt-хэша ([passwordHash], решение §13).
+ * Пароль хранится только в виде BCrypt-хэша ([passwordHash]).
  * [consentGivenAt] — согласие на обработку ПДн (152-ФЗ), ставится самим пользователем.
- * [lastActiveWorkspaceId] — bigint БЕЗ FK (цикл: workspaces создаётся в V2, PLAN.md §4).
+ * [lastActiveWorkspaceId] — bigint БЕЗ FK (цикл: workspaces создаётся в V2).
  */
 @Entity
 @Table(name = "users")

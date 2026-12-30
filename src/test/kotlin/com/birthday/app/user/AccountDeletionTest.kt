@@ -38,11 +38,10 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * Интеграционные тесты удаления аккаунта (PLAN.md §5 M6, §13.12 — кнопка «Удалить аккаунт»
- * в профиле):
+ * Интеграционные тесты удаления аккаунта (кнопка «Удалить аккаунт» в профиле):
  * - учётка удаляется; `auth_tokens` — каскадом (V4 ON DELETE CASCADE);
  * - записи-коллеги в командах ОСТАЮТСЯ (workspace_members.user_id → NULL, V3 SET NULL) —
- *   данные команды не сносит удаление аккаунта (§13.12: для этого — удаление workspace);
+ * данные команды не сносит удаление аккаунта (для этого, удаление workspace);
  * - живые сессии гасятся (включая текущую) — следующий запрос анонимный → /login;
  * - UI: POST `/profile/delete` → 302 `/login?account-deleted`, пользователь удалён.
  */
@@ -90,7 +89,7 @@ class AccountDeletionTest {
         assertThat(leftover.userId).isNull()
         assertThat(leftover.displayName).isEqualTo(member.displayName)
 
-        // Workspace не тронут (удаление аккаунта ≠ удаление команды, §13.12)
+        // Workspace не тронут (удаление аккаунта ≠ удаление команды)
         assertThat(workspaceRepository.findById(ws.id!!)).isPresent
     }
 

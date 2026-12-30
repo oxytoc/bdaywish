@@ -6,12 +6,12 @@ import org.springframework.context.annotation.Conditional
 import org.springframework.stereotype.Component
 
 /**
- * Dev-заглушка VK-отправки (пустой `vk.community-token` — PLAN.md §5 M4, §8): НЕ шлёт реально,
+ * Dev-заглушка VK-отправки (пустой `vk.community-token`): НЕ шлёт реально,
  * а логирует факт отправки. Активна через [VkTokenAbsentCondition] (взаимное исключение с
  * [RealVkApi]).
  *
  * **Тело сообщения НЕ логируется** — в нём содержит ссылка вишлист-формы с `magic_token`
- * (правило 4 AGENTS.md / PLAN §7): логируются только `vkUserId` и факт заглушки. Это безопасно
+ * (правило 4 AGENTS.md): логируются только `vkUserId` и факт заглушки. Это безопасно
  * в любом профиле (полные токены не утекают в логи ни при dev, ни при prod).
  */
 @Component

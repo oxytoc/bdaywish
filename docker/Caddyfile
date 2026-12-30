@@ -19,7 +19,7 @@
     email {$ACME_EMAIL:admin@localhost}
 }
 
-# Fail-fast (M6b2): site-address БЕЗ дефолта localhost — пустой DOMAIN (env не задан)
+# Fail-fast: site-address БЕЗ дефолта localhost — пустой DOMAIN (env не задан)
 # даёт пустой site-address и Caddy падает на старте ВМЕСТО молчаливого сервинга
 # localhost. Эшелон 2 для пути `make docker-up` в обход scripts/run.sh (эшелон 1 —
 # проверка DOMAIN в run.sh prod). Dev-путь не затронут: Caddyfile.dev имеет

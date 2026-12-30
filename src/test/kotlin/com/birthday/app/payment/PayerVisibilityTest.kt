@@ -52,28 +52,27 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты M7.5 (PLAN.md §5 M7.5, §0.2 дефект 6): видимость взносов для
+ * Интеграционные тесты (дефект 6): видимость взносов для
  * плательщика + уведомление treasurer'а.
  *
  * - **markSent → TRANSFER_SENT treasurer'у**: outbox-запись В ТОЙ ЖЕ транзакции, ключ
- *   идемпотентности `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`;
- *   повторный markSent — без дублей (переход одноразовый + уникат V7); treasurer не назначен
- *   — enqueue пропускается, markSent не падает;
+ * идемпотентности `(event, treasurer, TRANSFER_SENT, remind_no = contribution_id)`;
+ * повторный markSent — без дублей (переход одноразовый + уникат V7); treasurer не назначен
+ * — enqueue пропускается, markSent не падает;
  * - **контент TRANSFER_SENT**: плательщик + сумма + имя именинника + ссылка на collections
- *   события; получатель — treasurer (NotificationContentBuilder.prepareTransferSent);
+ * события; получатель — treasurer (NotificationContentBuilder.prepareTransferSent);
  * - **дашборд «Мои взносы»** ([com.birthday.app.user.controller.DashboardController]):
- *   ссылка `/pay/{token}` для PENDING; взносы из ДРУГИХ workspace видны (не только активного);
- *   чужие взносы и COMPLETED-события — нет;
+ * ссылка `/pay/{token}` для PENDING; взносы из ДРУГИХ workspace видны (не только активного);
+ * чужие взносы и COMPLETED-события — нет;
  * - **anti-spoiler (b) регрессия**: именинник не видит ни своего сбора (detail/collections —
- *   403), ни чужих взносов на дашборде; будучи плательщиком в ДРУГОМ workspace — видит только
- *   их;
+ * 403), ни чужих взносов на дашборде; будучи плательщиком в ДРУГОМ workspace — видит только
+ * их;
  * - **деталь события**: карточка «Ваш взнос» только у плательщика (у member'а без взноса
- *   отсутствует); после SENT — «ожидает подтверждения treasurer'ом», ссылка `/pay` скрыта
- *   (одноразовость §13.10);
+ * отсутствует); после SENT — «ожидает подтверждения treasurer'ом», ссылка `/pay` скрыта
+ * (одноразовость);
  * - **«Напомнить» в коллекции**: PAYMENT_REMINDER с remind_no++ (серия 1, 2, ...), дедуп
- *   одного номера уникатом V7 + повтор со сдвинутым номером при коллизии (DUPLICATE — без
- *   дублей outbox, MINOR-1), права §13.7 (MEMBER / treasurer чужого сбора → 403; ADMIN —
- *   можно), не-PENDING — сообщение об ошибке без записи в outbox.
+ * одного номера уникатом V7 + повтор со сдвинутым номером при коллизии (DUPLICATE, без дублей outbox), права (MEMBER / treasurer чужого сбора → 403; ADMIN —
+ * можно), не-PENDING — сообщение об ошибке без записи в outbox.
  *
  * Паттерн — как CollectionManagementTest: реальный PostgreSQL (Testcontainers), MockMvc,
  * логин через POST /login → серверная сессия; триггеры @Scheduled выключены (test-yml).
@@ -140,7 +139,7 @@ class PayerVisibilityTest {
             ),
         ).isEqualTo(1)
 
-        // Повторный markSent (токен одноразовый, §13.10) — ALREADY_SENT, дублей нет
+        // Повторный markSent (токен одноразовый) — ALREADY_SENT, дублей нет
         assertThat(paymentService.markSent(contribution.paymentToken))
             .isEqualTo(MarkSentResult.ALREADY_SENT)
         assertThat(
@@ -193,7 +192,7 @@ class PayerVisibilityTest {
     }
 
     // ------------------------------------------------------------------
-    // Дашборд «Мои взносы» (§0.2 п.6)
+    // Дашборд «Мои взносы»
     // ------------------------------------------------------------------
 
     @Test
@@ -324,7 +323,7 @@ class PayerVisibilityTest {
     }
 
     // ------------------------------------------------------------------
-    // «Напомнить» в таблице сбора (§0.2 п.6, §13.7)
+    // «Напомнить» в таблице сбора
     // ------------------------------------------------------------------
 
     @Test
@@ -416,7 +415,7 @@ class PayerVisibilityTest {
         assertThat(dispatcher.enqueuePaymentReminder(s.event, s.payer, remindNo = 3)).isNotNull()
         assertThat(dispatcher.enqueuePaymentReminder(s.event, s.payer, remindNo = 4)).isNotNull()
 
-        // Сервис: честный DUPLICATE (не ложный REMINDED), дублей в outbox нет (MINOR-1)
+        // Сервис: честный DUPLICATE (не ложный REMINDED), дублей в outbox нет
         assertThat(
             paymentService.remindPayer(s.ws.id!!, s.event.id!!, s.payerContribution.id!!, s.adminUserId),
         ).isEqualTo(RemindResult.DUPLICATE)
@@ -443,7 +442,7 @@ class PayerVisibilityTest {
     }
 
     @Test
-    fun `collections — «Напомнить» — права доступа §13 — MEMBER и treasurer чужого сбора → 403, ADMIN — можно`() {
+    fun `collections — «Напомнить» — права доступа — MEMBER и treasurer чужого сбора → 403, ADMIN — можно`() {
         val s = setupCollection()
         val remindPath = remindPath(s, s.payerContribution.id!!)
 
@@ -451,7 +450,7 @@ class PayerVisibilityTest {
         mockMvc.perform(post(remindPath).session(s.memberSession).with(csrf()))
             .andExpect(status().isForbidden())
 
-        // Treasurer ДРУГОГО сбора — 403 (права §13.7: treasurer только ЭТОГО события)
+        // Treasurer ДРУГОГО сбора — 403 (права: treasurer только ЭТОГО события)
         val treasurer2User = createUser()
         val treasurer2 = newMember(s.ws.id!!, "Treasurer 2", LocalDate.of(1990, 4, 10), userId = treasurer2User.id)
         val bday2 = newMember(s.ws.id!!, "Именинник 2", LocalDate.of(1990, 5, 10))
@@ -492,7 +491,7 @@ class PayerVisibilityTest {
      * Workspace + ADMIN + treasurer + рядовой MEMBER + плательщик (все с учётками/сессиями)
      * + именинник; событие FUNDRAISING; взносы созданы (PENDING).
      *
-     * @param treasurerAssigned false — у события НЕТ treasurer'а (§4.4 defensive-ветка markSent).
+     * @param treasurerAssigned false — у события НЕТ treasurer'а (defensive-ветка markSent).
      */
     private fun setupCollection(treasurerAssigned: Boolean = true): Setup {
         val ws = createWorkspace()
@@ -517,7 +516,7 @@ class PayerVisibilityTest {
         val managed = birthdayEventRepository.findById(event.id!!).orElseThrow()
         managed.status = BirthdayEventStatus.FUNDRAISING
         if (!treasurerAssigned) {
-            managed.treasurerMemberId = null // §4.4 defensive: взносы есть, treasurer'а нет
+            managed.treasurerMemberId = null // defensive: взносы есть, treasurer'а нет
         }
         birthdayEventRepository.saveAndFlush(managed)
         paymentService.createContributionsForEvent(managed)

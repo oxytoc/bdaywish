@@ -12,10 +12,10 @@ import org.springframework.stereotype.Component
 /**
  * Заглушка EmailSender для dev-профиля (`app.email.provider=stub`, дефолт) — логирует ссылку
  * вместо реальной отправки. Заменена реальным SMTP-sender'ом при `provider=smtp`
- * ([SmtpEmailSender], PLAN §5 M4, §9): бины взаимно исключаются через `@ConditionalOnProperty`
+ * ([SmtpEmailSender]): бины взаимно исключаются через `@ConditionalOnProperty`
  * (ровно один [EmailSender] в контексте при любом значении провайдера).
  *
- * Email маскируется (PLAN §7: маскирование ПДн в логах); ссылка нужна для отладки —
+ * Email маскируется (маскирование ПДн в логах); ссылка нужна для отладки —
  * в dev-режиме по ней можно пройти верификацию/сброс вручную.
  *
  * Активен только вне профиля `prod` И при `provider=stub` (или свойстве отсутствует);
@@ -40,19 +40,19 @@ class LoggingEmailSender(
 
     override fun sendVerification(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.VERIFICATION_SUBJECT, AuthEmailMessages.VERIFICATION_INTRO, link)) {
-            log.info("EMAIL (заглушка, до M4): подтверждение адреса {} → {}", maskEmail(email), link)
+            log.info("EMAIL (заглушка): подтверждение адреса {} → {}", maskEmail(email), link)
         }
     }
 
     override fun sendPasswordReset(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.PASSWORD_RESET_SUBJECT, AuthEmailMessages.PASSWORD_RESET_INTRO, link)) {
-            log.info("EMAIL (заглушка, до M4): сброс пароля {} → {}", maskEmail(email), link)
+            log.info("EMAIL (заглушка): сброс пароля {} → {}", maskEmail(email), link)
         }
     }
 
     override fun sendMemberInvite(email: String, link: String) {
         if (!sendViaSmtpIfConfigured(email, AuthEmailMessages.MEMBER_INVITE_SUBJECT, AuthEmailMessages.MEMBER_INVITE_INTRO, link)) {
-            log.info("EMAIL (заглушка, до M4): инвайт коллеги {} → {}", maskEmail(email), link)
+            log.info("EMAIL (заглушка): инвайт коллеги {} → {}", maskEmail(email), link)
         }
     }
 

@@ -12,16 +12,16 @@ import org.hibernate.type.SqlTypes
 import java.time.Instant
 
 /**
- * Взнос на день рождения (таблица `contributions`, PLAN.md §4.5, миграция V6).
+ * Взнос на день рождения (таблица `contributions`, миграция V6).
  *
  * Создаётся кроном при переходе события в FUNDRAISING для ВСЕХ членов команды КРОМЕ именинника
- * (§6 сценарий 3): [amount] = `workspaces.default_amount`, у каждого взноса свой
+ *: [amount] = `workspaces.default_amount`, у каждого взноса свой
  * [paymentToken] — персональная одноразовая ссылка `/pay/{paymentToken}` БЕЗ регистрации
- * (решение §13.10): коллега видит реквизиты treasurer'а и жмёт «Я перевёл» →
+ *: коллега видит реквизиты treasurer'а и жмёт «Я перевёл» →
  * [status] PENDING → SENT (+ [sentAt]); treasurer подтверждает → CONFIRMED (+ [confirmedAt],
  * [confirmedByMemberId]).
  *
- * **Audit без отдельной таблицы (решение §13.11):** достаточно полей [status], [sentAt],
+ * **Audit без отдельной таблицы:** достаточно полей [status], [sentAt],
  * [confirmedAt], [confirmedByMemberId] + [updatedAt] прямо в строке взноса.
  *
  * Уникальность `(eventId, payerMemberId)` — констрейнт `uq_contributions_event_payer` (V6):
@@ -56,7 +56,7 @@ class Contribution {
 
     /**
      * Персональный токен публичной страницы `/pay/{token}` (≥128 бит, UNIQUE, V6).
-     * Одноразовый: после SENT/CONFIRMED не даёт менять статус (§13.10).
+     * Одноразовый: после SENT/CONFIRMED не даёт менять статус.
      */
     @Column(name = "payment_token", nullable = false, unique = true)
     lateinit var paymentToken: String
@@ -77,7 +77,7 @@ class Contribution {
     @Column(name = "confirmed_by_member_id")
     var confirmedByMemberId: Long? = null
 
-    /** Audit-поле (решение §13.11): Hibernate обновляет при каждой мутации сущности. */
+    /** Audit-поле: Hibernate обновляет при каждой мутации сущности. */
     @UpdateTimestamp
     @Column(name = "updated_at")
     var updatedAt: Instant? = null

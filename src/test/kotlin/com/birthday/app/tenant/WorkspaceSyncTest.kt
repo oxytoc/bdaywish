@@ -174,7 +174,7 @@ class WorkspaceSyncTest {
         assertThat(outboxCount(event.id!!, s.bdayMember.id!!, NotificationType.WISH_REQUEST)).isEqualTo(1)
         assertThat(outboxCount(event.id!!, s.adminMember.id!!, NotificationType.FUNDRAISING_START)).isEqualTo(1)
         assertThat(outboxCount(event.id!!, s.treasurerMember!!.id!!, NotificationType.FUNDRAISING_START)).isEqualTo(1)
-        // Напоминания — серия remind_no (по дизайну M5), дубля одного remind_no нет:
+        // Напоминания — серия remind_no (по дизайну), дубля одного remind_no нет:
         val adminPayer = s.adminMember.id!!
         assertThat(
             notificationLogRepository.findByEventIdAndMemberIdAndTypeAndRemindNo(

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ============================================================
-# Birthday App — бэкапы PostgreSQL (PLAN §5 M6 / §13.12:
+# Birthday App — бэкапы PostgreSQL:
 # шифрованные дампы, авто-удаление старых копий через 14–30 дней,
-# тест восстановления).
+# тест восстановления.
 #
 # Использование: scripts/backup.sh <backup|restore <file>|restore-test [file]>
 #
@@ -31,7 +31,7 @@
 #   BACKUP_ENCRYPTION_KEY   ОБЯЗАТЕЛЬНА — ключ шифрования дампов:
 #                           openssl rand -base64 32
 #   BACKUP_DIR              каталог бэкапов (default ./backups — в .gitignore)
-#   BACKUP_RETENTION_DAYS   срок хранения копий (default 30; PLAN §13.12 — 14–30)
+#   BACKUP_RETENTION_DAYS   срок хранения копий (default 30; 14–30)
 #   BACKUP_PG_CONTAINER     контейнер PostgreSQL (default определяется через compose)
 #   BACKUP_SCRATCH_DB       scratch-БД для restore-test (default birthday_restore_test)
 #   POSTGRES_DB/USER        целевая БД и пользователь (default birthday/postgres)
@@ -134,7 +134,7 @@ command -v docker  >/dev/null 2>&1 || die "docker не найден — дамп
 docker info        >/dev/null 2>&1 || die "docker демон не запущен"
 [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] || die "BACKUP_RETENTION_DAYS — целое число дней (получено: '${BACKUP_RETENTION_DAYS}')"
 if (( BACKUP_RETENTION_DAYS < 14 || BACKUP_RETENTION_DAYS > 30 )); then
-  log "ВНИМАНИЕ: BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS} вне диапазона 14–30 дней (PLAN §13.12)"
+  log "ВНИМАНИЕ: BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS} вне диапазона 14–30 дней"
 fi
 
 # ---------- Доступ к PostgreSQL ----------
@@ -192,7 +192,7 @@ do_backup() {
   trap - EXIT
   log "✓ Бэкап: ${file} ($(du -h "$file" | cut -f1 | tr -d ' '))"
 
-  # Retention: удаляем копии старше BACKUP_RETENTION_DAYS (PLAN §13.12: 14–30 дней).
+  # Retention: удаляем копии старше BACKUP_RETENTION_DAYS (14–30 дней).
   # Матчим и *.dump.enc.part — страховка от SIGKILL-обрубков (см. trap выше).
   local deleted
   deleted="$(find "$BACKUP_DIR" -maxdepth 1 \

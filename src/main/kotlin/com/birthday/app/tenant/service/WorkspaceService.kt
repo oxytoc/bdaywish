@@ -21,19 +21,19 @@ import java.time.LocalDate
 import java.util.Base64
 
 /**
- * Управление командами (PLAN.md §5 M1.3, §6 сценарий 1, §13.6/§13.8).
+ * Управление командами.
  *
  * Мультитенантность и изоляция (правило 1 AGENTS.md, RLS НЕ используем):
  * все выборки идут только через membership текущего пользователя —
  * [listWorkspacesForUser] фильтрует по `workspace_members.user_id`, [activateWorkspace]
  * и [getActiveWorkspace] проверяют членство (иначе [AccessDeniedException] → 403).
  *
- * Активный workspace (решение §13.6): ключ сессии [SESSION_ATTR_ACTIVE_WORKSPACE]
+ * Активный workspace: ключ сессии [SESSION_ATTR_ACTIVE_WORKSPACE]
  * + дубль в `users.last_active_workspace_id`. При логине в сессию кладётся значение
  * из `users.last_active_workspace_id` (лениво, при первом аутентифицированном
  * запросе — [getActiveWorkspace]); dangling-значение (пользователь больше не member)
  * игнорируется: ключ сессии подменяется fallback'ом на первый доступный workspace.
- * GET-путь в БД НЕ пишет (ревью M1.3, MINOR-1): `users.last_active_workspace_id`
+ * GET-путь в БД НЕ пишет: `users.last_active_workspace_id`
  * синхронизируется только мутационными путями ([createWorkspace]/[activateWorkspace]).
  */
 @Service
@@ -44,12 +44,11 @@ class WorkspaceService(
 ) {
 
     /**
-     * Создаёт команду + member'ом-ADMIN'ом ставит создателя (его ДР обязателен —
-     * `workspace_members.birth_date` NOT NULL, §4.3) и активирует её как текущую.
+     * Создаёт команду + member'ом-ADMIN'ом ставит создателя (его ДР обязателен, `workspace_members.birth_date` NOT NULL) и активирует её как текущую.
      * Всё в одной транзакции.
      *
      * @param creatorDisplayName отображаемое имя создателя; null → fullName пользователя,
-     *        затем дефолт [DEFAULT_CREATOR_DISPLAY_NAME].
+     * затем дефолт [DEFAULT_CREATOR_DISPLAY_NAME].
      * @throws AccessDeniedException если пользователь не найден (аутентифицирован, но в БД его нет).
      */
     @Transactional
@@ -67,9 +66,9 @@ class WorkspaceService(
             Workspace().apply {
                 this.name = name.trim()
                 inviteCode = generateUniqueInviteCode()
-                // Реквизиты настраиваются после M2 (PLAN §5); MVP-дефолт — телефон СБП.
+                // Реквизиты настраиваются после; MVP-дефолт — телефон СБП.
                 paymentMethodType = PaymentMethodType.PHONE_SBP
-                // Остальные defaults — из схемы (§4.2 / V2): 500 / 21 / 7 / Europe/Moscow.
+                // Остальные defaults — из схемы (V2): 500 / 21 / 7 / Europe/Moscow.
             }
         )
 
@@ -85,7 +84,7 @@ class WorkspaceService(
         )
 
         // Активация в той же транзакции: users.last_active_workspace_id пишется здесь,
-        // ключ сессии ставится в afterCommit (ревью M1.3, MINOR-7 — см. activateWorkspace).
+        // ключ сессии ставится в afterCommit (см. activateWorkspace).
         activateWorkspace(workspace.id!!, creatorUserId, session)
         return workspace
     }
@@ -108,7 +107,7 @@ class WorkspaceService(
      * Активирует workspace как текущий: проверяет членство (чужой → [AccessDeniedException]
      * → 403), пишет дубль в `users.last_active_workspace_id` и ставит ключ сессии.
      *
-     * Ключ сессии выставляется в `afterCommit` (ревью M1.3, MINOR-7): до commit'а
+     * Ключ сессии выставляется в `afterCommit`: до commit'а
      * транзакции сессия не должна узнать о workspace — при rollback ключ не ставится,
      * и [getActiveWorkspace] отработает fallback'ом. Без активной транзакции
      * (прямой вызов вне @Transactional-прокси) ключ ставится сразу.
@@ -133,7 +132,7 @@ class WorkspaceService(
     /**
      * Текущий активный workspace пользователя (для дашборда/navbar).
      *
-     * GET-путь БЕЗ записей в БД (ревью M1.3, MINOR-1): только чтение и in-memory
+     * GET-путь БЕЗ записей в БД: только чтение и in-memory
      * починка сессии; синхронизация `users.last_active_workspace_id` остаётся за
      * мутационными путями ([createWorkspace]/[activateWorkspace]) — dangling-поле
      * будет перезаписано при следующей мутации, а до этого ключ сессии даёт корректный
@@ -162,7 +161,7 @@ class WorkspaceService(
             return workspaceRepository.findById(candidate).orElse(null)
         }
         // Dangling last_active_workspace_id (или пользователя нет в БД) → fallback на
-        // первый доступный; поле в БД НЕ трогаем (MINOR-1 — GET без записи).
+        // первый доступный; поле в БД НЕ трогаем (GET без записи).
         val first = listWorkspacesForUser(userId).firstOrNull() ?: return null
         session.setAttribute(SESSION_ATTR_ACTIVE_WORKSPACE, first.id!!)
         return first
@@ -173,7 +172,7 @@ class WorkspaceService(
      *
      * Вызывать только для верифицированного workspace: членство проверяется в
      * [getActiveWorkspace]/[activateWorkspace] до вызова; внутри проверки нет
-     * (ревью M1.3, MINOR-2). Поэтому метод — internal (виден только модулю).
+     *. Поэтому метод — internal (виден только модулю).
      */
     internal fun memberCount(workspaceId: Long): Int =
         workspaceMemberRepository.findByWorkspaceId(workspaceId).size
@@ -218,7 +217,7 @@ class WorkspaceService(
      * в БД остаётся до первого сохранения настроек и миграет на СБП).
      *
      * @throws IllegalArgumentException нарушены инварианты (защита от прямого вызова сервиса
-     *         мимо формы с её кросс-валидациями).
+     * мимо формы с её кросс-валидациями).
      */
     @Transactional
     fun updateSettings(workspaceId: Long, actorUserId: Long, form: WorkspaceSettingsForm): Workspace {
@@ -287,7 +286,7 @@ class WorkspaceService(
      * уже ADMIN'у — no-op повышения + опциональное понижение actor'а).
      *
      * @throws TransferAdminException некорректная цель передачи (незаявленный коллега / сам
-     *         себе / после понижения не осталось ADMIN'ов) — контроллер показывает flash-ошибку.
+     * себе / после понижения не осталось ADMIN'ов) — контроллер показывает flash-ошибку.
      * @throws AccessDeniedException actor не ADMIN workspace; цель — не member этого workspace.
      */
     @Transactional
@@ -326,13 +325,12 @@ class WorkspaceService(
     }
 
     /**
-     * Удаляет workspace ВМЕСТЕ со всеми данными команды (M6, PLAN.md §5 M6/§13.12, §4.7
-     * каскады): `workspaces → workspace_members → birthday_events → contributions /
+     * Удаляет workspace ВМЕСТЕ со всеми данными команды (каскады): `workspaces → workspace_members → birthday_events → contributions /
      * notification_logs` — `ON DELETE CASCADE` на уровне БД (V2/V3/V5/V6/V7), один DELETE
      * сносит всё дерево. Только **ADMIN** этого workspace (изоляция: не-member / MEMBER →
      * [AccessDeniedException] → 403).
      *
-     * `users` НЕ удаляются (решение §13.12 — мультикомандность): учётки остаются, членства
+     * `users` НЕ удаляются (мультикомандность): учётки остаются, членства
      * снимаются каскадом; `users.last_active_workspace_id`, указывающий на удалённый workspace,
      * чистится ([com.birthday.app.user.repository.UserRepository.clearLastActiveWorkspace]);
      * dangling-ключ сессии активного пользователя подменяется fallback'ом
@@ -353,9 +351,9 @@ class WorkspaceService(
 
     /**
      * Роль пользователя в workspace (null — не member). Для дашборда: invite_code
-     * рендерится только ADMIN'ам (ревью M1.3, MINOR-6).
+     * рендерится только ADMIN'ам.
      *
-     * M2-примечание: когда invite_code станет join-секретом (claim-flow по /invite/{token}),
+     * -примечание: когда invite_code станет join-секретом (claim-flow по /invite/{token}),
      * оценить ротацию invite_code (перевыпуск) и строгий role-gating на всех экранах.
      */
     fun roleInWorkspace(workspaceId: Long, userId: Long): WorkspaceMemberRole? =
@@ -379,10 +377,10 @@ class WorkspaceService(
     /**
      * Уникальный invite_code: 16 криптостойких байт → Base64-url без padding (22 символа,
      * ≥16 символов по заданию). Коллизию отсекаем prelim-проверкой [existsByInviteCode]
-     * с retry; финальный guard — UNIQUE-констрейнт БД (§4.2). 128 бит коллизию фактически
+     * с retry; финальный guard — UNIQUE-констрейнт БД. 128 бит коллизию фактически
      * исключают, поэтому retry-цикл ограничен [MAX_INVITE_CODE_ATTEMPTS].
      *
-     * M2-примечание (ревью M1.3, MINOR-6): сейчас код показывается только ADMIN'ам
+     * -примечание: сейчас код показывается только ADMIN'ам
      * (role-gating в dashboard.html); когда invite_code станет join-секретом — оценить
      * ротацию (перевыпуск) и строгий gating на всех экранах.
      */
@@ -398,7 +396,7 @@ class WorkspaceService(
     }
 
     companion object {
-        /** Ключ сессии активного workspace (решение §13.6). */
+        /** Ключ сессии активного workspace. */
         const val SESSION_ATTR_ACTIVE_WORKSPACE = "ACTIVE_WORKSPACE_ID"
 
         /** Дефолтное отображаемое имя создателя, когда имя нигде не задано. */

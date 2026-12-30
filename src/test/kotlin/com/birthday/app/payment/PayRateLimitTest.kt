@@ -33,7 +33,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Rate-limit публичного `/pay/{token}` (PLAN.md §5 M5, §7): лимит `app.rate-limit.pay-per-minute`
+ * Rate-limit публичного `/pay/{token}`: лимит `app.rate-limit.pay-per-minute`
  * (тут занижен до 2), ключ бакета — ТОЛЬКО IP (не IP+path): перебор РАЗНЫХ payment-токенов с
  * одного IP делит один бакет (паттерн /invite и /wish — RateLimitFilter.rateLimitKey). Лимитируются
  * GET И POST (перебор токенов идёт через GET). Превышение → 429 + Retry-After.

@@ -19,24 +19,23 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 
 /**
- * Публичные правовые страницы (PLAN.md §5 M6 — «Политику конфиденциальности + условия
- * использования», §7 152-ФЗ, §12 РФ-хостинг): /privacy и /terms.
+ * Публичные правовые страницы («Политику конфиденциальности + условия использования», 152-ФЗ, РФ-хостинг): /privacy и /terms.
  *
  * - **Публичность (permitAll):** GET /privacy и /terms БЕЗ аутентификации → 200
- *   (SecurityConfig — точные матчеры, не wildcards; согласие с /register даётся ДО аккаунта).
+ * (SecurityConfig — точные матчеры, не wildcards; согласие с /register даётся ДО аккаунта).
  * - **Контент:** ключевые фрагменты политики («152-ФЗ», «персональных данных»,
- *   «черновик» — юр.дисклеймер) и условий («Условия использования», «черновик»,
- *   «платежи» — сервис платежи НЕ обрабатывает).
+ * «черновик» — юр.дисклеймер) и условий («Условия использования», «черновик»,
+ * «платежи» — сервис платежи НЕ обрабатывает).
  * - **CSP:** заголовок `Content-Security-Policy` применяется и к правовым страницам
- *   (паттерн — SecurityHeadersTest M6b1); регрессия: в отрендеренном HTML нет
- *   inline-скриптов и inline-обработчиков (script-src без 'unsafe-inline').
+ * (паттерн — SecurityHeadersTest); регрессия: в отрендеренном HTML нет
+ * inline-скриптов и inline-обработчиков (script-src без 'unsafe-inline').
  * - **UI-ссылки:** /register содержит ссылку на /privacy (рядом с чекбоксом согласия);
- *   **нижний футер (M10.6):** /login и /register — единый site-wide футер (правовые ссылки
- *   /privacy и /terms, © год · версия); мини-футеры внутри страниц удалены как дубли.
+ * **нижний футер:** /login и /register — единый site-wide футер (правовые ссылки
+ * /privacy и /terms, © год · версия); мини-футеры внутри страниц удалены как дубли.
  *
  * Паттерн — как в LoginTest/SecurityHeadersTest: реальный PostgreSQL (Testcontainers),
  * MockMvc. Rate-limit на /privacy и /terms НЕ распространяется (фильтр ограничивает только
- * /register, /login, /forgot-password и токен-страницы /invite, /wish, /pay) — отдельный
+ * /register, login, forgot-password и токен-страницы /invite, wish, pay) — отдельный
  * контекст с @TestPropertySource не нужен, класс делит default-контекст.
  */
 @SpringBootTest
@@ -48,7 +47,7 @@ class LegalPagesTest {
     private lateinit var mockMvc: MockMvc
 
     /**
-     * Версия из build-info (M10.6) — тот же источник, что у FooterModelAdvice
+     * Версия из build-info — тот же источник, что у FooterModelAdvice
      * (META-INF/build-info.properties, ключ `build.version`).
      */
     @Value("\${build.version:0.0.0}")
@@ -125,13 +124,13 @@ class LegalPagesTest {
 
     @Test
     fun `login и register - нижний футер со ссылками на правовые документы, годом и версией`() {
-        // Guard (MINOR-2 ревью): версия реально пришла из build-info, а не дефолтная
+        // Guard: версия реально пришла из build-info, а не дефолтная
         // заглушка — иначе ассенты ниже тавтологичны (обе стороны читают один ключ)
         assertThat(buildVersion).isNotEqualTo("0.0.0")
         for (path in listOf("/login", "/register")) {
             mockMvc.perform(get(path))
                 .andExpect(status().isOk())
-                // Правовые ссылки — из site-wide футера (shared/footer.html, M10.6)
+                // Правовые ссылки — из site-wide футера (shared/footer.html)
                 .andExpect(content().string(containsString("""<a class="link" href="/privacy">Политика конфиденциальности</a>""")))
                 .andExpect(content().string(containsString("""<a class="link" href="/terms">Условия использования</a>""")))
                 // © текущий год + версия сборки (build-info) — маркеры site-wide футера

@@ -4,7 +4,7 @@ import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 
 /**
- * Форма смены email в профиле (M10.2): новый email + текущий пароль (подтверждение
+ * Форма смены email в профиле: новый email + текущий пароль (подтверждение
  * владением учётной записью).
  */
 data class EmailChangeForm(

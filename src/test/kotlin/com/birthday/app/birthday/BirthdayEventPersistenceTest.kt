@@ -28,7 +28,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
- * CRUD round-trip JPA-сущности [BirthdayEvent] (PLAN.md §4.4, миграция V5) на реальном
+ * CRUD round-trip JPA-сущности [BirthdayEvent] (миграция V5) на реальном
  * PostgreSQL из Testcontainers — по образцу TenantPersistenceTest.
  *
  * Проверяет маппинг нативных PG enum (`birthday_event_status`, `wish_type`) через

@@ -34,7 +34,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Управление коллегами команды (PLAN.md §5 M2, §6 сценарий 1).
+ * Управление коллегами команды.
  *
  * Изоляция (правило 1 AGENTS.md): все операции проверяют членство/роль в [MemberService] —
  * чужой workspace → [AccessDeniedException] → 403. Список доступен всем членам; создание /
@@ -58,11 +58,10 @@ class MemberController(
     /**
      * Список коллег — всем членам workspace (чужой → 403 в сервисе).
      *
-     * Косметика (ревью M2): `invite_sent_at` в шаблон шёл сырым Instant (ISO-8601 UTC,
+     * Косметика: `invite_sent_at` в шаблон шёл сырым Instant (ISO-8601 UTC,
      * «2026-12-24T18:02:35.370384Z») — пред-форматируем в `dd.MM.yyyy HH:mm` здесь, в контроллере
      * (карта member id → строка). [#temporals не используется: thymeleaf-extras-java8time не
-     * подключён.] Зона — TZ workspace (§13.5, workspace.timezone; MINOR-2 ревью M3 — раньше была
-     * системная TZ сервера, в Docker — UTC, что давало неверное время не по поясу команды).
+     * подключён.] Зона — TZ workspace (workspace.timezone, раньше была системная TZ сервера, в Docker, UTC, что давало неверное время не по поясу команды).
      */
     @GetMapping
     fun list(@PathVariable workspaceId: Long, authentication: Authentication, model: Model): String {
@@ -131,7 +130,7 @@ class MemberController(
         val userId = currentUserId(authentication)
 
         requireAdmin(workspaceId, userId)
-        // Сущность (не MemberRow): форме правки нужен notifyChannels (PLAN.md §5 M8.4 —
+        // Сущность (не MemberRow): форме правки нужен notifyChannels (
         // сущность в модель не кладётся, контроллер строит из неё MemberEditForm).
         val member = memberService.findMemberForEdit(workspaceId, memberId, userId)
         if (!model.containsAttribute("form")) {
@@ -181,8 +180,8 @@ class MemberController(
     }
 
     /**
-     * Удаление коллеги (только ADMIN); confirm() в UI. Каскады — на уровне БД (§4).
-     * Гард «последний ADMIN» (MINOR-8): [LastAdminDeletionException] → flash-ошибка на списке.
+     * Удаление коллеги (только ADMIN); confirm() в UI. Каскады — на уровне БД.
+     * Гард «последний ADMIN»: [LastAdminDeletionException] → flash-ошибка на списке.
      */
     @PostMapping("/{memberId}/delete")
     fun delete(
@@ -256,7 +255,7 @@ class MemberController(
     // ------------------------------------------------------------------
 
     /**
-     * Файл больше `spring.servlet.multipart.max-file-size` (транспортный лимит, MINOR-5):
+     * Файл больше `spring.servlet.multipart.max-file-size` (транспортный лимит):
      * вместо голого 500 — то же friendly-сообщение, что и при app-лимите
      * (`app.members.csv-max-bytes`). Транспортный лимит в application.yml должен быть ≥
      * app-лимита, иначе Spring обрывает файл раньше контроллера.
@@ -276,7 +275,7 @@ class MemberController(
         IMPORT_PATH_REGEX.find(uri)?.groupValues?.get(1)?.toLongOrNull()
 
     /**
-     * TZ workspace для отображения дат/инстантов (§13.5, MINOR-2 ревью M3). Fallback на системную
+     * TZ workspace для отображения дат/инстантов. Fallback на системную
      * TZ с warn-логом — defensive: workspace гарантированно существует и пользователь в нём member
      * (проверено [MemberService.listMembers] до вызова); null/невалидная TZ невозможна при норме
      * (колонка NOT NULL, дефолт Europe/Moscow), но не роняем список коллег ради косметики.
@@ -316,11 +315,11 @@ class MemberController(
         const val MAX_AGE_YEARS = 120L
         const val DUPLICATE_EMAIL_MESSAGE = "Этот email уже в команде"
 
-        /** Косметика (ревью M2): формат invite_sent_at в списке коллег (dd.MM.yyyy HH:mm). */
+        /** Косметика: формат invite_sent_at в списке коллег (dd.MM.yyyy HH:mm). */
         private val INVITE_SENT_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         private const val DASH = "—"
 
-        /** Извлечение workspaceId из URI импорта — для @ExceptionHandler (MINOR-5). */
+        /** Извлечение workspaceId из URI импорта — для @ExceptionHandler. */
         private val IMPORT_PATH_REGEX = Regex("/workspaces/(\\d+)/members/import")
     }
 }

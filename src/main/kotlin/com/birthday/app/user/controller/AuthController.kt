@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import java.nio.charset.StandardCharsets
 
 /**
- * Публичные экраны авторизации (PLAN.md §5 M1.2): логин, регистрация,
+ * Публичные экраны авторизации: логин, регистрация,
  * forgot/reset password, подтверждение email.
  *
  * Формы ordinary POST — скрытый `_csrf` добавляет Spring Security
@@ -72,7 +72,7 @@ class AuthController(
             binding.rejectValue("email", "email.duplicate", "Этот email уже зарегистрирован")
             "auth/register"
         } catch (e: DataIntegrityViolationException) {
-            // Гонка existsByEmail → save (M5): UNIQUE-констрейнт users.email отсёк дубль —
+            // Гонка existsByEmail → save: UNIQUE-констрейнт users.email отсёк дубль —
             // та же ошибка поля email, а не 500.
             binding.rejectValue("email", "email.duplicate", "Этот email уже зарегистрирован")
             "auth/register"
@@ -99,7 +99,7 @@ class AuthController(
         if (binding.hasErrors()) {
             return "auth/forgot-password"
         }
-        // Одинаковый ответ для существующего и несуществующего email (user enumeration, PLAN §7)
+        // Одинаковый ответ для существующего и несуществующего email (user enumeration)
         passwordResetService.requestReset(form.email)
         return "redirect:/forgot-password?sent"
     }
@@ -107,7 +107,7 @@ class AuthController(
     @GetMapping("/reset-password")
     fun resetPasswordPage(@RequestParam(required = false) token: String?, model: Model): String {
         // Невалидный/отсутствующий токен — сразу сообщение (без формы), одинаковое для всех
-        // причин (PLAN §7). Валидность проверяем НЕ потребляя токен (потребление — на POST).
+        // причин. Валидность проверяем НЕ потребляя токен (потребление — на POST).
         if (token.isNullOrBlank() || !passwordResetService.isResetTokenValid(token)) {
             model.addAttribute("error", INVALID_TOKEN_MESSAGE)
             return "auth/reset-password"
@@ -145,7 +145,7 @@ class AuthController(
     // ------------------------------------------------------------------
 
     /**
-     * Публичная повторная отправка письма верификации email (M10.3): для пользователя,
+     * Публичная повторная отправка письма верификации email: для пользователя,
      * который не подтвердил email и не может/не хочет войти. Форма — email.
      *
      * **Одинаковый ответ во всех случаях** (редирект `?sent` — паттерн `/forgot-password`):
@@ -191,7 +191,7 @@ class AuthController(
     }
 
     /**
-     * Проверка байтовой длины пароля (M2): BCrypt принимает не более [MAX_PASSWORD_BYTES]
+     * Проверка байтовой длины пароля: BCrypt принимает не более [MAX_PASSWORD_BYTES]
      * байт; длиннее (например 37+ кириллических символов = 74 байта UTF-8) →
      * IllegalArgumentException из BCryptPasswordEncoder → 500. Ошибку показываем как
      * ошибку поля формы, до обращения к encoder'у. `@Size` считает символы, а не байты.
@@ -208,10 +208,10 @@ class AuthController(
     }
 
     companion object {
-        /** Одинаковое сообщение для всех невалидных токенов (без уточнений, PLAN §7). */
+        /** Одинаковое сообщение для всех невалидных токенов (без уточнений). */
         const val INVALID_TOKEN_MESSAGE = "Ссылка недействительна или устарела. Запросите новую."
 
-        /** Лимит BCrypt: максимум 72 байта пароля (M2). */
+        /** Лимит BCrypt: максимум 72 байта пароля. */
         const val MAX_PASSWORD_BYTES = 72
     }
 }

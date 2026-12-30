@@ -5,7 +5,7 @@
 <div th:replace="~{layouts/base :: navbar}"></div>
 
 <main class="mx-auto max-w-2xl p-4 space-y-4">
-    <!-- Flash: сохранение настроек / ротация invite-кода — M8.3: shared/alerts -->
+    <!-- Flash: сохранение настроек / ротация invite-кода —: shared/alerts -->
     <th:block th:replace="~{shared/alerts :: alert('success', ${settingsSuccess}, null, 'alert')}"></th:block>
     <th:block th:replace="~{shared/alerts :: alert('info', ${inviteCodeRotated}, null, 'alert')}"></th:block>
     <!-- Flash: передача прав администратора (успех/ошибка) — shared/alerts -->
@@ -33,10 +33,10 @@
 
             <form th:action="@{/workspaces/{id}/settings(id=${workspaceId})}" th:object="${form}" method="post"
                   class="space-y-4">
-                <!-- M8.3: общий блок ошибок валидации (shared/forms/errors) -->
+                <!-- общий блок ошибок валидации (shared/forms/errors) -->
                 <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <!-- M8.3: обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint -->
+                <!-- обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint -->
                 <label th:replace="~{shared/forms/field :: field('Название команды', 'name', ~{:: nameControl}, null, null)}">
                     <th:block th:fragment="nameControl">
                         <input type="text" th:field="*{name}" class="input input-bordered w-full"
@@ -182,7 +182,7 @@
     <a class="link link-primary text-sm" th:href="@{/dashboard}">← Назад на дашборд</a>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

@@ -31,13 +31,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Экраны создания и переключения команды (PLAN.md §5 M1.3, §6 сценарий 1).
+ * Экраны создания и переключения команды.
  *
  * Изоляция (правило 1 AGENTS.md): POST `/workspaces/{id}/activate` проверяет членство
  * в [WorkspaceService.activateWorkspace] — чужой workspace → [AccessDeniedException] → 403
- * (ExceptionHandlerExceptionResolver/ExceptionTranslationFilter Spring Security отдаёт 403;
- * решение: 403, а не редирект — попытка доступа к чужим данным должна быть видима
- * в логах/метриках как ошибка, а не «тихий» редирект).
+ * (ExceptionHandlerExceptionResolver/ExceptionTranslationFilter Spring Security отдаёт 403, а не редирект, попытка доступа к чужим данным должна быть видима в логах/метриках как ошибка, а не «тихий» редирект).
  *
  * Все POST-формы закрыты CSRF (SecurityConfig); переключение в navbar — обычная
  * форма th:action со скрытым `_csrf` (правило 3 AGENTS.md).
@@ -85,7 +83,7 @@ class WorkspaceController(
      * Переключение активного workspace (navbar-dropdown). Возврат — на страницу-источник
      * переключения (Referer) с same-origin-валидацией: host Referer обязан совпадать с host
      * текущего запроса (иначе — open redirect через подделанный заголовок), путь берётся
-     * только из Referer. Workspace-scoped путь (/workspaces/{id}/...) маппится на
+     * только из Referer. Workspace-scoped путь (workspaces/{id}/...) маппится на
      * эквивалентную страницу НОВОЙ команды (иначе пользователь попадал бы на страницу
      * СТАРОЙ команды при уже переключённом navbar). Нет Referer / чужой host / битый
      * заголовок / корень сайта → `/dashboard`.
@@ -103,7 +101,7 @@ class WorkspaceController(
     }
 
     /**
-     * Удаление команды (M6, PLAN.md §5 M6/§13.12): только ADMIN (role-gating в
+     * Удаление команды: только ADMIN (role-gating в
      * [WorkspaceService.deleteWorkspace] — MEMBER/не-member → 403); каскад всех данных
      * команды — на уровне БД. Кнопка на дашборде (dashboard.html) с JS-подтверждением.
      * После удаления дашборд покажет fallback (следующая команда или CTA создания).
@@ -357,7 +355,7 @@ class WorkspaceController(
         /** Fallback возврата после переключения команды (нет/чужой Referer). */
         private const val DASHBOARD_PATH = "/dashboard"
 
-        /** Workspace-scoped путь Referер: /workspaces/{id} и вложенные (/workspaces/13/events/5). */
+        /** Workspace-scoped путь Referер: /workspaces/{id} и вложенные (workspaces/13/events/5). */
         private val WORKSPACE_PATH_REGEX = Regex("""^/workspaces/(\d+)(/.*)?$""")
 
         /** Листинг событий — эквивалент для entity-страниц старой команды. */

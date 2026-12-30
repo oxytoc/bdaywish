@@ -4,18 +4,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.stereotype.Component
 
 /**
- * Свойства email-доставки (`app.email.*`, PLAN.md §5 M4, §9).
+ * Свойства email-доставки (`app.email.*`).
  *
  * - [provider] — `stub` (дефолт) или `smtp`. Определяет, какой бин [com.birthday.app.user.service.EmailSender]
- *   и какой [com.birthday.app.notification.delivery.NotificationDelivery] активны:
- *   - `stub` → [com.birthday.app.user.service.LoggingEmailSender] (!prod) /
- *     [com.birthday.app.user.service.NoOpEmailSender] (prod) + [com.birthday.app.notification.delivery.StubNotificationDelivery];
- *   - `smtp` → [com.birthday.app.user.service.SmtpEmailSender] +
- *     [com.birthday.app.notification.delivery.SmtpNotificationDelivery] (реальная отправка через `spring.mail.*`).
+ * и какой [com.birthday.app.notification.delivery.NotificationDelivery] активны:
+ * - `stub` → [com.birthday.app.user.service.LoggingEmailSender] (!prod) /
+ * [com.birthday.app.user.service.NoOpEmailSender] (prod) + [com.birthday.app.notification.delivery.StubNotificationDelivery];
+ * - `smtp` → [com.birthday.app.user.service.SmtpEmailSender] +
+ * [com.birthday.app.notification.delivery.SmtpNotificationDelivery] (реальная отправка через `spring.mail.*`).
  *
- *   Бины взаимно исключаются через `@ConditionalOnProperty` (ровно один EmailSender/NotificationDelivery
- *   в контексте при любом значении).
- * - [from] — явный адрес отправителя (§9: «явный MAIL_FROM»); если пуст — берётся `spring.mail.username`.
+ * Бины взаимно исключаются через `@ConditionalOnProperty` (ровно один EmailSender/NotificationDelivery
+ * в контексте при любом значении).
+ * - [from] — явный адрес отправителя («явный MAIL_FROM»); если пуст — берётся `spring.mail.username`.
  *
  * Дефолты дублируются в application.yml.
  */

@@ -1,7 +1,7 @@
 package com.birthday.app.common
 
 /**
- * Нормализация email (M1.2, пункт ревью «c»): trim + lowercase.
+ * Нормализация email (пункт ревью «c»): trim + lowercase.
  *
  * Email — идентификатор, регистронезависимый для пользователя, но сравнение в PostgreSQL
  * регистрозависимо: без нормализации `User@X.com` и `user@x.com` дали бы две учётки.

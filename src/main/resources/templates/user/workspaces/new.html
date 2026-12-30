@@ -12,10 +12,10 @@
             <!-- Обычная форма: скрытый _csrf добавляет Spring Security (th:action).
                  Ошибки — серверная валидация (alert + per-field, как в register). -->
             <form th:action="@{/workspaces/new}" th:object="${form}" method="post" class="space-y-4">
-                <!-- M8.3: общий блок ошибок валидации (shared/forms/errors) -->
+                <!-- общий блок ошибок валидации (shared/forms/errors) -->
                 <th:block th:replace="~{shared/forms/errors :: formErrors}"></th:block>
 
-                <!-- M8.3: обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint.
+                <!-- обёртки полей (shared/forms/field) — slot контрола + span ошибок + hint.
                      Контроль (input с th:field) определён fragment-блоком ВНУТРИ элемента-хоста
                      с th:replace: хост заменяется фрагментом field, поэтому input рендерится
                      ОДИН раз (вставленным внутрь label фрагмента), th:field резолвится против
@@ -28,7 +28,7 @@
                 </label>
 
                 <!-- ДР создателя обязателен: он же первый member команды,
-                     workspace_members.birth_date NOT NULL (PLAN §4.3) -->
+                     workspace_members.birth_date NOT NULL -->
                 <label th:replace="~{shared/forms/field :: field('Ваш день рождения', 'birthDate', ~{:: birthDateControl}, 'Вы станете администратором (ADMIN) команды. Дата не в будущем и не старше 120 лет.', 'label-text-alt')}">
                     <th:block th:fragment="birthDateControl">
                         <input type="date" th:field="*{birthDate}" class="input input-bordered w-full" required>
@@ -43,7 +43,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

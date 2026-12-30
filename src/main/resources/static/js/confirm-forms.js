@@ -1,4 +1,4 @@
-// Подтверждение опасных действий (удаление команды / аккаунта / коллеги) — M6b1.
+// Подтверждение опасных действий (удаление команды / аккаунта / коллеги).
 // Раньше — inline onsubmit="return confirm(...)" в формах dashboard/profile/members-list;
 // CSP script-src без 'unsafe-inline' блокирует inline-обработчики (атрибуты governed
 // script-src-attr → fallback script-src), поэтому логика вынесена сюда: формы помечаются

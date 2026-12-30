@@ -45,16 +45,16 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Интеграционные тесты M7.1 (PLAN.md §5, §13.14: **управление ≠ просмотр**) — разблокировка
- * назначения treasurer'а для ADMIN-именинника (дедлок §0.2 п.1):
+ * Интеграционные тесты (**управление ≠ просмотр**) — разблокировка
+ * назначения treasurer'а для ADMIN-именинника (дедлок):
  * - нейтральный POST `/{eid}/treasurer`: ADMIN-именинник назначает treasurer'а своего события,
- *   ответ НЕ содержит wish/статус/взносы (redirect на список + flash);
+ * ответ НЕ содержит wish/статус/взносы (redirect на список + flash);
  * - MEMBER → 403; чужой workspace (не-member, ADMIN другой команды или кандидат из другой
- *   команды) → 403; именинник-кандидат → flash-ошибка, treasurer не сохранён;
- * - default-treasurer == именинник → событие создаётся с treasurer = null (латентный баг §0.2 п.2);
+ * команды) → 403; именинник-кандидат → flash-ошибка, treasurer не сохранён;
+ * - default-treasurer == именинник → событие создаётся с treasurer = null (латентный баг);
  * - регрессия anti-spoiler (b): просмотр детали своего активного события — по-прежнему 403;
  * - UI: нейтральный блок «Ваш день рождения» в списке событий и на дашборде (кандидаты без
- *   именинника, без статуса/вишлиста/сумм); MEMBER-имениннику блок НЕ рендерится.
+ * именинника, без статуса/вишлиста/сумм); MEMBER-имениннику блок НЕ рендерится.
  *
  * Паттерн — EventSettingsTest: реальный PostgreSQL (Testcontainers), MockMvc, логин через POST /login.
  */
@@ -231,11 +231,11 @@ class TreasurerAssignmentTest {
     }
 
     // ------------------------------------------------------------------
-    // resolveDefaultTreasurer: именинник исключается (латентный баг §0.2 п.2)
+    // resolveDefaultTreasurer: именинник исключается (латентный баг)
     // ------------------------------------------------------------------
 
     @Test
-    fun `default-treasurer == именинник → событие создаётся с treasurer = null, другой default проставляется (регрессия M5)`() {
+    fun `default-treasurer == именинник → событие создаётся с treasurer = null, другой default проставляется`() {
         val ws = createWorkspace()
         val bday = newMember(ws.id!!, "Именинник", LocalDate.of(1990, 6, 20))
 
@@ -245,7 +245,7 @@ class TreasurerAssignmentTest {
         val event = eventService.createEventInternal(ws.id!!, bday.id!!, 2026)
         assertThat(reload(event.id!!).treasurerMemberId).isNull()
 
-        // Контроль: default-treasurer ≠ именинник → проставляется как прежде (поведение M5 сохранено)
+        // Контроль: default-treasurer ≠ именинник → проставляется как прежде (поведение сохранено)
         val other = newMember(ws.id!!, "Другой казначей", LocalDate.of(1990, 10, 10))
         ws.defaultTreasurerMemberId = other.id
         workspaceRepository.saveAndFlush(ws)
@@ -258,7 +258,7 @@ class TreasurerAssignmentTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `анти-spoiler (b) — просмотр детали своего активного события ADMIN-именинником по-прежнему 403 (регрессия)`() {
+    fun `анти-spoiler (b) — просмотр детали своего активного события ADMIN-именинником по-прежнему 403`() {
         val s = setupAdminBirthday()
 
         // GET детали своего активного события — 403 (управление ≠ просмотр: назначение
@@ -323,7 +323,7 @@ class TreasurerAssignmentTest {
         val adminSession: MockHttpSession,
     )
 
-    /** Workspace + ADMIN-member (user), который ЯВЛЯЕТСЯ именинником своего события (дедлок §0.2 п.1). */
+    /** Workspace + ADMIN-member (user), который ЯВЛЯЕТСЯ именинником своего события (дедлок). */
     private fun setupAdminBirthday(): Setup {
         val ws = createWorkspace()
         val adminUser = createUser()

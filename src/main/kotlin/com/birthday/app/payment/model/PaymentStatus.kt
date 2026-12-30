@@ -1,12 +1,11 @@
 package com.birthday.app.payment.model
 
 /**
- * Статус взноса (колонка `status` таблицы `contributions`, нативный PG enum
- * `contribution_status`, миграция V6; PLAN.md §4.5).
+ * Статус взноса (колонка `status` таблицы `contributions`, нативный PG enum `contribution_status`, миграция V6).
  *
  * Переходы: PENDING → SENT (коллега жмёт «Я перевёл» по `/pay/{paymentToken}`, без логина)
  * → CONFIRMED (подтверждение treasurer'ом / ADMIN'ом команды). Токен одноразовый: после
- * SENT/CONFIRMED публичный `/pay` статус не меняет (решение §13.10).
+ * SENT/CONFIRMED публичный `/pay` статус не меняет.
  */
 enum class PaymentStatus {
     /** Ожидает перевода. */

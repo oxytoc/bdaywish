@@ -4,7 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 /**
- * Unit-тест нормализации email (M1.2, пункт ревью «c»): trim + lowercase,
+ * Unit-тест нормализации email (пункт ревью «c»): trim + lowercase,
  * независимо от локали (Kotlin `lowercase()` = Locale.ROOT, Turkish-I исключена).
  */
 class EmailNormalizerTest {

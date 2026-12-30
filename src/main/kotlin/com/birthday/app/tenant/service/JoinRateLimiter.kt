@@ -44,7 +44,7 @@ class JoinRateLimiter(private val clock: Clock) {
      * Засчитывает попытку присоединения пользователя [userId].
      *
      * @return `true` — попытка разрешена; `false` — лимит исчерпан (вызывающий показывает
-     *         дружелюбное сообщение, к БД не обращается).
+     * дружелюбное сообщение, к БД не обращается).
      */
     fun tryAcquire(userId: Long): Boolean {
         val now = clock.millis()

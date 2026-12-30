@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 
 /**
- * Реальная SMTP-доставка email-уведомлений (`app.email.provider=smtp`, PLAN.md §5 M4, §9).
+ * Реальная SMTP-доставка email-уведомлений (`app.email.provider=smtp`).
  * Отправляет через [SmtpTransport] по ЭФФЕКТИВНЫМ настройкам ([IntegrationSettingsService.email]:
  * БД-настройки админ-панели перекрывают env `spring.mail.*` / `app.email.*`; настройка
  * вступает в силу без рестарта). Адрес отправителя — эффективный `from`, если пуст — SMTP-логин.
@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component
  *
  * Ошибка SMTP → [SendResult.Error] (исключение перехватывается на границе транспорта, чтобы цикл
  * sender'а не падал; outbox ретраит с backoff). Текст письма — простой (Thymeleaf email-шаблоны
- * не используем, scope M4): текст + ссылка на вишлист-форму.
+ * не используем, scope): текст + ссылка на вишлист-форму.
  *
  * **Живая SMTP-проверка отложена** до появления кредшелов (нет тестового SMTP-сервера) —
  * юнит-тесты SMTP-отправки auth-писем ([com.birthday.app.user.service.SmtpEmailSenderTest])
@@ -40,16 +40,16 @@ class SmtpNotificationDelivery(
     override fun send(to: String, content: NotificationContent): SendResult {
         val result = smtpTransport.sendContent(to, content)
         if (result is SendResult.Error) {
-            // Адрес получателя маскируем — ПДн (PLAN §7); контент/креды не логируем.
+            // Адрес получателя маскируем — ПДн; контент/креды не логируем.
             log.warn("SMTP-доставка уведомления не удалась (to={}): {}", maskEmail(to), result.message)
         }
         return result
     }
 
     /**
-     * Маскирование email (PLAN §7: маскирование ПДн в логах): `ivan@example.com` → `i***@example.com`.
+     * Маскирование email (маскирование ПДн в логах): `ivan@example.com` → `i***@example.com`.
      * Копия паттерна [StubNotificationDelivery] /
-     * [com.birthday.app.user.service.LoggingEmailSender] (ревью M4, MINOR-2).
+     * [com.birthday.app.user.service.LoggingEmailSender].
      */
     private fun maskEmail(email: String): String {
         val at = email.indexOf('@')

@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.ModelAttribute
 import java.time.Year
 
 /**
- * Модельные атрибуты нижнего футера (shared/footer.html, M10.6) для ВСЕХ страниц:
+ * Модельные атрибуты нижнего футера (shared/footer.html) для ВСЕХ страниц:
  * версия сборки, текущий год и контакты разработчика. [ControllerAdvice] — чтобы не
  * дублировать атрибуты в каждом контроллере: футер рендерится на всех страницах
  * (подключается перед скриптами layouts/base).

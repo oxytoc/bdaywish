@@ -40,7 +40,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /**
- * Интеграционные тесты жизненного цикла события (PLAN.md §5 M6, §13.2): после `event_date`
+ * Интеграционные тесты жизненного цикла события: после `event_date`
  * событие → COMPLETED (любой статус, идемпотентно); автосоздание события СЛЕДУЮЩЕГО года
  * (UPCOMING) kroном; anti-spoiler — COMPLETED видно имениннику (активные скрыты);
  * напоминания о сборах прекращаются для COMPLETED.
@@ -175,13 +175,13 @@ class EventLifecycleTest {
         val member = createMember(ws.id!!, month = 6, day = 20, userId = birthdayUser.id)
         val event = createEvent(ws.id!!, member.id!!, 2026) // UPCOMING — активное
 
-        // Активное событие — именинник не видит (anti-spoiler путь (b), §7)
+        // Активное событие — именинник не видит (anti-spoiler путь (b))
         assertThatThrownBy { eventService.getEventDetail(ws.id!!, event.id!!, birthdayUser.id!!) }
             .isInstanceOf(AccessDeniedException::class.java)
         assertThat(eventService.listEventsForUser(ws.id!!, birthdayUser.id!!))
             .noneMatch { it.id == event.id }
 
-        // COMPLETED — событие больше не «активно» → видно имениннику (решение M3/§7)
+        // COMPLETED — событие больше не «активно» → видно имениннику
         eventService.completeEventInternal(event.id!!, ws.id!!)
         val detail = eventService.getEventDetail(ws.id!!, event.id!!, birthdayUser.id!!)
         assertThat(detail.status).isEqualTo(BirthdayEventStatus.COMPLETED)

@@ -26,14 +26,14 @@ import org.springframework.web.bind.annotation.PostMapping
 import java.nio.charset.StandardCharsets
 
 /**
- * Публичный claim-flow `/invite/{token}` (PLAN.md §5 M2, §6 сценарий 2, §13.1).
+ * Публичный claim-flow `/invite/{token}`.
  *
  * Коллега открывает персональную ссылку из инвайт-письма:
  * - токен не найден / уже погашен / member активирован → страница ошибки / «вы уже член команды»;
  * - email member'а уже зарегистрирован и пользователь НЕ аутентифицирован → сохраняем запрос
- *   ([HttpSessionRequestCache.saveRequest], ключ сессии тот же, что у success-handler'а) и
- *   редиректим на /login; после логина `defaultSuccessUrl(..., false)` возвращает на /invite/{token}
- *   (saved request) → аутентифицированный GET привязывает member к user (consent уже дан);
+ * ([HttpSessionRequestCache.saveRequest], ключ сессии тот же, что у success-handler'а) и
+ * редиректим на /login; после логина `defaultSuccessUrl(..., false)` возвращает на /invite/{token}
+ * (saved request) → аутентифицированный GET привязывает member к user (consent уже дан);
  * - иначе — форма активации (пароль + согласие 152-ФЗ + опц. VK-стаб).
  *
  * После claim'а `invite_token` гасится (одноразовость, [MemberClaimService]). Путь публичный
@@ -73,7 +73,7 @@ class InviteController(
             model.addAttribute("alreadyMember", true)
             return "auth/invite"
         }
-        // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение (не общее «не найден»).
+        // TTL инвайта (V9): истёкший токен — понятное сообщение (не общее «не найден»).
         if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
             return "auth/invite"
@@ -122,7 +122,7 @@ class InviteController(
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
             return "auth/invite"
         }
-        // TTL инвайта (M6, §13.13, V9): истёкший токен — понятное сообщение до любых прочих проверок.
+        // TTL инвайта (V9): истёкший токен — понятное сообщение до любых прочих проверок.
         if (member.inviteTokenExpiresAt?.isBefore(Instant.now()) == true) {
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
             return "auth/invite"
@@ -142,7 +142,7 @@ class InviteController(
                 model.addAttribute("consentMode", true)
                 return "auth/invite"
             }
-            // VK-стаб: та же проверка положительности, что в публичной ветке (MINOR-1) —
+            // VK-стаб: та же проверка положительности, что в публичной ветке —
             // иначе отрицательный/нулевой vk_user_id персистился бы через linkExisting.
             val vk = form.vkUserId
             if (vk != null && vk <= 0) {
@@ -155,7 +155,7 @@ class InviteController(
                 model.addAttribute("success", true)
                 "auth/invite"
             } catch (e: InvalidInviteException) {
-                // Гонка claim'ов (MINOR-3): токен успели погашить параллельно — friendly-ошибка.
+                // Гонка claim'ов: токен успели погашить параллельно — friendly-ошибка.
                 model.addAttribute("error", INVALID_INVITE_MESSAGE)
                 "auth/invite"
             }
@@ -169,7 +169,7 @@ class InviteController(
             model.addAttribute("success", true)
             "auth/invite"
         } catch (e: InviteExpiredException) {
-            // Гонка TTL (M6): токен истёк между pre-check'ом и claim'ом — то же понятное сообщение.
+            // Гонка TTL: токен истёк между pre-check'ом и claim'ом — то же понятное сообщение.
             model.addAttribute("error", EXPIRED_INVITE_MESSAGE)
             "auth/invite"
         } catch (e: InvalidInviteException) {
@@ -179,7 +179,7 @@ class InviteController(
             model.addAttribute("error", "Этот email уже зарегистрирован. Войдите — вас привяжут к команде автоматически.")
             "auth/invite"
         } catch (e: DataIntegrityViolationException) {
-            // Гонка claim'ов (MINOR-3): параллельный claim уже создал User с этим email
+            // Гонка claim'ов: параллельный claim уже создал User с этим email
             // (users.email UNIQUE) — данные не портятся (транзакция откатилась), показываем
             // то же сообщение, что и для погашенного токена.
             model.addAttribute("error", INVALID_INVITE_MESSAGE)
@@ -231,7 +231,7 @@ class InviteController(
     companion object {
         const val INVALID_INVITE_MESSAGE = "Инвайт не найден или устарел."
 
-        /** Понятное сообщение для истёкшего по TTL инвайта (M6, §13.13, V9). */
+        /** Понятное сообщение для истёкшего по TTL инвайта (V9). */
         const val EXPIRED_INVITE_MESSAGE = "Приглашение истекло, попросите администратора отправить заново"
 
         const val CONSENT_MESSAGE = "Необходимо согласие на обработку ПДн"

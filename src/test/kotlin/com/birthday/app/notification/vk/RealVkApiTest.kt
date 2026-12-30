@@ -5,14 +5,14 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 /**
- * Юнит-тесты [RealVkApi] (PLAN.md §5 M4, §8): построение запроса `messages.send` — endpoint URL
+ * Юнит-тесты [RealVkApi]: построение запроса `messages.send` — endpoint URL
  * и form-параметры (`user_id`, `message`, `access_token`, `v`) через чистую функцию
  * [RealVkApi.buildParams], и разбор ответа VK (`{"response":...}` → Success; `{"error":{...}}` →
  * Error с `error_msg`; пустой/битый ответ → Error) через [RealVkApi.parseResponse].
  *
  * HTTP-обвязка ([org.springframework.web.client.RestClient], создаётся внутри [RealVkApi]) за
  * пределами юнит-теста: живой VK-вызов отложен до появления тестового токена сообщества, а моки
- * RestClient/MockWebServer потребовали бы новой зависимости (вне scope M4). Минимум «URL/параметры»
+ * RestClient/MockWebServer потребовали бы новой зависимости (вне scope). Минимум «URL/параметры»
  * (по задаче) покрыт [RealVkApi.buildParams] + константой [RealVkApi.MESSAGES_SEND_URL].
  */
 class RealVkApiTest {

@@ -37,7 +37,7 @@ import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Переключатель команд (M10.7): возврат в контекст страницы после activate (Referer
+ * Переключатель команд: возврат в контекст страницы после activate (Referer
  * с same-origin-валидацией, fallback /dashboard), централизованная navbar-модель
  * (NavbarWorkspaceRow вместо JPA-сущности Workspace — inviteCode/реквизиты в модель
  * не попадают), регрессии: дашборд (inviteCode/timezone из собственного атрибута),
@@ -278,7 +278,7 @@ class WorkspaceSwitchContextTest {
     }
 
     @Test
-    fun `дашборд - inviteCode и timezone рендерятся из активного workspace (регрессия)`() {
+    fun `дашборд - inviteCode и timezone рендерятся из активного workspace`() {
         val email = "dash-${UUID.randomUUID()}@example.com"
         createUser(email)
         val session = login(email)
@@ -309,7 +309,7 @@ class WorkspaceSwitchContextTest {
     }
 
     @Test
-    fun `ошибки - страница 404 для аутентифицированного рендерится с navbar (регрессия M10 1)`() {
+    fun `ошибки - страница 404 для аутентифицированного рендерится с navbar`() {
         val email = "err-${UUID.randomUUID()}@example.com"
         createUser(email)
         val session = login(email)

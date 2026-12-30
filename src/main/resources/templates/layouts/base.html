@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <!--
-  Базовый layout (M1.2): head с Tailwind/DaisyUI/HTMX через CDN (M6b1: SRI для jsdelivr +
+  Базовый layout: head с Tailwind/DaisyUI/HTMX через CDN (SRI для jsdelivr +
   пин версии Tailwind — SRI для него недостижим, см. комментарий ниже) + CSRF-мета,
   navbar с выходом, скрипты CSRF-заголовка для HTMX и confirm-подтверждений (static/js,
   правило 3 AGENTS.md). Fragment-подход без thymeleaf-layout-dialect: страницы подключают
@@ -10,13 +10,13 @@
 <head th:fragment="head(title)">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <!-- Referrer-Policy (MINOR-7): страницы с токеном в URL (/invite/{token}, позже /wish,
-         /pay, /reset-password) загружают сторонние CDN (Tailwind/DaisyUI/HTMX) — same-origin
+    <!-- Referrer-Policy: страницы с токеном в URL (invite/{token}, позже /wish,
+         /pay, reset-password) загружают сторонние CDN (Tailwind/DaisyUI/HTMX) — same-origin
          не даёт утечь полному URL вместе с токеном в Referer на внешние ресурсы. -->
     <meta name="referrer" content="same-origin">
     <title th:text="${title}">Birthday App</title>
 
-    <!-- Tailwind Play CDN + DaisyUI + HTMX (PLAN §2). M6b1: SRI (integrity + crossorigin)
+    <!-- Tailwind Play CDN + DaisyUI + HTMX .: SRI (integrity + crossorigin)
          для DaisyUI и HTMX — cdn.jsdelivr.net отдаёт Access-Control-Allow-Origin: *,
          хэши sha384 от реального контента, работают в браузере.
          Tailwind Play CDN: versioned URL /3.4.17 БЕЗ SRI. Проверено эмпирически в браузере:
@@ -27,7 +27,7 @@
          НЕДОСТИЖИМ. Митигация — пин versioned URL (bare-URL 302-редиректит на /3.4.17,
          контент стабилен). Failure-mode при отзыве версии с CDN — потеря Tailwind-CSS
          (страница функциональна, DaisyUI-классы целы). ДОЛГ: сборка Tailwind на билде /
-         self-hosting (отдельный раунд; см. примечания M6b1 в PLAN.md). -->
+         self-hosting (отдельный раунд). -->
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css"
           integrity="sha384-2V5uSMIWpBK7suX6yRDZH6ll7ktPJF2O58y0HSz+HiFCBCsmqZpxX1AZB4qAHuYI"
@@ -39,7 +39,7 @@
     <!-- CSRF-мета: в meta[name="_csrf"] — МАСКИРОВАННОЕ значение (XorCsrfTokenRequestAttributeHandler,
          BREACH-защита); cookie XSRF-TOKEN при этом хранит RAW-токен. Скрипт ниже берёт из meta
          именно маскированное значение для заголовка X-XSRF-TOKEN (правило 3 AGENTS.md).
-         Отдельный meta `_csrf_header` НЕ рендерится (MINOR-1 ревью M3): скрипт не читает его —
+         Отдельный meta `_csrf_header` НЕ рендерится: скрипт не читает его —
          имя заголовка X-XSRF-TOKEN захардкожено, meta был источником путаницы. -->
     <meta name="_csrf" th:content="${_csrf?.token}">
 </head>
@@ -84,7 +84,7 @@
                             </form>
                         </li>
                         <li th:if="${activeWorkspace != null}" class="mt-1 border-t border-base-300 pt-1">
-                            <!-- Настройки активной команды (M9); права (ADMIN) проверяет сервис → 403 -->
+                            <!-- Настройки активной команды; права (ADMIN) проверяет сервис → 403 -->
                             <a th:href="@{/workspaces/{id}/settings(id=${activeWorkspace.id})}">Настройки команды</a>
                         </li>
                         <li class="mt-1 border-t border-base-300 pt-1">
@@ -117,11 +117,11 @@
 </th:block>
 
 <th:block th:fragment="scripts">
-    <!-- M6b1: скрипты вынесены в static/js — CSP script-src без 'unsafe-inline' блокирует
+    <!-- скрипты вынесены в static/js — CSP script-src без 'unsafe-inline' блокирует
          inline-скрипты. csrf-htmx.js — дословный перенос прежнего inline-кода (правило 3
          AGENTS.md, masked CSRF); подключаются в конце body БЕЗ defer — порядок после HTMX
          сохранён. confirm-forms.js — data-confirm-подтверждения опасных форм (раньше
-         inline onsubmit="return confirm(...)"). -->
+         inline onsubmit="return confirm"). -->
     <script th:src="@{/js/csrf-htmx.js}"></script>
     <script th:src="@{/js/confirm-forms.js}"></script>
     <!-- HTMX 2.x не свопит 4xx/5xx по умолчанию — разрешаем своп HTML-фрагментов ошибок -->

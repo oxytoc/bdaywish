@@ -20,7 +20,7 @@ import org.springframework.web.servlet.view.InternalResourceViewResolver
 import java.util.UUID
 
 /**
- * Unit-тест ветки гонки дубля email в AuthController.register (M5):
+ * Unit-тест ветки гонки дубля email в AuthController.register:
  * `existsByEmail → save` не атомарен, и параллельная регистрация того же email
  * упирается в UNIQUE-констрейнт `users.email` → DataIntegrityViolationException.
  * Контроллер обязан превратить её в ошибку поля `email` формы, а не 500.

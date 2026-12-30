@@ -10,18 +10,18 @@ import org.springframework.stereotype.Component
 
 /**
  * Реальный SMTP-sender auth-писем (верификация email / сброс пароля / инвайт коллеги) —
- * PLAN.md §5 M4, §9. Активен при `app.email.provider=smtp` (взаимное исключение с
+ *. Активен при `app.email.provider=smtp` (взаимное исключение с
  * [LoggingEmailSender] (`!prod`, stub) и [NoOpEmailSender] (`prod`, stub) через
  * `@ConditionalOnProperty` — ровно один [EmailSender] в контексте при любом значении провайдера).
  *
  * Отправка через [JavaMailSender] (конфигурация `spring.mail.*` из env: MAIL_HOST/PORT/USERNAME/PASSWORD).
- * Адрес отправителя — [EmailProperties.from] (явный MAIL_FROM, §9), если пуст — `spring.mail.username`.
+ * Адрес отправителя — [EmailProperties.from] (явный MAIL_FROM), если пуст — `spring.mail.username`.
  *
  * **Отказ SMTP НЕ роняет бизнес-поток** (регистрация/запрос сброса/инвайт): ошибка логируется и
  * гасится (методы [EmailSender] возвращают Unit — контракт «fire-and-forget», как у заглушек).
- * Пользователь может повторить отправку через resend-flow (верификация — M4, `/resend-verification`)
+ * Пользователь может повторить отправку через resend-flow (верификация, `/resend-verification`)
  * или повторный запрос сброса/инвайта. Текст письма — простой (Thymeleaf email-шаблоны не используем,
- * scope M4): intro + персональная ссылка.
+ * scope): intro + персональная ссылка.
  *
  * **Живая SMTP-проверка отложена** до появления кредшелов (нет тестового SMTP-сервера) —
  * юнит-тест с моком [JavaMailSender] проверяет формирование письма и включение по свойству.
@@ -56,7 +56,7 @@ class SmtpEmailSender(
             javaMailSender.send(message)
         } catch (e: Exception) {
             // Отказ SMTP не роняет бизнес-операцию (полный контент/токены не логируем;
-            // адрес получателя маскируем — ПДн, PLAN §7, ревью M4 MINOR-2).
+            // адрес получателя маскируем — ПДн).
             log.error("SMTP: не удалось отправить письмо '{}' на {}: {}", subject, maskEmail(to), e.message)
         }
     }
@@ -64,9 +64,9 @@ class SmtpEmailSender(
     private fun resolveFrom(): String = emailProperties.from.trim().ifBlank { mailUsername.trim() }
 
     /**
-     * Маскирование email (PLAN §7: маскирование ПДн в логах): `ivan@example.com` → `i***@example.com`.
+     * Маскирование email (маскирование ПДн в логах): `ivan@example.com` → `i***@example.com`.
      * Копия паттерна [com.birthday.app.notification.delivery.StubNotificationDelivery] /
-     * [LoggingEmailSender] (ревью M4, MINOR-2).
+     * [LoggingEmailSender].
      */
     private fun maskEmail(email: String): String {
         val at = email.indexOf('@')

@@ -46,14 +46,14 @@ import java.util.Base64
 import java.util.UUID
 
 /**
- * Интеграционные тесты удаления команды (PLAN.md §5 M6, §13.12, §4.7 каскады):
+ * Интеграционные тесты удаления команды (каскады):
  * - ADMIN удаляет workspace → каскад всей цепочки команды (members → events →
- *   contributions/notification_logs) на уровне БД (страж существующих каскадов V2–V7);
- * - `users` НЕ удаляются (решение §13.12 — мультикомандность); `last_active_workspace_id`,
- *   указывающий на удалённый workspace, чистится;
+ * contributions/notification_logs) на уровне БД (страж существующих каскадов V2–V7);
+ * - `users` НЕ удаляются (мультикомандность); `last_active_workspace_id`,
+ * указывающий на удалённый workspace, чистится;
  * - MEMBER и не-member → [AccessDeniedException] → 403 (изоляция, правило 1 AGENTS.md);
  * - UI: POST `/workspaces/{id}/delete` (ADMIN → 302 /dashboard; MEMBER → 403),
- *   дашборд после удаления — fallback (следующая команда или CTA создания).
+ * дашборд после удаления — fallback (следующая команда или CTA создания).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -130,7 +130,7 @@ class WorkspaceDeletionTest {
         assertThat(contributionRepository.findById(contribution.id!!)).isEmpty()
         assertThat(notificationLogRepository.findById(notification.id!!)).isEmpty()
 
-        // users НЕ удалены (решение §13.12 — мультикомандность)
+        // users НЕ удалены (мультикомандность)
         assertThat(userRepository.findById(admin.id!!)).isPresent
         // last_active_workspace_id на удалённый workspace очищен (гигиена; dangling и так
         // подменяется fallback'ом getActiveWorkspace, но накопления мусора не должно быть)
@@ -175,7 +175,7 @@ class WorkspaceDeletionTest {
 
         workspaceService.deleteWorkspace(ws1.id!!, user.id!!)
 
-        // GET /dashboard — dangling-ключ ws1 подменяется fallback'ом на ws2 (MINOR-1: GET без записи)
+        // GET /dashboard — dangling-ключ ws1 подменяется fallback'ом на ws2 (GET без записи)
         mockMvc.perform(get("/dashboard").session(session))
             .andExpect(status().isOk())
             .andExpect { result ->

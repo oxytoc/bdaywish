@@ -33,7 +33,7 @@ import java.util.UUID
  *
  * Покрываются три пути рендеринга:
  * - прямой вызов `/error` с request-атрибутом `jakarta.servlet.error.status_code` — так
- *   MockMvc эмулирует error dispatch контейнера (сам диспатч — стандартный механизм Boot);
+ * MockMvc эмулирует error dispatch контейнера (сам диспатч — стандартный механизм Boot);
  * - РЕАЛЬНЫЙ поток AccessDeniedException (аутентифицированный пользователь без прав);
  * - РЕАЛЬНЫЙ rate-limit (бёрст POST /register, лимит занижен @TestPropertySource).
  *

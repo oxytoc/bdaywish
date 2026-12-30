@@ -28,21 +28,19 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Frontend-безопасность M6b1 (PLAN.md §5 M6/§7): CSP-заголовок, SRI CDN-ресурсов,
+ * Frontend-безопасность: CSP-заголовок, SRI CDN-ресурсов,
  * статические js-скрипты.
  *
  * - **CSP:** заголовок `Content-Security-Policy` (SecurityConfig headers, app-level —
- *   тестуемо MockMvc, не Caddy) присутствует на публичной (/login) и аутентифицированной
- *   (/dashboard) страницах и содержит ключевые директивы (script-src 'self',
- *   frame-ancestors 'none', style-src с 'unsafe-inline' для Play CDN и т.д.).
+ * тестуемо MockMvc, не Caddy) присутствует на публичной (login) и аутентифицированной
+ * (dashboard) страницах и содержит ключевые директивы (script-src 'self',
+ * frame-ancestors 'none', style-src с 'unsafe-inline' для Play CDN и т.д.).
  * - **SRI:** у link[daisyui] и script[htmx] (cdn.jsdelivr.net — отдаёт ACAO *) атрибут
- *   `integrity` непустой, начинается с "sha384-", есть `crossorigin="anonymous"`.
- *   Для script[Tailwind — versioned URL /3.4.17] — ОБРАТНЫЙ guard: `integrity` и
- *   `crossorigin` ОТСУТСТВУЮТ (cdn.tailwindcss.com не отдаёт ACAO; браузер требует
- *   CORS-режим для проверки SRI кросс-доменного скрипта — любая SRI-конфигурация
- *   блокируется; см. примечания M6b1 в PLAN.md).
+ * `integrity` непустой, начинается с "sha384-", есть `crossorigin="anonymous"`.
+ * Для script[Tailwind — versioned URL /3.4.17] — ОБРАТНЫЙ guard: `integrity` и
+ * `crossorigin` ОТСУТСТВУЮТ (cdn.tailwindcss.com не отдаёт ACAO, браузер требует CORS-режим для проверки SRI кросс-доменного скрипта, любая SRI-конфигурация блокируется).
  * - **Регрессия CSP:** в отрендеренном HTML нет inline-`<script>` (script-src без
- *   'unsafe-inline' их заблокировал бы) — csrf-скрипт и confirm вынесены в static/js.
+ * 'unsafe-inline' их заблокировал бы) — csrf-скрипт и confirm вынесены в static/js.
  * - **Статик:** GET /js/csrf-htmx.js и /js/confirm-forms.js → 200.
  *
  * Паттерн — как в LoginTest/WorkspaceFlowTest: реальный PostgreSQL (Testcontainers),
@@ -107,7 +105,7 @@ class SecurityHeadersTest {
     }
 
     @Test
-    fun `csp-регрессия - в отрендеренном HTML нет inline-скриптов и есть static js (M6b1)`() {
+    fun `csp-регрессия - в отрендеренном HTML нет inline-скриптов и есть static js`() {
         val html = mockMvc.perform(get("/login"))
             .andExpect(status().isOk())
             .andReturn().response.contentAsString
@@ -118,7 +116,7 @@ class SecurityHeadersTest {
         val markup = html.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
 
         // Inline-скрипт = тег без src-атрибута; script-src без 'unsafe-inline' его бы заблокировал.
-        // Скрипты M6b1 подключены через th:src (рендерится как src="/js/...").
+        // Скрипты подключены через th:src (рендерится как src="/js/...").
         assertThat(Regex("""<script\b(?![^>]*\bsrc=)[^>]*>""").findAll(markup).toList())
             .describedAs("inline-скрипты в HTML не допускается (CSP script-src без 'unsafe-inline')")
             .isEmpty()
@@ -164,14 +162,14 @@ class SecurityHeadersTest {
         // integrity+crossorigin → «blocked by CORS policy: No 'Access-Control-Allow-Origin'
         // header»; integrity без crossorigin → «resource requires the request to be CORS
         // enabled» → скрипт не исполняется, Tailwind-утилиты не применяются.
-        // SRI для Play CDN недостижим; долг — сборка Tailwind на билде (PLAN.md, прим. M6b1).
+        // SRI для Play CDN недостижим; долг — сборка Tailwind на билде (прим.).
         // Substring-проверка (а не regex по атрибуту): ловит и bare-атрибут без значения.
         assertThat(tailwindTag).doesNotContain("integrity")
         assertThat(tailwindTag).doesNotContain("crossorigin")
     }
 
     @Test
-    fun `static - js-скрипты M6b1 отдаются (csrf-htmx, confirm-forms)`() {
+    fun `static - js-скрипты отдаются (csrf-htmx, confirm-forms)`() {
         mockMvc.perform(get("/js/csrf-htmx.js"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("X-XSRF-TOKEN")))

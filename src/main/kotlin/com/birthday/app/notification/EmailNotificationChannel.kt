@@ -5,7 +5,7 @@ import com.birthday.app.notification.model.NotificationChannelType
 import org.springframework.stereotype.Component
 
 /**
- * Email-канал доставки уведомлений (PLAN.md §5 M4, §9): делегирует отправку
+ * Email-канал доставки уведомлений: делегирует отправку
  * [NotificationDelivery] (Stub в dev / Smtp при `app.email.provider=smtp`).
  *
  * Получателю нужен [NotificationRecipient.email]; если email отсутствует — [SendResult.Error]

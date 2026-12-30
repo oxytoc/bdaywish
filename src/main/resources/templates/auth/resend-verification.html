@@ -14,7 +14,7 @@
             </p>
 
             <!-- Одинаковый ответ для существующего и несуществующего email, а также для
-                 уже верифицированного (защита от user enumeration) — M8.3:
+                 уже верифицированного (защита от user enumeration) —:
                  shared/alerts. Условие `th:if="${param.sent}"` на обёртке, в фрагмент —
                  статичный текст: `param` запрещён внутри параметров fragment-выражения
                  (RESTRICTED-контекст — подробности см. в комментарии auth/login.html). -->
@@ -29,7 +29,7 @@
                     <span>Укажите корректный email.</span>
                 </div>
 
-                <!-- M8.3: поле через shared/forms/field -->
+                <!-- поле через shared/forms/field -->
                 <label th:replace="~{shared/forms/field :: field('Email', 'email', ~{:: emailControl}, null, null)}">
                     <th:block th:fragment="emailControl">
                         <input type="email" th:field="*{email}" class="input input-bordered w-full"
@@ -46,7 +46,7 @@
     </div>
 </main>
 
-<!-- Нижний футер (M10.6): правовые ссылки, разработчик, © год · версия -->
+<!-- Нижний футер: правовые ссылки, разработчик, © год · версия -->
 <th:block th:replace="~{shared/footer :: footer}"></th:block>
 
 <th:block th:replace="~{layouts/base :: scripts}"></th:block>

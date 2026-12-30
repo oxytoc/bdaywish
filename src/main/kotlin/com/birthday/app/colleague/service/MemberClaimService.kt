@@ -13,20 +13,17 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 /**
- * Claim-flow: активация коллеги по инвайту `/invite/{token}` (PLAN.md §5 M2, §6 сценарий 2,
- * §13.1 — согласие на ПДн ставит сам коллега).
+ * Claim-flow: активация коллеги по инвайту `/invite/{token}` (согласие на ПДн ставит сам коллега).
  *
  * Одноразовость токена: после claim'а `invite_token` гасится (→ null), повторное использование
- * ведёт к [InvalidInviteException] (поиск идёт по текущему токену — под pessimistic-локом,
- * [WorkspaceMemberRepository.findByInviteTokenForUpdate], MINOR-3: гонка параллельных claim'ов
- * сериализуется, второй видит погашенный токен).
+ * ведёт к [InvalidInviteException] (поиск идёт по текущему токену, под pessimistic-локом, [WorkspaceMemberRepository.findByInviteTokenForUpdate], гонка параллельных claim'ов сериализуется, второй видит погашенный токен).
  *
- * **email_verified=true при claim** (решение M2, задокументировано): переход по персональной
+ * **email_verified=true при claim**: переход по персональной
  * ссылке `/invite/{token}` из письма на email коллеги подтверждает владение адресом — поэтому
  * аккаунт создаётся сразу верифицированным (отдельная verify-почта не требуется).
  *
  * VK-стаб ([ClaimForm.vkUserId]/[vkMessagesAllowed]): в проде будет VK ID OAuth + разрешение
- * сообщений боту (M4, PLAN §8). Если vkUserId задан — сохраняем его и флаг разрешения.
+ * сообщений боту. Если vkUserId задан — сохраняем его и флаг разрешения.
  */
 @Service
 class MemberClaimService(
@@ -38,7 +35,7 @@ class MemberClaimService(
     /**
      * Активация по инвайту (публичный POST, коллега ЕЩЁ БЕЗ аккаунта): создаёт User
      * (email из member, BCrypt, email_verified=true, consent_given_at=now, опц. fullName),
-     * привязывает member.user_id, гасит invite_token, сохраняет VK-стаб.
+     * привязывает member.user_id, гасит invite_token (и TTL — inviteTokenExpiresAt), сохраняет VK-стаб.
      *
      * @throws InvalidInviteException токен не найден / уже погашен / member активирован.
      * @throws DuplicateEmailException email member'а уже занят (защита; GET обычно редиректит на логин).
@@ -57,7 +54,7 @@ class MemberClaimService(
                 this.email = email
                 passwordHash = passwordEncoder.encode(form.password)
                 fullName = form.fullName?.trim()?.takeIf { it.isNotEmpty() }
-                // Переход по персональной ссылке из письма подтверждает владение email (решение M2).
+                // Переход по персональной ссылке из письма подтверждает владение email.
                 emailVerified = true
                 consentGivenAt = Instant.now()
             }
@@ -65,6 +62,7 @@ class MemberClaimService(
 
         member.userId = user.id
         member.inviteToken = null // погашение: одноразовость
+        member.inviteTokenExpiresAt = null // токен израсходован — TTL больше не релевантен
         applyVkStub(member, form.vkUserId, form.vkMessagesAllowed)
         return member // dirty checking персистит в @Transactional
     }
@@ -72,7 +70,7 @@ class MemberClaimService(
     /**
      * Привязка УЖЕ существующего User к member'у (коллега вошёл по saved-request после логина
      * на `/invite/{token}`; согласие уже дано при регистрации → `consent_given_at != null`).
-     * Гасит invite_token, сохраняет VK-стаб из формы (если задан).
+     * Гасит invite_token (и TTL — inviteTokenExpiresAt), сохраняет VK-стаб из формы (если задан).
      *
      * @throws InvalidInviteException токен не найден / уже погашен / member активирован.
      */
@@ -81,17 +79,17 @@ class MemberClaimService(
         val managed = requireActiveInvite(member.inviteToken ?: throw InvalidInviteException())
         managed.userId = user.id
         managed.inviteToken = null
+        managed.inviteTokenExpiresAt = null // токен израсходован — TTL больше не релевантен
         applyVkStub(managed, vkUserId, vkMessagesAllowed)
         return managed
     }
 
     /**
      * Проверяет, что токен ведёт на непривязанного member'а; иначе [InvalidInviteException].
-     * Поиск — с pessimistic-локом строки ([WorkspaceMemberRepository.findByInviteTokenForUpdate],
-     * MINOR-3): параллельные claim'ы одного токена сериализуются, второй видит уже погашенный
+     * Поиск — с pessimistic-локом строки ([WorkspaceMemberRepository.findByInviteTokenForUpdate]): параллельные claim'ы одного токена сериализуются, второй видит уже погашенный
      * токен (после READ COMMITTED-повторного чтения под локом invite_token = null).
      *
-     * TTL (M6, §13.13, V9): истёкший `invite_token_expires_at` → [InviteExpiredException]
+     * TTL (V9): истёкший `invite_token_expires_at` → [InviteExpiredException]
      * (подкласс [InvalidInviteException] — понятное сообщение «приглашение истекло» в UI).
      * `inviteTokenExpiresAt == null` (legacy-строка до V9 без токена / defensive) — не считается
      * истёкшим: backfill V9 выставляет expiry всем строкам с токеном, новые токены всегда с TTL.
@@ -106,8 +104,7 @@ class MemberClaimService(
 
     /**
      * VK-стаб: сохраняем vk_user_id + разрешение только если ID задан (иначе канал не подключаем).
-     * Инвариант: vk_user_id > 0, если задан (MINOR-1 — валидируется контроллером в обеих ветках;
-     * [require] — защита от Programmistake, чтобы отрицательный/нулевой ID не персистился).
+     * Инвариант: vk_user_id > 0, если задан (валидируется контроллером в обеих ветках, [require], защита от Programmistake, чтобы отрицательный/нулевой ID не персистился).
      */
     private fun applyVkStub(member: WorkspaceMember, vkUserId: Long?, vkMessagesAllowed: Boolean) {
         if (vkUserId != null) {

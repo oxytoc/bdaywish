@@ -27,7 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import java.util.UUID
 
 /**
- * E2E полный цикл register→verify (PLAN.md §5 M4 чек-лист: «Полный e2e register→verify»):
+ * E2E полный цикл register→verify (чек-лист: «Полный e2e register→verify»):
  * регистрация → перехват ссылки верификации in-memory тест-двойником [EmailSender] → GET
  * `/verify-email?token=...` → `email_verified=true`.
  *
