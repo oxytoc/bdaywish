@@ -1,0 +1,9 @@
+# EnvironmentPostProcessor'ы (META-INF/spring.factories — единственный способ регистрации
+# для этого расширения; auto-configuration вынесен в AutoConfiguration.imports, но EPP там НЕ регистрируется).
+#
+# EmailProviderEnvironmentPostProcessor — валидация/нормализация app.email.provider ДО создания
+# бинов: опечатка в APP_EMAIL_PROVIDER ('smpt') даёт внятный fail-fast вместо загадочного
+# «No qualifying bean of type NotificationDelivery» (взаимно исключающие @ConditionalOnProperty
+# бинов доставки). См. KDoc класса.
+org.springframework.boot.env.EnvironmentPostProcessor=\
+  com.birthday.app.config.EmailProviderEnvironmentPostProcessor
