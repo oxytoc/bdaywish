@@ -4,7 +4,7 @@
      security-цепочки, поэтому navbar здесь фактически не показывается (атрибут
      isAuthenticated проставляет ErrorResponder из SecurityContext — до логина его нет).
      Заголовок Retry-After ставит RateLimitFilter. -->
-<head th:replace="~{layouts/base :: head('Слишком много запросов — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Слишком много запросов — BdayWish')}"></head>
 <body class="min-h-screen bg-base-200">
 <!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
 <th:block th:if="${isAuthenticated}">

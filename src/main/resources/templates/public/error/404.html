@@ -4,7 +4,7 @@
      ссылка на дашборд лишь редиректит на /login, упрощённый каркас не светит структуру
      приложения и не путает посетителей с протухшей сессией). Без внутренних деталей:
      только статус, понятный текст и навигация. -->
-<head th:replace="~{layouts/base :: head('Страница не найдена — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Страница не найдена — BdayWish')}"></head>
 <body class="min-h-screen bg-base-200">
 <!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
 <th:block th:if="${isAuthenticated}">

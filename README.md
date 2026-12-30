@@ -1,4 +1,4 @@
-# Birthday App
+# BdayWish
 
 Мультитенантный веб-сервис для учёта дней рождения коллег: опрос именинников «что хочешь»,
 сбор средств через ответственного (treasurer), уведомлениями VK / Email.
@@ -87,12 +87,14 @@
 ## Структура
 
 ```
-birthday-app/
+bdaywish/
 ├── build.gradle.kts / settings.gradle.kts   # сборка (Gradle 9.9.4 wrapper)
 ├── docker-compose.yml                        # Caddy + app + PostgreSQL
 ├── docker/
 │   ├── Caddyfile / Caddyfile.dev             # reverse_proxy + TLS (prod / localhost)
-│   └── Dockerfile                            # multi-stage сборка
+│   ├── Dockerfile                            # multi-stage сборка
+│   ├── Dockerfile.backup                     # sidecar авто-бэкапов (dcron + pg_dump)
+│   └── backup-entrypoint.sh                 # entrypoint sidecar'а (BACKUP_ENABLED/CRON/ON_STARTUP)
 ├── src/main/kotlin/com/birthday/app/
 │   ├── config/                              # Security, планировщик, rate-limit, шифрование, свойства
 │   ├── common/                              # исключения, утилиты, токены, шифрование
@@ -144,6 +146,20 @@ make dev-db-up        # только PostgreSQL (docker/docker-compose.dev-db.ym
 > автоматически. По **HTTP** Secure-куки не устанавливаются — для локального запуска
 > задайте `SESSION_COOKIE_SECURE=false` (`make run-dev` делает это сам; в Docker за
 > Caddy/HTTPS остаётся `true`). Переменные окружения — см. `.env` пример ниже.
+
+## Деплой на сервер / в облако
+
+`make dist` собирает один архив `build/distribution/bdaywish-dist-<версия>.tgz`:
+bootJar + `scripts/` + `docker/` + compose-конфиги (`.env` и `.git` не входят —
+секреты на сервере задаются отдельно). На сервере:
+
+```bash
+scp build/distribution/bdaywish-dist-*.tgz server:/opt/ && ssh server
+cd /opt && tar xzf bdaywish-dist-*.tgz && cd bdaywish-*
+cp .env.example .env   # заполнить: DOMAIN, ACME_EMAIL, POSTGRES_*, MAIL_*, APP_ENCRYPTION_KEY, BACKUP_ENCRYPTION_KEY
+scripts/run.sh prod    # полный стек в Docker (хостовый JDK не нужен; бэкапы — см. «Бэкапы»)
+# либо jar'ом на хосте (внешняя БД): scripts/run.sh prod --host
+```
 
 ## Переменные окружения (.env)
 
@@ -305,11 +321,27 @@ make backup               # = scripts/backup.sh backup
 make backup-restore-test  # = scripts/backup.sh restore-test
 ```
 
-**Регулярность (cron):** настройте сами, например ежедневно в 03:00:
+**Регулярность:**
 
-```cron
-0 3 * * * cd /opt/birthday-app && scripts/backup.sh backup >> backups/backup.log 2>&1
-```
+- **Docker-стек (`make run-prod` / `scripts/run.sh prod`)** — автоматическая:
+  sidecar-сервис `backup` (`docker/Dockerfile.backup`) держит внутри `dcron` и
+  снимает шифрованный дамп по расписанию; хостовый cron НЕ нужен. Флаги в `.env`:
+
+  | Переменная | Default | Что делает |
+  |---|---|---|
+  | `BACKUP_ENABLED` | `true` | `false` — контейнер бэкапов простаивает |
+  | `BACKUP_CRON` | `0 3 * * *` | cron-выражение запуска (ежедневно в 03:00) |
+  | `BACKUP_ON_STARTUP` | `false` | `true` — бэкап сразу при старте контейнера |
+  | `BACKUP_RETENTION_DAYS` | `30` | срок хранения копий (14–30) |
+
+  Дампы кладутся в `./backups` (на хосте). Логи: `make backup-logs`
+  (`docker compose logs -f backup`).
+- **jar на хосте (`prod --host`)** — настройте cron на сервере сами, например
+  ежедневно в 03:00:
+
+  ```cron
+  0 3 * * * cd /opt/bdaywish && scripts/backup.sh backup >> backups/backup.log 2>&1
+  ```
 
 (`BACKUP_ENCRYPTION_KEY` подхватывается из `.env`; каталог `backups/` — в `.gitignore`.)
 
@@ -320,9 +352,12 @@ scripts/backup.sh restore backups/birthday-<timestamp>.dump.enc
 ```
 
 Переопределения (env или `.env`): `BACKUP_DIR` (default `./backups`),
-`BACKUP_RETENTION_DAYS` (default 30), `BACKUP_PG_CONTAINER` — контейнер PostgreSQL,
+`BACKUP_RETENTION_DAYS` (default 30), `BACKUP_MODE` (`docker` — default, через
+`docker exec`; `direct` — pg_dump/psql по сети `PGHOST/PGPORT/PGPASSWORD`, так
+работает sidecar-сервис `backup`), `BACKUP_PG_CONTAINER` — контейнер PostgreSQL,
 если стек работает не через основной `docker-compose.yml` (например, dev-db compose).
-Внутри контейнера PostgreSQL соединение идёт по локальному сокету — пароль не нужен.
+В docker-режиме внутри контейнера PostgreSQL соединение идёт по локальному сокету —
+пароль не нужен.
 
 ## Транспорт пароля
 

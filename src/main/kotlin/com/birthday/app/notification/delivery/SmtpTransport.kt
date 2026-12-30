@@ -163,7 +163,7 @@ class SmtpTransport(
     }
 
     companion object {
-        private const val DEFAULT_SUBJECT = "Birthday App"
+        private const val DEFAULT_SUBJECT = "BdayWish"
 
         /** Detail заглушечной отправки — совпадает со [StubNotificationDelivery]/[com.birthday.app.notification.vk.StubVkApi]. */
         const val STUB_DETAIL = "stub"

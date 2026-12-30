@@ -5,7 +5,7 @@
   скриптами (layouts/base :: scripts), мини-футеры login/register/privacy/terms удалены.
 
   Содержимое: правовые ссылки /terms и /privacy; строка «Разработчик: {имя}, {email}»
-  (app.developer.* — скрывается, если контакты не заданы); «© {год} Birthday App · v{версия}»
+  (app.developer.* — скрывается, если контакты не заданы); «© {год} BdayWish · v{версия}»
   (год — динамический, версия — из build-info, springBoot { buildInfo() }).
 
   Модельные атрибуты (footerVersion, footerYear, developerName, developerEmail) ставит
@@ -27,6 +27,6 @@
         </span>
     </th:block>
     <span aria-hidden="true">·</span>
-    <span th:text="'© ' + ${footerYear} + ' Birthday App · v' + ${footerVersion}">© 2026 Birthday App · v0.0.0</span>
+    <span th:text="'© ' + ${footerYear} + ' BdayWish · v' + ${footerVersion}">© 2026 BdayWish · v0.0.0</span>
 </footer>
 </html>

@@ -3,7 +3,7 @@
 <!-- Обобщённая страница для 4xx вне списка (400, 401, 405 и т.п.): точного шаблона нет,
      а маппить на 404/403 семантически неверно (bad request ≠ not found). Показываем
      фактический код статуса и навигацию. 5xx рендерятся страницей 500 (см. ErrorResponder). -->
-<head th:replace="~{layouts/base :: head('Запрос не может быть обработан — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Запрос не может быть обработан — BdayWish')}"></head>
 <body class="min-h-screen bg-base-200">
 <!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
 <th:block th:if="${isAuthenticated}">

@@ -4,7 +4,7 @@
      аутентифицированным (анонимы до этой страницы через AccessDeniedHandler не доходят —
      их редиректит AuthenticationEntryPoint на /login; каркас на случай sendError-403).
      Без внутренних деталей: только статус, понятный текст и навигация. -->
-<head th:replace="~{layouts/base :: head('Доступ запрещён — Birthday App')}"></head>
+<head th:replace="~{layouts/base :: head('Доступ запрещён — BdayWish')}"></head>
 <body class="min-h-screen bg-base-200">
 <!-- Navbar — только аутентифицированным (обёртка th:block: th:replace выполняется раньше th:if). -->
 <th:block th:if="${isAuthenticated}">

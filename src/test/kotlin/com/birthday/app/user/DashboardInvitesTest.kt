@@ -49,7 +49,7 @@ import java.util.UUID
  * - **10.5 дубль «Выйти»:** на дашборде форма logout ОТСУТСТВЕТ — остаётся navbar-форма
  * (единственная кнопка «Выйти» на странице).
  * - **10.6 футер:** на /dashboard и /profile рендерится site-wide футер (правовые ссылки
- * /terms и /privacy, © текущий год Birthday App, версия из build-info).
+ * /terms и /privacy, © текущий год BdayWish, версия из build-info).
  *
  * Паттерн — как PayerVisibilityTest: реальный PostgreSQL (Testcontainers), MockMvc,
  * логин через POST /login → серверная сессия; rate-limit поднят под множественные логины.
@@ -262,7 +262,7 @@ class DashboardInvitesTest {
                 .andExpect(content().string(containsString("""<a class="link" href="/terms">Условия использования</a>""")))
                 .andExpect(content().string(containsString("""<a class="link" href="/privacy">Политика конфиденциальности</a>""")))
                 // © текущий год + версия сборки (build-info)
-                .andExpect(content().string(containsString("© $year Birthday App")))
+                .andExpect(content().string(containsString("© $year BdayWish")))
                 .andExpect(content().string(containsString("v$buildVersion")))
         }
     }

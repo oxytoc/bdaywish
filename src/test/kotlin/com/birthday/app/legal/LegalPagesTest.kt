@@ -134,7 +134,7 @@ class LegalPagesTest {
                 .andExpect(content().string(containsString("""<a class="link" href="/privacy">Политика конфиденциальности</a>""")))
                 .andExpect(content().string(containsString("""<a class="link" href="/terms">Условия использования</a>""")))
                 // © текущий год + версия сборки (build-info) — маркеры site-wide футера
-                .andExpect(content().string(containsString("© ${java.time.Year.now().value} Birthday App")))
+                .andExpect(content().string(containsString("© ${java.time.Year.now().value} BdayWish")))
                 .andExpect(content().string(containsString("v$buildVersion")))
                 // Дубли удалены: старого мини-футера (внутрь страницы) больше нет
                 .andExpect(content().string(not(containsString("Мини-футер"))))

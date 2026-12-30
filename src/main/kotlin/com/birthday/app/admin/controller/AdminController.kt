@@ -104,8 +104,8 @@ class AdminController(
         val result = emailNotificationChannel.send(
             NotificationRecipient(email = authentication.name, vkUserId = null, displayName = "Супер-админ"),
             NotificationContent(
-                subject = "Birthday App — тестовое письмо",
-                text = "Тестовое письмо из админ-панели Birthday App. Если вы его получили — email-интеграция настроена верно.",
+                subject = "BdayWish — тестовое письмо",
+                text = "Тестовое письмо из админ-панели BdayWish. Если вы его получили — email-интеграция настроена верно.",
             ),
         )
         flashSendResult(redirectAttributes, result, "email", "Тестовое письмо")
@@ -160,7 +160,7 @@ class AdminController(
             NotificationRecipient(email = null, vkUserId = vkUserId, displayName = "Супер-админ"),
             NotificationContent(
                 subject = null,
-                text = "Тестовое сообщение из админ-панели Birthday App. Если вы его получили — VK-интеграция настроена верно.",
+                text = "Тестовое сообщение из админ-панели BdayWish. Если вы его получили — VK-интеграция настроена верно.",
             ),
         )
         flashSendResult(redirectAttributes, result, "vk", "Тестовое сообщение")

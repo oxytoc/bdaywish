@@ -5,7 +5,7 @@
 
 ## Проект
 
-**Birthday App** — мультитенантный веб-сервис учёта дней рождения коллег.
+**BdayWish** — мультитенантный веб-сервис учёта дней рождения коллег.
 
 Что делает:
 - Админ создаёт команду (workspace) и список коллег с днями рождения и контактами.
@@ -28,8 +28,9 @@
 make help                        # все цели Makefile (сборка, запуск, Docker, CI/CD)
 make setup                       # подготовка системы: JDK 21 (авто-скачает, если нет) + проверка Docker
 make build-dev / build-prod      # сборка bootJar без тестов / полная с тестами
+make dist                        # деплой-архив для облака/сервера (bootJar + scripts + docker)
 make run-dev                     # dev: jar на хосте + контейнер PostgreSQL (scripts/run.sh dev)
-make run-prod                    # prod: полный стек в Docker (Caddy + app + PostgreSQL)
+make run-prod                    # prod: полный стек в Docker (Caddy + app + PostgreSQL + backup)
 ./gradlew compileKotlin          # компиляция (БД не нужна)
 ./gradlew bootRun                # хот-релоад / live-разработка (БД: make dev-db-up)
 ./gradlew test                   # тесты (нужен Docker-демон; см. заметку ниже)
@@ -38,8 +39,14 @@ make dev-db-up                   # только БД с портом на хос
 ```
 
 > **Единая точка запуска** — `scripts/run.sh <dev|prod> [--host]`: `dev` — jar на хосте
-> + контейнер dev-БД; `prod` — полный стек в Docker (`up -d --build --wait`, хостовый JDK не
-> нужен); `prod --host` — jar на хосте с внешним БД. Хот-релоад только через `./gradlew bootRun`.
+> + контейнер dev-БД; `prod` — полный стек в Docker (Caddy + app + PostgreSQL +
+> backup-sidecar с cron-бэкапами; `up -d --build --wait`, хостовый JDK не нужен);
+> `prod --host` — jar на хосте с внешним БД (бэкапы — хостовый cron, пример в README).
+> Хот-релоад только через `./gradlew bootRun`.
+>
+> **Деплой в облако/на сервер:** `make dist` → `build/distribution/bdaywish-dist-*.tgz`
+> (bootJar + scripts/ + docker/ + compose/конфиги; `.env` и `.git` не входят —
+> secrets на сервер задаются отдельно). Хостовый JDK для docker-стека не нужен.
 > JDK 21 (Temurin LTS) ставится автоматически в `.tools/jdk21` при отсутствии (`scripts/jdk.sh`).
 
 > ✅ Версии зафиксированы в репозитории: Gradle 9.9.4 (`gradle/wrapper/`), JDK 21

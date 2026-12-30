@@ -14,7 +14,7 @@
          /pay, reset-password) загружают сторонние CDN (Tailwind/DaisyUI/HTMX) — same-origin
          не даёт утечь полному URL вместе с токеном в Referer на внешние ресурсы. -->
     <meta name="referrer" content="same-origin">
-    <title th:text="${title}">Birthday App</title>
+    <title th:text="${title}">BdayWish</title>
 
     <!-- Tailwind Play CDN + DaisyUI + HTMX .: SRI (integrity + crossorigin)
          для DaisyUI и HTMX — cdn.jsdelivr.net отдаёт Access-Control-Allow-Origin: *,
@@ -48,7 +48,7 @@
 <th:block th:fragment="navbar">
     <div class="navbar bg-base-100 shadow-sm">
         <div class="flex-1 px-4">
-            <a class="btn btn-ghost text-lg" th:href="@{/dashboard}">Birthday App</a>
+            <a class="btn btn-ghost text-lg" th:href="@{/dashboard}">BdayWish</a>
         </div>
         <div class="flex-none px-4 flex items-center gap-2">
             <!-- Переключатель команд: dropdown со списком команд пользователя
