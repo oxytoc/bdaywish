@@ -23,6 +23,11 @@ services:
     # Порт на хост НЕ пробрасываем — БД доступна только приложению внутри Docker-сети
 
   app:
+    # Готовый образ из GHCR (CI собирает его на публикацию релиза — .github/workflows/release.yml).
+    #APP_IMAGE=ghcr.io/<owner>/<repo>:v1.0.0 docker compose pull app && docker compose up -d
+    #— запуск без пересборки. Пусто APP_IMAGE — локальная сборка из ./docker/Dockerfile
+    #(make docker-up / scripts/run.sh prod) под именем birthday-app:local.
+    image: ${APP_IMAGE:-birthday-app:local}
     build:
       context: .
       dockerfile: docker/Dockerfile

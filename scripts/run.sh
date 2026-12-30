@@ -16,6 +16,8 @@
 #         из CADDYFILE в .env):
 #         * одна команда скачивает/собирает/поднимает всё (up -d --build --wait)
 #           и возвращает управление, стек работает в фоне;
+#         * APP_IMAGE=ghcr.io/<owner>/<repo>:<tag> — деплой из ГОТОВОГО образа
+#           GHCR (CI-релизы): pull вместо пересборки из исходников;
 #         * нужны только Docker и .env (DOMAIN, ACME_EMAIL, POSTGRES_*, MAIL_*, VK_*);
 #         * JDK на хосте НЕ нужен — сборка идёт внутри контейнера (temurin:21).
 #
@@ -34,6 +36,8 @@
 #                                 автоматически выбирается свободный; заданное явно
 #                                 значение соблюдается строго, при занятости — ошибка)
 #   DATABASE_URL/USER/PASSWORD  — явные координаты БД (перекрывают всё)
+#   APP_IMAGE                   — готовый образ app из GHCR (prod: pull вместо
+#                                 пересборки; см. README «CI/CD и релизы»)
 #
 # CI/CD: make ci-setup / ci-build / ci-test / ci-run (RUN_MODE=dev|prod|'prod --host').
 # ============================================================
@@ -54,6 +58,9 @@ usage() {
   prod         продакшен: полный стек в Docker (Caddy HTTPS + app + PostgreSQL).
                Всё скачается/соберётся/поднимется одной командой (--wait), затем
                скрипт вернёт управление. Нужны только Docker и .env.
+               APP_IMAGE=ghcr.io/<owner>/<repo>:<tag> — pull ГОТОВОГО образа из
+               GHCR вместо пересборки (деплой CI-релиза; приватный GHCR — PAT
+               с read:packages, docker login ghcr.io).
 
   prod --host  продакшен jar'ом на хосте (без Docker-стека): конфиг из .env,
                secure-куки, SMTP если задан MAIL_HOST; БД внешняя.
@@ -67,7 +74,8 @@ JDK 21 (Temurin LTS) при отсутствии ставится автомат
   JAVA_OPTS="-Xmx512m" scripts/run.sh prod --host
   SERVER_PORT=9090 scripts/run.sh dev
 
-Переменные: JAVA_OPTS, SERVER_PORT, POSTGRES_HOST_PORT, DATABASE_URL/USER/PASSWORD.
+Переменные: JAVA_OPTS, SERVER_PORT, POSTGRES_HOST_PORT, DATABASE_URL/USER/PASSWORD,
+APP_IMAGE (prod: готовый образ GHCR вместо пересборки).
 CI/CD: make ci-setup / ci-build / ci-test / ci-run (RUN_MODE=dev|prod|'prod --host').
 EOF
 }
@@ -292,10 +300,25 @@ prepare_prod_stack() {
   require_acme_email
   log "Полный стек: Caddy (HTTPS) + app + PostgreSQL (docker-compose.yml)"
   log "Caddyfile: ${CADDYFILE:-./docker/Caddyfile} (из .env); DOMAIN=${DOMAIN:-localhost}"
-  log "Собираю образы и поднимаю стек (первый запуск долгий: сборка + скачивание)..."
 
+  # APP_IMAGE задана — деплой из ГОТОВОГО образа GHCR (CI-релизы): pull вместо
+  # пересборки из исходников. Пусто — локальная сборка образов на месте
+  # (первый запуск долгий: сборка + скачивание).
   # --wait: ждём, пока все сервисы поднимутся/станут healthy (у postgres есть healthcheck)
-  if ! docker compose up -d --build --wait; then
+  local compose_up=(up -d --wait)
+  if [[ -n "${APP_IMAGE:-}" ]]; then
+    log "APP_IMAGE=${APP_IMAGE} — тяну готовые образы (без пересборки)"
+    if ! docker compose pull; then
+      log "Не удалось скачать образы — проверь APP_IMAGE и docker login ghcr.io"
+      log "(для приватного GHCR нужен PAT с read:packages; см. README «CI/CD и релизы»)"
+      exit 1
+    fi
+  else
+    log "Собираю образы и поднимаю стек (первый запуск долгий: сборка + скачивание)..."
+    compose_up+=(--build)
+  fi
+
+  if ! docker compose "${compose_up[@]}"; then
     log "Стек не поднялся — последние логи app:"
     docker compose logs --tail=40 app || true
     exit 1

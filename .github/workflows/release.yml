@@ -1,0 +1,88 @@
+# ============================================================
+# CI/CD — РЕЛИЗ: тесты + Docker-образ в GHCR + деплой-бандл в Release.
+#
+# Срабатывает на публикацию GitHub Release (on: release: [published]).
+# Тег релиза (например, v1.0.0) становится тегом образа в GHCR; параллельно
+# обновляется тег latest.
+#
+# Артефакты:
+#   * ghcr.io/<owner>/<repo>:<tag> и :latest — готовый образ приложения
+#     (multi-stage docker/Dockerfile: JDK-сборка внутри образа, на хосте
+#     сервера пересборка из исходников НЕ нужна);
+#   * bdaywish-deploy-<версия>.tar.gz — asset релиза: compose + scripts +
+#     docker-конфиги (БЕЗ src/jar/Dockerfile app) для развёртывания на сервере
+#     из готового образа: APP_IMAGE=ghcr.io/<owner>/<repo>:<tag> docker compose up -d.
+#
+# Приватный GHCR: на сервере для `docker pull` нужен PAT с read:packages
+# (docker login ghcr.io) — инструкция в README «CI/CD и релизы».
+# ============================================================
+name: Release
+
+on:
+  release:
+    types: [published]
+
+# contents: write — прикрепление asset к Release; packages: write — публикация в GHCR.
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    name: Test + image + deploy bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # Quality gate + деплой-бандл конфигов (тесты — Testcontainers, Docker на
+      # ubuntu-latest из коробки; DOCKER_HOST-костыли для Colima не нужны).
+      - name: Test + deploy bundle
+        run: |
+          ./gradlew test
+          ./gradlew releaseBundle
+
+      # Имя образа в GHCR обязано быть в нижнем регистре — нормализуем.
+      - name: Normalize image name (lowercase)
+        run: echo "IMAGE_NAME=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Теги: версия релиза (тег Git, напр. v1.0.0) + latest.
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=${{ github.ref_name }}
+            type=raw,value=latest
+
+      - name: Build and push image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      # Деплой-бандл (compose + scripts + docker-конфиги) — asset текущего релиза.
+      - name: Attach deploy bundle to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/distribution/bdaywish-deploy-*.tar.gz

@@ -8,7 +8,9 @@
 #   make run-dev     — приложение на хосте в dev-режиме (jar + контейнер dev-БД)
 #   make build-prod  — полная сборка под прод (компиляция + тесты + bootJar)
 #   make dist        — деплой-архив (bootJar + scripts + docker + конфиги) для
-#                      облака/сервера: build/distribution/bdaywish-dist-*.tar.gz
+#                      облака/сервера: build/distribution/bdaywish-dist-*.tgz
+#   make release-bundle — деплой-бандл ГОТОВОГО образа GHCR (compose + scripts
+#                      + docker-конфиги, без src/jar): bdaywish-deploy-*.tar.gz
 #   make run-prod    — полный стек в Docker (Caddy + app + PostgreSQL + backup)
 #
 # CI/CD: ci-setup (опционально) -> ci-build -> ci-test -> ci-run (RUN_MODE=dev|prod|'prod --host').
@@ -45,7 +47,7 @@ endif
 .DEFAULT_GOAL := help
 
 .PHONY: help setup ci-setup \
-        build-dev build-prod test clean dist \
+        build-dev build-prod test clean dist release-bundle \
         run-dev run-prod run-prod-host dev-db-up dev-db-down \
         docker-build docker-up docker-down docker-logs docker-ps \
         backup backup-restore-test backup-logs load-test \
@@ -78,6 +80,9 @@ clean: ## Очистить артефакты сборки
 
 dist: ## Деплой-архив build/distribution/bdaywish-dist-<версия>.tgz (bootJar + scripts + docker + конфиги)
 	$(GRADLEW) dist
+
+release-bundle: ## Деплой-бандл GHCR-образа build/distribution/bdaywish-deploy-<версия>.tar.gz (compose + scripts + docker-конфиги, без src/jar)
+	$(GRADLEW) releaseBundle
 
 # --------------------- Запуск на машине (scripts/run.sh) ---------------------
 

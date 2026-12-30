@@ -131,3 +131,49 @@ val dist by tasks.registering(Tar::class) {
         }
     }
 }
+
+// ============================================================
+// Деплой-бандл ГОТОВОГО образа (CI/CD: .github/workflows/release.yml).
+//
+// В отличие от `dist` (исходники + bootJar — пересборка на сервере), сюда
+// входит ТОЛЬКО то, что нужно для запуска готового образа из GHCR БЕЗ
+// пересборки из исходников:
+//   * docker-compose.yml + .env.example + Makefile — конфигурация стека;
+//   * docker/ КРОМЕ docker/Dockerfile — Caddyfile'ы и Dockerfile.backup
+//     (sidecar бэкапов собирается на месте; app-образ приезжает из GHCR);
+//   * scripts/ (run.sh, backup.sh, jdk.sh, ...) — с exec-битами.
+// src/, gradle/, build/libs/*.jar НЕ входят. Архив
+// build/distribution/bdaywish-deploy-<версия>.tar.gz публикуется CI как
+// asset GitHub Release и скачивается на сервер (`gh release download`).
+// ============================================================
+val releaseBundle by tasks.registering(Tar::class) {
+    group = "distribution"
+    description = "Деплой-бандл готового образа GHCR: compose + scripts + docker-конфиги (без src/jar)"
+    archiveBaseName.set("bdaywish-deploy")
+    archiveVersion.set(project.version.toString())
+    destinationDirectory.set(layout.buildDirectory.dir("distribution"))
+    // Gradle 9: compression — свойство значением (не Property)
+    compression = Compression.GZIP
+    // Явное расширение (дефолт GZIP-архива — .tgz; релиз-артефакт — .tar.gz)
+    archiveExtension.set("tar.gz")
+    into("bdaywish-deploy-${project.version}") {
+        // Скрипты — с exec-битами (Tar по умолчанию их не сохраняет)
+        from(layout.projectDirectory) {
+            include("scripts/**")
+            filePermissions { unix("rwxr-xr-x") }
+        }
+        // docker-конфигурация, КРОМЕ app-Dockerfile (образ не пересобираем)
+        from(layout.projectDirectory) {
+            include("docker/**")
+            exclude("docker/Dockerfile")
+        }
+        // Конфигурация стека и справка
+        from(layout.projectDirectory) {
+            include(
+                "docker-compose.yml",
+                ".env.example",
+                "Makefile",
+            )
+        }
+    }
+}

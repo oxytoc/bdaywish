@@ -29,6 +29,7 @@ make help                        # все цели Makefile (сборка, за�
 make setup                       # подготовка системы: JDK 21 (авто-скачает, если нет) + проверка Docker
 make build-dev / build-prod      # сборка bootJar без тестов / полная с тестами
 make dist                        # деплой-архив для облака/сервера (bootJar + scripts + docker)
+make release-bundle              # деплой-бандл GHCR-образа (compose + scripts + docker-конфиги, без src/jar)
 make run-dev                     # dev: jar на хосте + контейнер PostgreSQL (scripts/run.sh dev)
 make run-prod                    # prod: полный стек в Docker (Caddy + app + PostgreSQL + backup)
 ./gradlew compileKotlin          # компиляция (БД не нужна)
@@ -47,6 +48,14 @@ make dev-db-up                   # только БД с портом на хос
 > **Деплой в облако/на сервер:** `make dist` → `build/distribution/bdaywish-dist-*.tgz`
 > (bootJar + scripts/ + docker/ + compose/конфиги; `.env` и `.git` не входят —
 > secrets на сервер задаются отдельно). Хостовый JDK для docker-стека не нужен.
+>
+> **CI/CD-релизы (GHCR):** `.github/workflows/release.yml` (on: release published) —
+> тесты + образ `ghcr.io/<owner>/<repo>:<tag>` (+latest) в GHCR + деплой-бандл
+> `bdaywish-deploy-<версия>.tar.gz` (compose + scripts + docker-конфиги, БЕЗ
+> src/jar — `make release-bundle` локально) asset'ом к релизу. Деплой на сервере
+> из готового образа: `APP_IMAGE=ghcr.io/<owner>/<repo>:<tag> docker compose up -d`
+> (`scripts/run.sh prod` при заданном APP_IMAGE делает pull вместо build).
+> Приватный GHCR — PAT `read:packages` + `repo`; инструкция — README «CI/CD и релизы».
 > JDK 21 (Temurin LTS) ставится автоматически в `.tools/jdk21` при отсутствии (`scripts/jdk.sh`).
 
 > ✅ Версии зафиксированы в репозитории: Gradle 9.9.4 (`gradle/wrapper/`), JDK 21

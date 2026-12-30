@@ -149,9 +149,45 @@ make dev-db-up        # только PostgreSQL (docker/docker-compose.dev-db.ym
 
 ## Деплой на сервер / в облако
 
-`make dist` собирает один архив `build/distribution/bdaywish-dist-<версия>.tgz`:
-bootJar + `scripts/` + `docker/` + compose-конфиги (`.env` и `.git` не входят —
-секреты на сервере задаются отдельно). На сервере:
+### Вариант 1 — из готового образа GHCR (рекомендуется для прода, без пересборки)
+
+CI (`.github/workflows/release.yml`) на публикацию GitHub Release:
+1. прогоняет тесты и собирает деплой-бандл `bdaywish-deploy-<версия>.tar.gz`
+   (compose + scripts + docker-конфиги, БЕЗ исходников и jar);
+2. собирает Docker-образ из `docker/Dockerfile` и публикует в GHCR:
+   `ghcr.io/<owner>/<repo>:<tag>` (тег релиза) + `:latest`;
+3. прикрепляет бандл к релизу как asset.
+
+**Первичная настройка сервера** (однократно):
+
+```bash
+# 1. PAT: GitHub → Settings → Developer settings → Personal access tokens:
+#    classic — scopes `read:packages` (pull образа) + `repo` (скачивание релизов gh).
+# 2. Логин в GHCR (для приватного репозитория):
+echo "$CR_PAT" | docker login ghcr.io -u <owner> --password-stdin
+# 3. Скачать деплой-бандл из релиза и распаковать:
+gh release download --repo <owner>/<repo> --pattern 'bdaywish-deploy-*.tar.gz'
+tar xzf bdaywish-deploy-*.tar.gz && cd bdaywish-deploy-*
+cp .env.example .env   # DOMAIN, ACME_EMAIL, POSTGRES_*, MAIL_*, APP_ENCRYPTION_KEY, BACKUP_ENCRYPTION_KEY
+# 4. Запуск из готового образа (без пересборки):
+APP_IMAGE=ghcr.io/<owner>/<repo>:v1.0.0 docker compose up -d
+#    (или одной командой: APP_IMAGE=ghcr.io/<owner>/<repo>:v1.0.0 scripts/run.sh prod —
+#     при заданном APP_IMAGE run.sh делает pull вместо build)
+```
+
+**Обновление** (новый релиз):
+
+```bash
+APP_IMAGE=ghcr.io/<owner>/<repo>:v1.1.0 docker compose pull app
+APP_IMAGE=ghcr.io/<owner>/<repo>:v1.1.0 docker compose up -d
+# бэкап при старте: BACKUP_ON_STARTUP=true docker compose up -d (или до обновления)
+```
+
+### Вариант 2 — сборка на сервере из исходников (dist-архив)
+
+`make dist` собирает `build/distribution/bdaywish-dist-<версия>.tgz`:
+bootJar + `scripts/` + `docker/` + `src/` + compose-конфиги (`.env` и `.git` не
+входят — секреты на сервере задаются отдельно). На сервере:
 
 ```bash
 scp build/distribution/bdaywish-dist-*.tgz server:/opt/ && ssh server
@@ -160,6 +196,9 @@ cp .env.example .env   # заполнить: DOMAIN, ACME_EMAIL, POSTGRES_*, MAI
 scripts/run.sh prod    # полный стек в Docker (хостовый JDK не нужен; бэкапы — см. «Бэкапы»)
 # либо jar'ом на хосте (внешняя БД): scripts/run.sh prod --host
 ```
+
+Локально проверить деплой-бандл GHCR-релиза: `make release-bundle` →
+`build/distribution/bdaywish-deploy-<версия>.tar.gz`.
 
 ## Переменные окружения (.env)
 
