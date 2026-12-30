@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# Birthday App — бэкапы PostgreSQL:
+# BdayWish — бэкапы PostgreSQL:
 # шифрованные дампы, авто-удаление старых копий через 14–30 дней,
 # тест восстановления.
 #
@@ -21,24 +21,34 @@
 #                      восстановлены) → удаление scratch-БД.
 #                      Файл по умолчанию — самый свежий в $BACKUP_DIR.
 #
-# Доступ к PostgreSQL:
-#   По умолчанию — контейнер postgres через docker compose (docker-compose.yml).
-#   Переопределение — BACKUP_PG_CONTAINER=<контейнер> (например, smoke-тест или
-#   dev-db compose). Внутри контейнера соединение идёт по локальному сокету
-#   (trust-аутентификация образа postgres) — пароль не требуется.
+# Доступ к PostgreSQL — два режима (BACKUP_MODE):
+#   docker (default)   дамп снимается через `docker exec` в контейнер PostgreSQL
+#                      (контейнер: BACKUP_PG_CONTAINER либо сервис postgres
+#                      основного docker-compose.yml). Внутри контейнера —
+#                      локальный сокет, пароль не нужен. Так работают
+#                      `make backup` / `make backup-restore-test` на хосте.
+#   direct             pg_dump/pg_restore/psql НАПРЯМУЮ по сети (PGHOST/PGPORT/
+#                      PGPASSWORD; дефолты postgres:5432 + POSTGRES_PASSWORD).
+#                      Без Docker CLI внутри — так работает sidecar-контейнер
+#                      авто-бэкапов docker/Dockerfile.backup (сервис backup
+#                      в docker-compose.yml: cron + BACKUP_CRON).
 #
 # Переменные окружения (также загружаются из .env):
+#   BACKUP_MODE            docker|direct (default docker) — см. выше
 #   BACKUP_ENCRYPTION_KEY   ОБЯЗАТЕЛЬНА — ключ шифрования дампов:
 #                           openssl rand -base64 32
 #   BACKUP_DIR              каталог бэкапов (default ./backups — в .gitignore)
 #   BACKUP_RETENTION_DAYS   срок хранения копий (default 30; 14–30)
-#   BACKUP_PG_CONTAINER     контейнер PostgreSQL (default определяется через compose)
+#   BACKUP_PG_CONTAINER     контейнер PostgreSQL (default определяется через compose;
+#                           только для BACKUP_MODE=docker)
 #   BACKUP_SCRATCH_DB       scratch-БД для restore-test (default birthday_restore_test)
 #   POSTGRES_DB/USER        целевая БД и пользователь (default birthday/postgres)
+#   PGHOST/PGPORT/PGPASSWORD координаты БД для BACKUP_MODE=direct
 #
 # Makefile: make backup / make backup-restore-test.
-# Пример cron-строки ( cron НЕ устанавливается автоматически — добавьте сами):
-#   0 3 * * * cd /opt/birthday-app && BACKUP_ENCRYPTION_KEY='...' scripts/backup.sh backup >> backups/backup.log 2>&1
+# Регулярность в Docker-стеке: сервис backup (BACKUP_ENABLED/BACKUP_CRON/
+# BACKUP_ON_STARTUP в .env). Для jar-на-хосте — свой cron, например:
+#   0 3 * * * cd /opt/bdaywish && BACKUP_ENCRYPTION_KEY='...' scripts/backup.sh backup >> backups/backup.log 2>&1
 # ============================================================
 set -euo pipefail
 
@@ -61,8 +71,11 @@ usage() {
   restore-test [file]  восстановление в временную scratch-БД + проверка читаемости
                        (боевые данные НЕ затрагиваются; файл по умолчанию — последний бэкап)
 
-Обязательно: BACKUP_ENCRYPTION_KEY (генерация: openssl rand -base64 32), Docker.
-Переопределение контейнера БД: BACKUP_PG_CONTAINER=<контейнер>.
+Обязательно: BACKUP_ENCRYPTION_KEY (генерация: openssl rand -base64 32).
+Режим доступа к БД: BACKUP_MODE=docker (default; нужен Docker CLI) или
+BACKUP_MODE=direct (pg_dump/psql по сети: PGHOST/PGPORT/PGPASSWORD; используется
+sidecar-контейнером авто-бэкапов docker/Dockerfile.backup).
+Переопределение контейнера БД (docker-режим): BACKUP_PG_CONTAINER=<контейнер>.
 EOF
 }
 
@@ -117,6 +130,7 @@ load_env_file
 BACKUP_DIR="${BACKUP_DIR:-$PROJECT_DIR/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 BACKUP_SCRATCH_DB="${BACKUP_SCRATCH_DB:-birthday_restore_test}"
+BACKUP_MODE="${BACKUP_MODE:-docker}"
 POSTGRES_DB="${POSTGRES_DB:-birthday}"
 POSTGRES_USER="${POSTGRES_USER:-postgres}"
 
@@ -126,12 +140,15 @@ POSTGRES_USER="${POSTGRES_USER:-postgres}"
 # резолва переменных, до любых обращений к БД (и до прочих проверок окружения).
 [[ "$BACKUP_SCRATCH_DB" != "$POSTGRES_DB" ]] || die "BACKUP_SCRATCH_DB (${BACKUP_SCRATCH_DB}) совпадает с боевой БД (${POSTGRES_DB}) — restore-test отказан"
 
+case "$BACKUP_MODE" in
+  docker|direct) ;;
+  *) die "BACKUP_MODE — docker|direct (получено: '${BACKUP_MODE}')" ;;
+esac
+
 if [[ -z "${BACKUP_ENCRYPTION_KEY:-}" ]]; then
   die "BACKUP_ENCRYPTION_KEY не задана — без неё дампы не шифруются. Генерация: openssl rand -base64 32; добавьте в .env"
 fi
 command -v openssl >/dev/null 2>&1 || die "openssl не найден в PATH"
-command -v docker  >/dev/null 2>&1 || die "docker не найден — дамп снимается через docker exec в контейнер PostgreSQL"
-docker info        >/dev/null 2>&1 || die "docker демон не запущен"
 [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] || die "BACKUP_RETENTION_DAYS — целое число дней (получено: '${BACKUP_RETENTION_DAYS}')"
 if (( BACKUP_RETENTION_DAYS < 14 || BACKUP_RETENTION_DAYS > 30 )); then
   log "ВНИМАНИЕ: BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS} вне диапазона 14–30 дней"
@@ -139,17 +156,37 @@ fi
 
 # ---------- Доступ к PostgreSQL ----------
 
-# Контейнер: BACKUP_PG_CONTAINER либо определяется через docker compose (сервис postgres).
-PG_CONTAINER="${BACKUP_PG_CONTAINER:-}"
-if [[ -z "$PG_CONTAINER" ]]; then
-  PG_CONTAINER="$(docker compose ps -q postgres 2>/dev/null | head -n1 || true)"
+# direct-режим: клиенты PostgreSQL должны быть в PATH (sidecar-образ их ставит);
+# координаты БД — из PG* (дефолты postgres:5432), пароль — PGPASSWORD/POSTGRES_PASSWORD.
+PG_CONTAINER=""
+if [[ "$BACKUP_MODE" == "direct" ]]; then
+  for bin in pg_dump pg_restore psql; do
+    command -v "$bin" >/dev/null 2>&1 || die "BACKUP_MODE=direct, но ${bin} не найден в PATH"
+  done
+  export PGHOST="${PGHOST:-postgres}"
+  export PGPORT="${PGPORT:-5432}"
+  export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-postgres}}"
+  log "PostgreSQL (direct): ${PGHOST}:${PGPORT}, БД '${POSTGRES_DB}'"
+else
+  command -v docker  >/dev/null 2>&1 || die "docker не найден — дамп снимается через docker exec в контейнер PostgreSQL"
+  docker info        >/dev/null 2>&1 || die "docker демон не запущен"
+
+  # Контейнер: BACKUP_PG_CONTAINER либо определяется через docker compose (сервис postgres).
+  PG_CONTAINER="${BACKUP_PG_CONTAINER:-}"
+  if [[ -z "$PG_CONTAINER" ]]; then
+    PG_CONTAINER="$(docker compose ps -q postgres 2>/dev/null | head -n1 || true)"
+  fi
+  [[ -n "$PG_CONTAINER" ]] || die "Контейнер PostgreSQL не найден — поднимите стек (make run-prod) или задайте BACKUP_PG_CONTAINER=<контейнер>"
+  log "Контейнер PostgreSQL: ${PG_CONTAINER}"
 fi
-[[ -n "$PG_CONTAINER" ]] || die "Контейнер PostgreSQL не найден — поднимите стек (make run-prod) или задайте BACKUP_PG_CONTAINER=<контейнер>"
-log "Контейнер PostgreSQL: ${PG_CONTAINER}"
 
 # docker exec -i: stdin пробрасывается (нужен для восстановления дампа в pg_restore/psql);
-# TTY не нужен (скрипт без терминала).
-pg()       { docker exec -i "$PG_CONTAINER" "$@"; }
+# TTY не нужен (скрипт без терминала). В direct-режиме — прямой вызов бинарника.
+if [[ "$BACKUP_MODE" == "direct" ]]; then
+  pg() { "$@"; }
+else
+  pg() { docker exec -i "$PG_CONTAINER" "$@"; }
+fi
 # psql к служебной БД postgres (создание/удаление БД, проверки)
 pg_admin() { pg psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 "$@"; }
 # Best-effort удаление scratch-БД (используется trap'ом restore-test; IF EXISTS —

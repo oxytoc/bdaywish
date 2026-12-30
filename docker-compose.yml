@@ -72,6 +72,42 @@ services:
       retries: 10
       start_period: 60s
 
+  # Авто-бэкапы PostgreSQL: sidecar с dcron (хостовый cron не нужен).
+  # pg_dump + openssl в режиме BACKUP_MODE=direct по backend-сети; дампы —
+  # в ./backups (bind mount, в .gitignore). Флаги: BACKUP_ENABLED / BACKUP_CRON /
+  # BACKUP_ON_STARTUP / BACKUP_RETENTION_DAYS — см. .env.example и docker-compose.
+  # BACKUP_ENABLED=false — контейнер поднимается, но простаивает.
+  backup:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backup
+    restart: unless-stopped
+    environment:
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      # Cron-выражение запуска бэкапа (default: ежедневно в 03:00)
+      BACKUP_CRON: ${BACKUP_CRON:-0 3 * * *}
+      # Бэкап сразу при старте контейнера (после деплоя/восстановления)
+      BACKUP_ON_STARTUP: ${BACKUP_ON_STARTUP:-false}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      # Каталог дампов ВНУТРИ контейнера (bind mount ./backups → /backups на хосте)
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      # direct-режим backup.sh: клиенты PostgreSQL по сети backend
+      BACKUP_MODE: direct
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-birthday}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+    volumes:
+      # Дампы на хост: ./backups/birthday-<timestamp>.dump.enc
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

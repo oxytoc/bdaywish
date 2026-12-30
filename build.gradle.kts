@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.gradle.api.tasks.bundling.Compression
 
 plugins {
     kotlin("jvm") version "2.2.0"
@@ -75,4 +76,58 @@ kotlin {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+}
+
+// ============================================================
+// Дистрибутив для развёртывания (облако / локальный сервер).
+//
+// bootJar сам по себе НЕ содержит скрипты запуска (scripts/run.sh, backup.sh,
+// jdk.sh), docker-файлы и compose-конфигурацию — на сервере без репозитория
+// их нечем запускать. Задача `dist` (make dist) собирает один архив
+// build/distribution/bdaywish-dist-<версия>.tgz со всем необходимым:
+//   * build/libs/*.jar        — готовый bootJar (запуск jar'ом на хосте:
+//                               scripts/run.sh prod --host);
+//   * scripts/ docker/ src/ gradle/ gradlew* build-файлы
+//                              — полный стек в Docker на сервере
+//                               (scripts/run.sh prod: образ собирается внутри);
+//   * docker-compose.yml Makefile .env.example README.md AGENTS.md.
+// Exec-биты scripts/* и gradlew проставляются явно (Tar по умолчанию их не
+// сохраняет — на сервере скрипты должны запускаться напрямую).
+// ============================================================
+val dist by tasks.registering(Tar::class) {
+    group = "distribution"
+    description = "Деплой-архив: bootJar + scripts/ + docker/ + compose/конфиги (cloud/server)"
+    dependsOn("bootJar")
+    archiveBaseName.set("bdaywish-dist")
+    archiveVersion.set(project.version.toString())
+    destinationDirectory.set(layout.buildDirectory.dir("distribution"))
+    // Gradle 9: compression — свойство значением (не Property)
+    compression = Compression.GZIP
+    into("bdaywish-${project.version}") {
+        // Готовый bootJar — для запуска jar'ом на хосте без пересборки
+        from(tasks.named("bootJar")) { into("build/libs") }
+        // Исполняемые файлы — явно проставляем exec-бит (Tar по умолчанию его
+        // не сохраняет: на сервере run.sh/backup.sh должны запускаться напрямую)
+        from(layout.projectDirectory) {
+            include("scripts/**", "gradlew")
+            filePermissions { unix("rwxr-xr-x") }
+        }
+        // Всё остальное — для docker-стека на сервере и хостовых скриптов
+        from(layout.projectDirectory) {
+            include(
+                "docker/**",
+                "src/**",
+                "gradle/**",
+                "gradlew.bat",
+                "build.gradle.kts",
+                "settings.gradle.kts",
+                "gradle.properties",
+                "docker-compose.yml",
+                "Makefile",
+                ".env.example",
+                "README.md",
+                "AGENTS.md",
+            )
+        }
+    }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App.
+Нагрузочный smoke-тест ключевых HTTP-сценариев BdayWish.
 
 НАЗНАЧЕНИЕ: СМОК — короткая проверка отзывчивости ключевых сценариев на живом
 приложении (умеренные дефолты: N=100, C=5). Это НЕ полноценное нагрузочное
@@ -351,7 +351,7 @@ def run_authenticated_phase(requests_total, concurrency, deadline, timeout,
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        description="Нагрузочный smoke-тест ключевых HTTP-сценариев Birthday App"
+        description="Нагрузочный smoke-тест ключевых HTTP-сценариев BdayWish"
                     ". Только stdlib; дефолты умеренные (N=100, C=5).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -416,7 +416,7 @@ def main(argv=None):
         sys.exit(2)
     BASE_URL = args.url
 
-    print("=== Birthday App — нагрузочный smoke ===")
+    print("=== BdayWish — нагрузочный smoke ===")
     print(f"URL={BASE_URL} | requests={args.requests} | concurrency={args.concurrency} | "
           f"duration-cap={args.duration}s | max-error-rate={args.max_error_rate:.0%}")
     print()

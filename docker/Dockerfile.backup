@@ -1,0 +1,23 @@
+# ============================================================
+# BdayWish — sidecar-контейнер АВТО-БЭКАПОВ PostgreSQL (сервис backup
+# в docker-compose.yml). Хостовый cron не нужен: внутри dcron по BACKUP_CRON.
+#
+# База — postgres:17-alpine: клиенты pg_dump/pg_restore/psql УЖЕ внутри, и их
+# версия 17 совпадает с сервером (дамп 17 не восстановишь клиентами 16).
+# Доустанавливаем: bash (скрипты), openssl (шифрование дампов — тот же формат,
+# что у scripts/backup.sh на хосте), dcron (планировщик), findutils (retention).
+# backup.sh работает в режиме BACKUP_MODE=direct — по сети backend-сети до
+# сервиса postgres (Docker CLI внутри контейнера нет и не нужен).
+# ============================================================
+FROM postgres:17-alpine
+
+RUN apk add --no-cache bash dcron openssl findutils
+
+COPY scripts/backup.sh /opt/bdaywish/backup.sh
+COPY docker/backup-entrypoint.sh /opt/bdaywish/entrypoint.sh
+RUN chmod +x /opt/bdaywish/backup.sh /opt/bdaywish/entrypoint.sh
+
+# direct-режим доступа к БД (pg_dump/psql по PGHOST/PGPORT/PGPASSWORD)
+ENV BACKUP_MODE=direct
+
+ENTRYPOINT ["/opt/bdaywish/entrypoint.sh"]

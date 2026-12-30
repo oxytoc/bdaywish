@@ -1,5 +1,5 @@
 # ============================================================
-# Birthday App — сборка, запуск, Docker, CI/CD.
+# BdayWish — сборка, запуск, Docker, CI/CD.
 #
 # Быстрый старт:
 #   make help        — все цели
@@ -7,7 +7,9 @@
 #   make build-dev   — быстрая сборка под разработку (bootJar без тестов)
 #   make run-dev     — приложение на хосте в dev-режиме (jar + контейнер dev-БД)
 #   make build-prod  — полная сборка под прод (компиляция + тесты + bootJar)
-#   make run-prod    — полный стек в Docker (Caddy + app + PostgreSQL)
+#   make dist        — деплой-архив (bootJar + scripts + docker + конфиги) для
+#                      облака/сервера: build/distribution/bdaywish-dist-*.tar.gz
+#   make run-prod    — полный стек в Docker (Caddy + app + PostgreSQL + backup)
 #
 # CI/CD: ci-setup (опционально) -> ci-build -> ci-test -> ci-run (RUN_MODE=dev|prod|'prod --host').
 #
@@ -43,10 +45,10 @@ endif
 .DEFAULT_GOAL := help
 
 .PHONY: help setup ci-setup \
-        build-dev build-prod test clean \
+        build-dev build-prod test clean dist \
         run-dev run-prod run-prod-host dev-db-up dev-db-down \
         docker-build docker-up docker-down docker-logs docker-ps \
-        backup backup-restore-test load-test \
+        backup backup-restore-test backup-logs load-test \
         ci-build ci-test ci-run ci-docker
 
 # --------------------- Справка ---------------------
@@ -73,6 +75,9 @@ test: ## Тесты (Testcontainers; для Colima на macOS см. AGENTS.md)
 
 clean: ## Очистить артефакты сборки
 	$(GRADLEW) clean
+
+dist: ## Деплой-архив build/distribution/bdaywish-dist-<версия>.tgz (bootJar + scripts + docker + конфиги)
+	$(GRADLEW) dist
 
 # --------------------- Запуск на машине (scripts/run.sh) ---------------------
 
@@ -118,6 +123,9 @@ backup: ## Зашифрованный бэкап PostgreSQL в ./backups (+ rete
 
 backup-restore-test: ## Проверка бэкапа: восстановление в временную scratch-БД + читаемость (боевые данные не трогаются)
 	scripts/backup.sh restore-test
+
+backup-logs: ## Логи sidecar-контейнера авто-бэкапов (docker compose logs -f backup)
+	docker compose logs -f backup
 
 # --------------------- Нагрузочный smoke ---------------------
 # Короткая проверка отзывчивости ключевых HTTP-сценариев на живом приложении.
