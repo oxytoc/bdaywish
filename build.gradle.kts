@@ -57,7 +57,7 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     // Testcontainers 1.21.4+ совместим с Docker Engine 29 (мин. API 1.40);
     // версия 1.21.2 из BOM Spring Boot шлёт API 1.32 и получает HTTP 400.
-    testImplementation("org.testcontainers:testcontainers:1.21.4")
+    testImplementation("org.testcontainers:testcontainers:2.0.5")
     testImplementation("org.testcontainers:postgresql:1.21.4")
     testImplementation("org.testcontainers:junit-jupiter:1.21.4")
     // Прямые объявления пинят транзитивные артефакты (jdbc/database-commons)
