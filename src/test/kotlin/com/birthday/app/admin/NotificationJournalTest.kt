@@ -222,7 +222,11 @@ class NotificationJournalTest {
         val ws = createWorkspace()
         val member = createMember(ws.id!!)
         val event = createEvent(ws.id!!, member.id!!)
-        val sentAt = Instant.now().minus(2, ChronoUnit.HOURS)
+        // Усечение до секунд: TIMESTAMPTZ хранит микросекунды, а на платформах с
+        // наносекундной точностью часов (Linux CI) ns-составляющая Instant.now()
+        // усечётся при записи — строгий isEqualTo упал бы (flaky). Конвенция
+        // значений, уходящих в БД, как в TenantPersistenceTest/UserPersistenceTest.
+        val sentAt = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS)
         val log = createLog(
             event.id!!, member.id!!,
             channel = NotificationChannelType.EMAIL,
